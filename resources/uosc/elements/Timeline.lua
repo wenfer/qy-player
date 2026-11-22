@@ -104,19 +104,38 @@ function Timeline:flash_progress()
 	end
 end
 
-function Timeline:get_time_at_x(x)
-	local line_width = (options.timeline_style == 'line' and self.line_width - 1 or 0)
-	local time_width = self.width - line_width - 1
-	local fax = (time_width) * state.time / state.duration
-	local fbx = fax + line_width
-	-- time starts 0.5 pixels in
-	x = x - self.ax - 0.5
-	if x > fbx then
-		x = x - line_width
-	elseif x > fax then
-		x = fax
+function Timeline:get_track_bounds()
+	local visibility = self:get_visibility()
+	local bax, bbx = self.ax, self.bx
+	local margin_x = round(20 * state.scale)
+	local text_gap = round(12 * state.scale)
+
+	if visibility > 0 and state.duration and state.duration > 0 then
+		local time_opts = {size = self.font_size, opacity = 1, border = options.text_border * state.scale}
+		local elapsed_str = state.time_human or '00:00'
+		local dest_str = state.destination_time_human
+		if not dest_str and state.time and state.duration then
+			dest_str = format_time((state.time - state.duration) / (state.speed or 1), state.duration)
+		end
+		dest_str = dest_str or '-00:00'
+
+		local elapsed_w = timestamp_width(elapsed_str, time_opts)
+		local dest_w = timestamp_width(dest_str, time_opts)
+		local track_ax = bax + margin_x + elapsed_w + text_gap
+		local track_bx = bbx - margin_x - dest_w - text_gap
+		if track_bx - track_ax >= 60 then
+			return track_ax, track_bx, elapsed_str, dest_str
+		end
 	end
-	local progress = clamp(0, x / time_width, 1)
+	return bax + margin_x, bbx - margin_x, nil, nil
+end
+
+function Timeline:get_time_at_x(x)
+	if not state.duration or state.duration <= 0 then return 0 end
+	local track_ax, track_bx = self:get_track_bounds()
+	local track_width = track_bx - track_ax
+	if track_width <= 0 then return 0 end
+	local progress = clamp(0, (x - track_ax) / track_width, 1)
 	return state.duration * progress
 end
 
@@ -221,6 +240,24 @@ function Timeline:render()
 
 	local ass = assdraw.ass_new()
 	local progress_size = math.max(self.min_progress_size, self.progress_size)
+	local progress = (state.time and state.duration and state.duration > 0) and clamp(0, state.time / state.duration, 1) or 0
+	local bax, bay, bbx, bby = self.ax, self.by - size - self.top_border, self.bx, self.by
+	local fcy = bay + self.top_border + (size / 2)
+
+	-- Check if minimized (mouse inactive, minimal bottom progress line)
+	local is_minimized = (visibility <= 0.05 and size <= progress_size + 2)
+	if is_minimized then
+		self:clear_thumbnail()
+		if progress_size > 0 then
+			local p_ay = self.by - progress_size
+			local p_by = self.by
+			-- Subtle bottom track background
+			ass:rect(bax, p_ay, bbx, p_by, {color = '000000', opacity = 0.35})
+			-- Played progress
+			ass:rect(bax, p_ay, bax + (bbx - bax) * progress, p_by, {color = 'ffffff', opacity = 0.85})
+		end
+		return ass
+	end
 
 	-- Text opacity rapidly drops to 0 just before it starts overflowing, or before it reaches progress_size
 	local hide_text_below = math.max(self.font_size * 0.8, progress_size * 2)
@@ -230,229 +267,135 @@ function Timeline:render()
 	local tooltip_gap = round(2 * state.scale)
 	local timestamp_gap = tooltip_gap
 
-	local spacing = math.max(math.floor((self.size - self.font_size) / 2.5), 4)
-	local progress = state.time / state.duration
-	local is_line = options.timeline_style == 'line'
+	-- Floating track coordinates (居中悬浮细横线 + 两侧时间)
+	local track_ax, track_bx, elapsed_str, dest_str = self:get_track_bounds()
+	local track_width = track_bx - track_ax
+	local track_h = (self.is_hovered or self.pressed) and round(6 * state.scale) or round(4 * state.scale)
+	local track_radius = track_h / 2
+	local knob_radius = (self.is_hovered or self.pressed) and round(8 * state.scale) or round(6.5 * state.scale)
+	local knob_x = round(track_ax + track_width * progress)
 
-	-- Foreground & Background bar coordinates
-	local bax, bay, bbx, bby = self.ax, self.by - size - self.top_border, self.bx, self.by
-	local fax, fay, fbx, fby = 0, bay + self.top_border, 0, bby
-	local fcy = fay + (size / 2)
-
-	local line_width = 0
-
-	if is_line then
-		local minimized_fraction = 1 - math.min((size - progress_size) / ((self.size - progress_size) / 8), 1)
-		local progress_delta = progress_size > 0 and self.progress_line_width - self.line_width or 0
-		line_width = self.line_width + (progress_delta * minimized_fraction)
-		fax = bax + (self.width - line_width) * progress
-		fbx = fax + line_width
-		line_width = line_width - 1
-	else
-		fax, fbx = bax, bax + self.width * progress
-	end
-
-	local foreground_size = fby - fay
-	local foreground_coordinates = round(fax) .. ',' .. fay .. ',' .. round(fbx) .. ',' .. fby -- for clipping
-
-	-- time starts 0.5 pixels in
-	local time_ax = bax + 0.5
-	local time_width = self.width - line_width - 1
-
-	-- time to x: calculates x coordinate so that it never lies inside of the line
 	local function t2x(time)
-		local x = time_ax + time_width * time / state.duration
-		return time <= state.time and x or x + line_width
+		if not state.duration or state.duration <= 0 then return track_ax end
+		return track_ax + track_width * clamp(0, time / state.duration, 1)
 	end
 
-	-- Background
-	ass:new_event()
-	ass:pos(0, 0)
-	ass:append('{\\rDefault\\an7\\blur0\\bord0\\1c&H' .. bg .. '}')
-	ass:opacity(config.opacity.timeline)
-	ass:draw_start()
-	ass:rect_cw(bax, bay, fax, bby) --left of progress
-	ass:rect_cw(fbx, bay, bbx, bby) --right of progress
-	ass:rect_cw(fax, bay, fbx, fay) --above progress
-	ass:draw_stop()
+	-- 1. Unplayed Track Background (暗部衬底 + 半透明细槽线)
+	ass:rect(track_ax, fcy - track_h / 2, track_bx, fcy + track_h / 2, {
+		color = '000000',
+		radius = track_radius,
+		opacity = 0.45 * visibility,
+	})
+	ass:rect(track_ax, fcy - track_h / 2, track_bx, fcy + track_h / 2, {
+		color = 'ffffff',
+		radius = track_radius,
+		opacity = 0.28 * visibility,
+	})
 
-	-- Progress
-	local function draw_progress()
-		ass:rect(fax, fay, fbx, fby, {opacity = config.opacity.position})
-	end
-
-	-- Youtube heatmap
-	local function draw_heatmap()
-		if options.timeline_heatmap ~= 'no' and self.heatmap and config.opacity.heatmap > 0 and visibility > 0 then
-			local is_above = options.timeline_heatmap == 'above'
-			local height = math.min(40, size / self.size * 40)
-			local ax, ay = bax, is_above and (bay - height) or (bay + self.top_border)
-			local bx, by = bbx, is_above and bay or bby
-			local opts = {color = config.color.heatmap, opacity = config.opacity.heatmap * visibility}
-			local clip_ay = is_above and (ay - 10) or ay
-			opts.clip = string.format('\\clip(%d,%d,%d,%d)', ax, clip_ay, bx, by)
-			ass:smooth_curve(ax, ay, bx, by, self.heatmap, opts)
+	-- 2. Cached / Buffered video ranges (预读缓冲半透明高亮)
+	if state.uncached_ranges and options.timeline_cache and state.duration and state.duration > 0 then
+		local cached_ranges = {}
+		local last_end = 0
+		for _, uncached in ipairs(state.uncached_ranges) do
+			if uncached[1] > last_end + 0.5 then
+				cached_ranges[#cached_ranges + 1] = {last_end, uncached[1]}
+			end
+			last_end = uncached[2]
 		end
-	end
+		if last_end < state.duration - 0.5 then
+			cached_ranges[#cached_ranges + 1] = {last_end, state.duration}
+		end
 
-	-- Change draw order based on 'timeline_style' to keep the heatmap visible
-	if is_line then
-		draw_heatmap()
-		draw_progress()
-	else
-		draw_progress()
-		draw_heatmap()
-	end
-
-	-- Uncached ranges
-	if state.uncached_ranges then
-		local opts = {size = 80, anchor_y = fby}
-		local texture_char = visibility > 0 and 'b' or 'a'
-		local offset = opts.size / (visibility > 0 and 24 or 28)
-		for _, range in ipairs(state.uncached_ranges) do
-			if options.timeline_cache then
-				local ax = range[1] < 0.5 and bax or math.floor(t2x(range[1]))
-				local bx = range[2] > state.duration - 0.5 and bbx or math.ceil(t2x(range[2]))
-				opts.color, opts.opacity, opts.anchor_x = 'ffffff', 0.4 - (0.2 * visibility), bax
-				ass:texture(ax, fay, bx, fby, texture_char, opts)
-				opts.color, opts.opacity, opts.anchor_x = '000000', 0.6 - (0.2 * visibility), bax + offset
-				ass:texture(ax, fay, bx, fby, texture_char, opts)
+		for _, range in ipairs(cached_ranges) do
+			local c_ax = math.max(track_ax, math.floor(t2x(range[1])))
+			local c_bx = math.min(track_bx, math.ceil(t2x(range[2])))
+			if c_bx > c_ax then
+				ass:rect(c_ax, fcy - track_h / 2, c_bx, fcy + track_h / 2, {
+					color = 'ffffff',
+					radius = track_radius,
+					opacity = 0.45 * visibility,
+				})
 			end
 		end
 	end
 
-	-- Custom ranges
+	-- 3. Custom chapter ranges (if any)
 	for _, chapter_range in ipairs(state.chapter_ranges) do
-		local rax = chapter_range.start < 0.1 and bax or t2x(chapter_range.start)
-		local rbx = chapter_range['end'] > state.duration - 0.1 and bbx
+		local rax = chapter_range.start < 0.1 and track_ax or t2x(chapter_range.start)
+		local rbx = chapter_range['end'] > state.duration - 0.1 and track_bx
 			or t2x(math.min(chapter_range['end'], state.duration))
-		ass:rect(rax, fay, rbx, fby, {color = chapter_range.color, opacity = chapter_range.opacity})
+		ass:rect(rax, fcy - track_h / 2, rbx, fcy + track_h / 2, {
+			color = chapter_range.color,
+			radius = track_radius,
+			opacity = chapter_range.opacity * visibility,
+		})
 	end
 
-	-- Chapters
+	-- 4. Played Track Foreground (已播纯白高亮横线)
+	if knob_x > track_ax then
+		ass:rect(track_ax, fcy - track_h / 2, knob_x, fcy + track_h / 2, {
+			color = 'ffffff',
+			radius = track_radius,
+			opacity = 0.95 * visibility,
+		})
+	end
+
+	-- 5. Chapter Markers (章节切分微刻度)
 	local hovered_chapter = nil
-	if (config.opacity.chapters > 0 and (#state.chapters > 0 or state.ab_loop_a or state.ab_loop_b)) then
-		local diamond_radius = math.min(math.max(1, foreground_size * 0.8), self.chapter_size)
-		local diamond_radius_hovered = diamond_radius * 2
-		local diamond_border = options.timeline_border and math.max(options.timeline_border, 1) or 1
-
-		if diamond_radius > 0 then
-			local function draw_chapter(time, radius)
-				local chapter_x, chapter_y = t2x(time), fay - 1
-				ass:new_event()
-				ass:append(string.format(
-					'{\\pos(0,0)\\rDefault\\an7\\blur0\\yshad0.01\\bord%f\\1c&H%s\\3c&H%s\\4c&H%s\\1a&H%X&\\3a&H00&\\4a&H00&}',
-					diamond_border, fg, bg, bg, opacity_to_alpha(config.opacity.chapters)
-				))
-				ass:draw_start()
-				ass:move_to(chapter_x - radius, chapter_y)
-				ass:line_to(chapter_x, chapter_y - radius)
-				ass:line_to(chapter_x + radius, chapter_y)
-				ass:line_to(chapter_x, chapter_y + radius)
-				ass:draw_stop()
+	if (config.opacity.chapters > 0 and #state.chapters > 0) then
+		for _, chapter in ipairs(state.chapters) do
+			local cx = t2x(chapter.time)
+			if cx > track_ax + 3 and cx < track_bx - 3 then
+				ass:rect(cx - 1, fcy - track_h / 2 - 1, cx + 1, fcy + track_h / 2 + 1, {
+					color = '18181b',
+					opacity = 0.85 * visibility,
+				})
 			end
+		end
 
-			if #state.chapters > 0 then
-				-- Find hovered chapter indicator
-				local closest_delta = math.huge
-
-				if self.proximity_raw < diamond_radius_hovered then
-					for i, chapter in ipairs(state.chapters) do
-						local chapter_x, chapter_y = t2x(chapter.time), fay - 1
-						local cursor_chapter_delta = math.sqrt((cursor.x - chapter_x) ^ 2 + (cursor.y - chapter_y) ^ 2)
-						if cursor_chapter_delta <= diamond_radius_hovered and cursor_chapter_delta < closest_delta then
-							hovered_chapter, closest_delta = chapter, cursor_chapter_delta
-							self.is_hovered = true
-						end
-					end
-				end
-
-				for i, chapter in ipairs(state.chapters) do
-					if chapter ~= hovered_chapter then draw_chapter(chapter.time, diamond_radius) end
-					local circle = {point = {x = t2x(chapter.time), y = fay - 1}, r = diamond_radius_hovered}
-					if visibility > 0 and chapter == hovered_chapter then
-						cursor:zone('primary_down', circle, function()
-							mp.commandv('seek', chapter.time, 'absolute+exact')
-						end)
-					end
-				end
-
-				-- Render hovered chapter above others
-				if hovered_chapter then
-					draw_chapter(hovered_chapter.time, diamond_radius_hovered)
-					timestamp_gap = tooltip_gap + round(diamond_radius_hovered)
-				else
-					timestamp_gap = tooltip_gap + round(diamond_radius)
+		-- Hover detection for chapter
+		if self.proximity_raw < 15 then
+			local closest_delta = math.huge
+			for _, chapter in ipairs(state.chapters) do
+				local cx = t2x(chapter.time)
+				local delta = math.abs(cursor.x - cx)
+				if delta <= 12 and delta < closest_delta then
+					hovered_chapter, closest_delta = chapter, delta
+					self.is_hovered = true
 				end
 			end
-
-			-- A-B loop indicators
-			local has_a, has_b = state.ab_loop_a and state.ab_loop_a >= 0, state.ab_loop_b and state.ab_loop_b > 0
-			local ab_radius = round(math.min(math.max(8, foreground_size * 0.25), foreground_size))
-
-			---@param time number
-			---@param kind 'a'|'b'
-			local function draw_ab_indicator(time, kind)
-				local x = t2x(time)
-				ass:new_event()
-				ass:append(string.format(
-					'{\\pos(0,0)\\rDefault\\an7\\blur0\\yshad0.01\\bord%f\\1c&H%s\\3c&H%s\\4c&H%s\\1a&H%X&\\3a&H00&\\4a&H00&}',
-					diamond_border, fg, bg, bg, opacity_to_alpha(config.opacity.chapters)
-				))
-				ass:draw_start()
-				ass:move_to(x, fby - ab_radius)
-				if kind == 'b' then ass:line_to(x + 3, fby - ab_radius) end
-				ass:line_to(x + (kind == 'a' and 0 or ab_radius), fby)
-				ass:line_to(x - (kind == 'b' and 0 or ab_radius), fby)
-				if kind == 'a' then ass:line_to(x - 3, fby - ab_radius) end
-				ass:draw_stop()
-			end
-
-			if has_a then draw_ab_indicator(state.ab_loop_a, 'a') end
-			if has_b then draw_ab_indicator(state.ab_loop_b, 'b') end
 		end
 	end
 
-	local function draw_timeline_timestamp(x, y, align, timestamp, opts)
-		opts.color, opts.border_color = fgt, fg
-		opts.clip = '\\clip(' .. foreground_coordinates .. ')'
-		local func = options.time_precision > 0 and ass.timestamp or ass.txt
-		func(ass, x, y, align, timestamp, opts)
-		opts.color, opts.border_color = bgt, bg
-		opts.clip = '\\iclip(' .. foreground_coordinates .. ')'
-		func(ass, x, y, align, timestamp, opts)
-	end
+	-- 6. Progress Knob (圆球进度指示器，半径跟随悬停放大)
+	ass:circle(knob_x, fcy, knob_radius, {
+		color = 'ffffff',
+		opacity = visibility,
+		border = 1,
+		border_color = '202020',
+	})
 
-	-- Time values
-	if text_opacity > 0 then
-		local time_opts = {size = self.font_size, opacity = text_opacity, border = options.text_border * state.scale}
-		-- Upcoming cache time
-		local cache_duration = state.cache_duration and state.cache_duration / state.speed or nil
-		if cache_duration and options.buffered_time_threshold > 0
-			and cache_duration < options.buffered_time_threshold then
-			local margin = 5 * state.scale
-			local x, align = fbx + margin, 4
-			local cache_opts = {
-				size = self.font_size * 0.8, opacity = text_opacity * 0.6, border = options.text_border * state.scale,
-			}
-			local human = round(cache_duration) .. 's'
-			local width = text_width(human, cache_opts)
-			local time_width = timestamp_width(state.time_human, time_opts)
-			local time_width_end = timestamp_width(state.destination_time_human, time_opts)
-			local min_x, max_x = bax + spacing + margin + time_width, bbx - spacing - margin - time_width_end
-			if x < min_x then x = min_x elseif x + width > max_x then x, align = max_x, 6 end
-			draw_timeline_timestamp(x, fcy, align, human, cache_opts)
-		end
-
-		-- Elapsed time
-		if state.time_human then
-			draw_timeline_timestamp(bax + spacing, fcy, 4, state.time_human, time_opts)
-		end
-
-		-- End time
-		if state.destination_time_human then
-			draw_timeline_timestamp(bbx - spacing, fcy, 6, state.destination_time_human, time_opts)
-		end
+	-- 7. Timestamps (左侧已播时间，右侧剩余时间带负号)
+	if text_opacity > 0 and elapsed_str and dest_str then
+		local margin_x = round(20 * state.scale)
+		-- Elapsed time (Left)
+		ass:txt(self.ax + margin_x, fcy, 4, elapsed_str, {
+			font = config.font,
+			size = self.font_size,
+			color = 'ffffff',
+			border = options.text_border * state.scale,
+			border_color = '101010',
+			opacity = text_opacity,
+		})
+		-- Remaining time (Right)
+		ass:txt(self.bx - margin_x, fcy, 6, dest_str, {
+			font = config.font,
+			size = self.font_size,
+			color = 'ffffff',
+			border = options.text_border * state.scale,
+			border_color = '101010',
+			opacity = text_opacity,
+		})
 	end
 
 	-- Hovered time and chapter
@@ -461,12 +404,14 @@ function Timeline:render()
 		local cursor_x = hovered_chapter and t2x(hovered_chapter.time) or cursor.x
 		local hovered_seconds = hovered_chapter and hovered_chapter.time or self:get_time_at_x(cursor.x)
 
-		-- Cursor line
-		-- 0.5 to switch when the pixel is half filled in
-		local color = ((fax - 0.5) < cursor_x and cursor_x < (fbx + 0.5)) and bg or fg
-		local ax, ay, bx, by = cursor_x - 0.5, fay, cursor_x + 0.5, fby
-		ass:rect(ax, ay, bx, by, {color = color, opacity = 0.33})
-		local tooltip_anchor = {ax = ax, ay = ay - self.top_border, bx = bx, by = by}
+		-- Hover tick on track
+		if cursor_x >= track_ax and cursor_x <= track_bx then
+			ass:rect(cursor_x - 1, fcy - track_h / 2 - 2, cursor_x + 1, fcy + track_h / 2 + 2, {
+				color = 'ffffff',
+				opacity = 0.6,
+			})
+		end
+		local tooltip_anchor = {ax = cursor_x - 1, ay = fcy - knob_radius - 4, bx = cursor_x + 1, by = fcy + knob_radius + 4}
 
 		-- Timestamp
 		local opts = {

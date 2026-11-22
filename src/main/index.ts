@@ -98,9 +98,26 @@ function createWindow(): BrowserWindow {
   // QYP3-026：附带 music 标记（本次 mpv 加载的是音乐）。音乐控制条只
   // 在自己发起的音乐 mpv 会话内消费这些事件——mpv 状态对视频与音乐
   // 是同一份，没有这个标记视频进度会污染迷你条。
+  const lastEmitted = new Map<string, unknown>();
   const sendPlayerState = (payload: Record<string, unknown>): void => {
+    const music = isMpvMusicActive();
+    // Skip redundant IPC broadcasts when property value and music mode are unchanged
+    let changed = lastEmitted.get('__music') !== music;
+    if (!changed) {
+      for (const [k, v] of Object.entries(payload)) {
+        if (lastEmitted.get(k) !== v) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) return;
+    lastEmitted.set('__music', music);
+    for (const [k, v] of Object.entries(payload)) {
+      lastEmitted.set(k, v);
+    }
     mainWindow?.webContents.send(IPC_CHANNELS.PLAYER.ON_STATE_CHANGE, {
-      music: isMpvMusicActive(),
+      music,
       ...payload,
     });
   };
@@ -260,10 +277,15 @@ app.whenReady().then(() => {
     const imageCacheRoot = resolve(app.getPath('userData'), 'image-cache');
     const imageCacheService = new ImageCacheService({ cacheDir: imageCacheRoot });
     const sep = require('node:path').sep;
+    // Bounded cache of resolved cover filenames to avoid repeated sync stat() on scroll
+    const coverPathCache = new Map<string, string>();
+    const MAX_COVER_CACHE = 500;
     protocol.registerFileProtocol('qy-file', (request, callback) => {
       try {
         const parsed = parseQyFileUrl(request.url);
         if (parsed?.kind === 'covers') {
+          const cachedPath = coverPathCache.get(parsed.name);
+          if (cachedPath) return callback(cachedPath);
           // 包含校验即"可服务"判定：扩展名探测出的候选名同样过这道关
           // （前缀带分隔符 → 目录自身、`.`、`..` 一律不予服务）
           const isServed = (fileName: string): boolean => {
@@ -272,7 +294,13 @@ app.whenReady().then(() => {
           };
           const name = resolveCoverFileName(parsed.name, isServed);
           if (!name) return callback({ error: -3 });
-          return callback(resolve(coversRoot, name));
+          const fullPath = resolve(coversRoot, name);
+          if (coverPathCache.size >= MAX_COVER_CACHE) {
+            const oldest = coverPathCache.keys().next().value;
+            if (oldest !== undefined) coverPathCache.delete(oldest);
+          }
+          coverPathCache.set(parsed.name, fullPath);
+          return callback(fullPath);
         }
         if (parsed?.kind === 'image-cache') {
           // 在线媒体库静态图片缓存：已落盘直接服务，未落盘异步拉取落盘后服务

@@ -460,6 +460,16 @@ export function createCatalogRepository(db: Database.Database) {
         .all(parentId) as CatalogItemRow[];
     },
 
+    listByParents(parentIds: number[], sourceId: number): CatalogItemRow[] {
+      if (parentIds.length === 0) return [];
+      const placeholders = parentIds.map(() => '?').join(', ');
+      return db
+        .prepare(
+          `SELECT * FROM catalog_items WHERE parent_id IN (${placeholders}) AND source_id = ? ORDER BY id`
+        )
+        .all(...parentIds, sourceId) as CatalogItemRow[];
+    },
+
     /**
      * Availability may only be downgraded after a *successful full scan*
      * (plan §6.1). Bulk variant keeps the online/missing pass atomic so a
@@ -493,14 +503,15 @@ export function createCatalogRepository(db: Database.Database) {
       const rows = db
         .prepare('SELECT id, source_key FROM music_tracks WHERE source_id = ?')
         .all(sourceId) as Array<{ id: number; source_key: string }>;
-      let deleted = 0;
-      for (const row of rows) {
-        if (!seenKeys.has(row.source_key)) {
-          db.prepare('DELETE FROM music_tracks WHERE id = ?').run(row.id);
-          deleted += 1;
+      const toDelete = rows.filter((row) => !seenKeys.has(row.source_key));
+      if (toDelete.length === 0) return 0;
+      const delStmt = db.prepare('DELETE FROM music_tracks WHERE id = ?');
+      db.transaction(() => {
+        for (const row of toDelete) {
+          delStmt.run(row.id);
         }
-      }
-      return deleted;
+      })();
+      return toDelete.length;
     },
 
     /** QYP3-006：CUE 分轨整体替换写入（重扫幂等）。 */
@@ -742,20 +753,38 @@ export function createCatalogRepository(db: Database.Database) {
       const rows = db
         .prepare('SELECT id, position, item_ref FROM playlist_items WHERE playlist_id = ? ORDER BY position')
         .all(playlistId) as Array<{ id: number; position: number; item_ref: string }>;
+      if (rows.length === 0) return [];
       // item_ref: music:<sourceId>:<trackId>（QYP3-015 契约）
-      const trackStmt = db.prepare(
-        `SELECT id, source_id, path, title, artist, album, albumartist, track_no, disc_no,
-                year, duration, codec, bitrate, has_cover, has_lyrics, favorite
-         FROM music_tracks WHERE id = ? AND source_id = ?`
-      );
-      return rows.map((row) => {
+      // Batch-fetch all referenced tracks in chunks to avoid N+1 SQL queries.
+      const parsed = rows.map((row) => {
         const m = row.item_ref.match(/^music:(\d+):(\d+)$/);
-        let track: MusicTrackRow | null = null;
-        if (m) {
-          track = (trackStmt.get(Number(m[2]), Number(m[1])) as MusicTrackRow) ?? null;
-        }
-        return { id: row.id, position: row.position, item_ref: row.item_ref, track };
+        return { row, sourceId: m ? Number(m[1]) : null, trackId: m ? Number(m[2]) : null };
       });
+      const uniqueTrackIds = Array.from(
+        new Set(parsed.filter((p) => p.trackId !== null).map((p) => p.trackId as number))
+      );
+      const trackByKey = new Map<string, MusicTrackRow>();
+      const CHUNK = 500;
+      for (let i = 0; i < uniqueTrackIds.length; i += CHUNK) {
+        const chunk = uniqueTrackIds.slice(i, i + CHUNK);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const tracks = db
+          .prepare(
+            `SELECT id, source_id, path, title, artist, album, albumartist, track_no, disc_no,
+                    year, duration, codec, bitrate, has_cover, has_lyrics, favorite
+             FROM music_tracks WHERE id IN (${placeholders})`
+          )
+          .all(...chunk) as MusicTrackRow[];
+        for (const t of tracks) {
+          trackByKey.set(`${t.source_id}:${t.id}`, t);
+        }
+      }
+      return parsed.map(({ row, sourceId, trackId }) => ({
+        id: row.id,
+        position: row.position,
+        item_ref: row.item_ref,
+        track: sourceId !== null && trackId !== null ? (trackByKey.get(`${sourceId}:${trackId}`) ?? null) : null,
+      }));
     },
 
     /** 追加到歌单末尾（重复项允许——歌单语义）。 */
@@ -773,20 +802,42 @@ export function createCatalogRepository(db: Database.Database) {
       return Number(inserted.lastInsertRowid);
     },
 
+    /** 批量追加到歌单末尾（单事务提交，避免逐条 fsync）。 */
+    addManyToPlaylist(playlistId: number, itemRefs: string[]): number {
+      if (itemRefs.length === 0) return 0;
+      const maxStmt = db.prepare('SELECT COALESCE(MAX(position), -1) AS maxPos FROM playlist_items WHERE playlist_id = ?');
+      const insertStmt = db.prepare(
+        `INSERT INTO playlist_items (playlist_id, position, item_ref, added_at)
+         VALUES (?, ?, ?, unixepoch())`
+      );
+      const touchStmt = db.prepare('UPDATE playlists SET updated_at = unixepoch() WHERE id = ?');
+      return db.transaction(() => {
+        let nextPos = (maxStmt.get(playlistId) as { maxPos: number }).maxPos + 1;
+        for (const ref of itemRefs) {
+          insertStmt.run(playlistId, nextPos++, ref);
+        }
+        touchStmt.run(playlistId);
+        return itemRefs.length;
+      })();
+    },
+
     removeFromPlaylist(playlistId: number, position: number): boolean {
-      // 删除后重排（position 连续性契约）
-      const del = db
-        .prepare('DELETE FROM playlist_items WHERE playlist_id = ? AND position = ?')
-        .run(playlistId, position);
-      if (del.changes === 0) return false;
-      const rest = db
-        .prepare('SELECT id FROM playlist_items WHERE playlist_id = ? AND position > ? ORDER BY position')
-        .all(playlistId, position) as Array<{ id: number }>;
-      let pos = position;
-      for (const r of rest) {
-        db.prepare('UPDATE playlist_items SET position = ? WHERE id = ?').run(pos++, r.id);
-      }
-      return true;
+      // 删除后重排（position 连续性契约），单事务保证原子性与高吞吐
+      return db.transaction(() => {
+        const del = db
+          .prepare('DELETE FROM playlist_items WHERE playlist_id = ? AND position = ?')
+          .run(playlistId, position);
+        if (del.changes === 0) return false;
+        const rest = db
+          .prepare('SELECT id FROM playlist_items WHERE playlist_id = ? AND position > ? ORDER BY position')
+          .all(playlistId, position) as Array<{ id: number }>;
+        const updateStmt = db.prepare('UPDATE playlist_items SET position = ? WHERE id = ?');
+        let pos = position;
+        for (const r of rest) {
+          updateStmt.run(pos++, r.id);
+        }
+        return true;
+      })();
     },
 
     /** 重排：把 position=from 的项移动到 to（其余顺移）。 */
@@ -1113,9 +1164,10 @@ export function createCatalogRepository(db: Database.Database) {
       const rows = db
         .prepare(`SELECT * FROM catalog_items WHERE ${whereSql} ORDER BY ${orderSql} LIMIT ? OFFSET ?`)
         .all(...values, limit, offset) as CatalogItemRow[];
-      const total = (
-        db.prepare(`SELECT COUNT(*) AS n FROM catalog_items WHERE ${whereSql}`).get(...values) as { n: number }
-      ).n;
+      const total =
+        offset === 0 && rows.length < limit
+          ? rows.length
+          : (db.prepare(`SELECT COUNT(*) AS n FROM catalog_items WHERE ${whereSql}`).get(...values) as { n: number }).n;
       return { rows, total };
     },
 

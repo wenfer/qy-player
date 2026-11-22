@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { join } from 'path';
 import { app } from 'electron';
+import type { FavoriteItem, FavoriteInput } from '../../../shared/types';
 
 const MIGRATIONS = [
   // Migration 001: Initial schema
@@ -399,10 +400,82 @@ const MIGRATIONS = [
   `
   ALTER TABLE library_sources ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;
   `,
+
+  // 013: 媒体收藏表（影视通用收藏）。支持本地与在线服务器的所有条目。
+  `
+  CREATE TABLE IF NOT EXISTS media_favorites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    server_id INTEGER,
+    item_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    image_url TEXT,
+    item_type TEXT DEFAULT 'Movie',
+    year INTEGER,
+    rating REAL,
+    series_name TEXT,
+    season_number INTEGER,
+    episode_number INTEGER,
+    created_at INTEGER DEFAULT (unixepoch())
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_media_favorites_target ON media_favorites(target_id);
+  CREATE INDEX IF NOT EXISTS idx_media_favorites_created ON media_favorites(created_at DESC);
+  `,
+  // Migration 14: performance indexes for high-frequency catalog, music, progress, and history queries
+  `
+  CREATE INDEX IF NOT EXISTS idx_music_tracks_source_album
+    ON music_tracks(source_id, albumartist, album, disc_no, track_no);
+  CREATE INDEX IF NOT EXISTS idx_music_tracks_cover
+    ON music_tracks(source_id, albumartist, album, has_cover);
+  CREATE INDEX IF NOT EXISTS idx_playback_progress_local
+    ON playback_progress(media_type, local_media_id);
+  CREATE INDEX IF NOT EXISTS idx_playback_progress_server
+    ON playback_progress(media_type, server_id);
+  CREATE INDEX IF NOT EXISTS idx_playback_progress_continue
+    ON playback_progress(is_finished, updated_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_watch_history_watched_at
+    ON watch_history(watched_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_catalog_user_state_continue
+    ON catalog_user_state(is_finished, updated_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_catalog_items_recent
+    ON catalog_items(availability, kind, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_catalog_items_browse
+    ON catalog_items(source_id, parent_id, kind, title COLLATE NOCASE);
+  CREATE INDEX IF NOT EXISTS idx_catalog_meta_src_field
+    ON catalog_metadata_sources(field, item_id);
+  CREATE INDEX IF NOT EXISTS idx_catalog_external_ids_item
+    ON catalog_external_ids(item_id);
+  `,
 ];
 
 
 let dbInstance: Database.Database | null = null;
+const stmtCacheByDb = new WeakMap<Database.Database, Map<string, Database.Statement>>();
+const MAX_CACHED_STATEMENTS = 256;
+
+/**
+ * Compile a SQL statement once per Database instance and reuse the cached
+ * prepared statement on subsequent calls. Bounded to avoid unbounded growth
+ * for dynamically generated SQL (e.g. variable-length IN clauses).
+ */
+export function prepareCached(db: Database.Database, sql: string): Database.Statement {
+  let cache = stmtCacheByDb.get(db);
+  if (!cache) {
+    cache = new Map();
+    stmtCacheByDb.set(db, cache);
+  }
+  let stmt = cache.get(sql);
+  if (!stmt) {
+    stmt = db.prepare(sql);
+    if (cache.size >= MAX_CACHED_STATEMENTS) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey !== undefined) cache.delete(oldestKey);
+    }
+    cache.set(sql, stmt);
+  }
+  return stmt;
+}
 
 export function getDbPath(): string {
   const userData = app.getPath('userData');
@@ -423,6 +496,13 @@ export function getDatabase(): Database.Database {
 export function openDatabaseAtPath(dbPath: string): Database.Database {
   const db = new Database(dbPath);
   db.pragma('journal_mode = WAL');
+  // Safe in WAL mode: avoids fsync() on every commit while keeping DB consistent
+  db.pragma('synchronous = NORMAL');
+  // Keep temp B-trees (ORDER BY / GROUP BY) in RAM instead of spilling to disk
+  db.pragma('temp_store = MEMORY');
+  // 16 MiB page cache for smooth catalog & music browsing
+  db.pragma('cache_size = -16000');
+  db.pragma('busy_timeout = 5000');
   // Required before any catalog FK (ON DELETE CASCADE) is relied on (plan §5).
   db.pragma('foreign_keys = ON');
   runMigrations(db);
@@ -566,6 +646,11 @@ export interface Storage {
   // Config
   getConfig(key: string): string | undefined;
   setConfig(key: string, value: string): void;
+
+  // Media Favorites
+  listMediaFavorites(): FavoriteItem[];
+  toggleMediaFavorite(input: FavoriteInput): { isFavorite: boolean };
+  isMediaFavorite(targetId: string): boolean;
 }
 
 export function createStorage(db: Database.Database): Storage {
@@ -877,6 +962,64 @@ export function createStorage(db: Database.Database): Storage {
           value = excluded.value,
           updated_at = unixepoch()
       `).run(key, value);
+    },
+
+    listMediaFavorites() {
+      const rows = db.prepare(`
+        SELECT
+          id,
+          target_id AS targetId,
+          provider,
+          server_id AS serverId,
+          item_id AS itemId,
+          title,
+          image_url AS imageUrl,
+          item_type AS itemType,
+          year,
+          rating,
+          series_name AS seriesName,
+          season_number AS seasonNumber,
+          episode_number AS episodeNumber,
+          created_at AS createdAt
+        FROM media_favorites
+        ORDER BY created_at DESC
+      `).all() as FavoriteItem[];
+      return rows;
+    },
+
+    toggleMediaFavorite(input) {
+      const existing = db.prepare('SELECT id FROM media_favorites WHERE target_id = ?').get(input.targetId) as { id: number } | undefined;
+      if (existing) {
+        db.prepare('DELETE FROM media_favorites WHERE target_id = ?').run(input.targetId);
+        return { isFavorite: false };
+      } else {
+        db.prepare(`
+          INSERT INTO media_favorites (
+            target_id, provider, server_id, item_id, title,
+            image_url, item_type, year, rating,
+            series_name, season_number, episode_number
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          input.targetId,
+          input.provider,
+          input.serverId ?? null,
+          input.itemId,
+          input.title,
+          input.imageUrl ?? null,
+          input.itemType ?? 'Movie',
+          input.year ?? null,
+          input.rating ?? null,
+          input.seriesName ?? null,
+          input.seasonNumber ?? null,
+          input.episodeNumber ?? null
+        );
+        return { isFavorite: true };
+      }
+    },
+
+    isMediaFavorite(targetId) {
+      const row = db.prepare('SELECT 1 FROM media_favorites WHERE target_id = ? LIMIT 1').get(targetId);
+      return Boolean(row);
     },
   };
 }

@@ -255,9 +255,9 @@ export function SkipOverrideTrigger({
       type="button"
       ref={returnFocusRef as React.Ref<HTMLButtonElement> | undefined}
       onClick={onClick}
-      className="w-full mt-2 flex items-center justify-center gap-1 px-2 py-2 border border-border rounded-lg hover:bg-accent transition-colors text-xs focus-ring text-muted-foreground hover:text-foreground"
+      className="w-full mt-2 flex items-center justify-center gap-1.5 px-3 py-2 bg-card text-foreground font-medium border border-border shadow-xs rounded-lg hover:bg-accent hover:border-border/80 transition-colors text-xs focus-ring"
     >
-      <Timer size={13} />
+      <Timer size={13} className="text-foreground" />
       片头/片尾
     </button>
   );

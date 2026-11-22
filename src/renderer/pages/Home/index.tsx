@@ -11,10 +11,16 @@ import {
   Clapperboard,
   LayoutGrid,
   Server,
+  Search,
+  X,
+  Loader2,
+  Heart,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import HorizontalRow from '../../components/HorizontalRow';
+import PosterCard from '../../components/PosterCard';
 import RowSkeleton from '../../components/Skeleton/RowSkeleton';
+import PosterSkeleton from '../../components/Skeleton/PosterSkeleton';
 import { useToastStore } from '../../stores/toast-store';
 import { getServerMap, buildImageUrl, buildItemImageUrl, type ServerMediaItemLike } from '../../utils/server-images';
 import { mediaTypeFromKind } from '../../utils/media-card';
@@ -22,6 +28,7 @@ import { usePlayItem } from '../../hooks/use-play-item';
 import type { MediaItem } from '../../components/HorizontalRow';
 import type { UnifiedCard } from '../../../main/modules/catalog/unified-query';
 import type { MediaRef } from '../../../shared/types/catalog';
+import type { FavoriteItem } from '../../../shared/types';
 import {
   getCachedHomeData,
   setCachedHomeData,
@@ -78,6 +85,31 @@ function navigateForRef(navigate: (path: string) => void, ref: MediaRef): void {
   }
 }
 
+function favoriteToMediaItem(fav: FavoriteItem): MediaItem {
+  const isCatalog = fav.provider === 'catalog' || fav.provider === 'local' || fav.provider === 'webdav';
+  const serverId = Number(fav.serverId ?? 0);
+  return {
+    id: fav.itemId,
+    name: fav.title,
+    imageUrl: fav.imageUrl || undefined,
+    year: fav.year || undefined,
+    rating: fav.rating || undefined,
+    type: fav.itemType || 'Movie',
+    serverId,
+    serverType: fav.provider,
+    seriesName: fav.seriesName || undefined,
+    seasonNumber: fav.seasonNumber || undefined,
+    episodeNumber: fav.episodeNumber || undefined,
+    catalogRef: isCatalog
+      ? {
+          provider: 'catalog',
+          sourceId: serverId,
+          itemId: String(fav.itemId),
+        }
+      : undefined,
+  };
+}
+
 interface ServerInfo {
   id: number;
   name: string;
@@ -126,26 +158,34 @@ function LibraryCard({
   return (
     <button
       onClick={onClick}
-      className="group relative aspect-[16/9] rounded-lg overflow-hidden bg-card border border-border transition-colors duration-150 hover:border-primary/40 card-lift focus-ring text-left"
+      className="group flex flex-col text-center focus-ring rounded-xl"
       aria-label={`打开媒体库 ${title}${count ? `，共 ${count} 部影片` : ''}`}
     >
-      {bg ? (
-        <img
-          src={bg}
-          alt=""
-          className="absolute inset-0 w-full h-full object-cover opacity-60 group-hover:opacity-85 transition-opacity duration-200"
-        />
-      ) : (
-        <div className="absolute inset-0 flex items-center justify-center bg-secondary">
-          <Icon size={32} className="text-muted-foreground/40" />
+      {/* 封面图片：通透无遮罩 */}
+      <div className="relative aspect-[16/9] w-full rounded-xl overflow-hidden bg-card border border-border group-hover:border-primary/40 transition-colors duration-150">
+        {bg ? (
+          <img
+            src={bg}
+            alt=""
+            className="w-full h-full object-cover transition-transform duration-300 ease-out"
+          />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center bg-secondary">
+            <Icon size={24} className="text-muted-foreground/40" />
+          </div>
+        )}
+      </div>
+
+      {/* 媒体库名称：显示在封面外面正下方 */}
+      <div className="mt-2 w-full px-0.5">
+        <div className="font-semibold text-xs text-foreground/90 group-hover:text-primary transition-colors truncate">
+          {title}
         </div>
-      )}
-      <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
-      <div className="absolute bottom-0 left-0 right-0 p-3">
-        <div className="font-semibold text-sm truncate drop-shadow">{title}</div>
-        <div className="text-xs text-muted-foreground">
-          {count != null && count > 0 ? `${count} 部影片` : '媒体库'}
-        </div>
+        {count != null && count > 0 && (
+          <div className="text-[11px] text-muted-foreground mt-0.5 truncate">
+            {count} 部影片
+          </div>
+        )}
       </div>
     </button>
   );
@@ -177,6 +217,29 @@ export default function Home() {
       return 'all';
     }
   });
+
+  const [activeTab, setActiveTab] = useState<'home' | 'favorites'>('home');
+  const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
+  const [favLoading, setFavLoading] = useState(false);
+
+  const loadFavorites = useCallback(async () => {
+    if (!window.electronAPI?.listFavorites) return;
+    setFavLoading(true);
+    try {
+      const res = await window.electronAPI.listFavorites();
+      if (res?.ok) {
+        setFavorites(res.data);
+      }
+    } catch (e) {
+      console.error('加载收藏失败', e);
+    } finally {
+      setFavLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadFavorites();
+  }, [loadFavorites]);
 
   const navigate = useNavigate();
   const addToast = useToastStore((s) => s.addToast);
@@ -342,7 +405,10 @@ export default function Home() {
 
     // Background refresh when window regains focus (user returns from MPV).
     // Silent: keeps current content visible instead of flashing skeletons.
-    const onFocus = () => loadData({ silent: true });
+    const onFocus = () => {
+      loadData({ silent: true });
+      void loadFavorites();
+    };
     window.addEventListener('focus', onFocus);
 
     // Refresh when playback ends
@@ -360,7 +426,7 @@ export default function Home() {
       window.removeEventListener('focus', onFocus);
       unsubscribe?.();
     };
-  }, [loadData]);
+  }, [loadData, loadFavorites]);
 
   const handleItemClick = useCallback(
     (item: MediaItem) => {
@@ -393,6 +459,93 @@ export default function Home() {
     const srvId = Number(selectedServerId);
     return recentlyAdded.filter((it) => it.serverId === srvId);
   }, [recentlyAdded, selectedServerId]);
+
+  // 首页搜索集成：仅支持对指定媒体源进行搜索
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchResults, setSearchResults] = useState<MediaItem[]>([]);
+  const [searchServerId, setSearchServerId] = useState<string>('');
+
+  const activeSearchServerId = useMemo(() => {
+    if (selectedServerId !== 'all') return selectedServerId;
+    if (searchServerId) return searchServerId;
+    return servers[0] ? String(servers[0].id) : '';
+  }, [selectedServerId, searchServerId, servers]);
+
+  const activeSearchServer = useMemo(() => {
+    return servers.find((s) => String(s.id) === activeSearchServerId);
+  }, [servers, activeSearchServerId]);
+
+  const handleSearch = useCallback(async () => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+
+    const srvId = Number(activeSearchServerId);
+    if (!srvId || isNaN(srvId)) {
+      addToast('请先选择一个指定媒体源进行搜索', 'warning');
+      return;
+    }
+
+    setSearchLoading(true);
+    setIsSearching(true);
+
+    try {
+      const serverMap = await getServerMap();
+      const raw = (await window.electronAPI.getItems(
+        '',
+        {
+          searchTerm: trimmed,
+          includeItemTypes: 'Movie,Series',
+          recursive: true,
+          limit: 60,
+        },
+        srvId
+      )) as Array<Record<string, unknown>>;
+
+      const targetServer = servers.find((s) => s.id === srvId);
+      const serverType = targetServer?.type || 'jellyfin';
+
+      const mapped: MediaItem[] = (raw || []).map((item) => {
+        const id = String(item.Id ?? '');
+        const name = (item.Name as string) || '未知';
+        const imageUrl = buildItemImageUrl(
+          serverMap,
+          srvId,
+          serverType,
+          item as ServerMediaItemLike,
+          'Primary'
+        );
+        return {
+          id,
+          name,
+          imageUrl,
+          year: typeof item.ProductionYear === 'number' ? item.ProductionYear : undefined,
+          rating: typeof item.CommunityRating === 'number' ? item.CommunityRating : undefined,
+          type: (item.Type as string) || 'Movie',
+          serverId: srvId,
+          serverType,
+          seriesName: typeof item.SeriesName === 'string' ? item.SeriesName : undefined,
+          seasonNumber: typeof item.ParentIndexNumber === 'number' ? item.ParentIndexNumber : undefined,
+          episodeNumber: typeof item.IndexNumber === 'number' ? item.IndexNumber : undefined,
+        };
+      });
+
+      setSearchResults(mapped);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '搜索失败';
+      addToast(`搜索失败: ${msg}`, 'error');
+      setSearchResults([]);
+    } finally {
+      setSearchLoading(false);
+    }
+  }, [searchQuery, activeSearchServerId, servers, addToast]);
+
+  const handleClearSearch = useCallback(() => {
+    setSearchQuery('');
+    setIsSearching(false);
+    setSearchResults([]);
+  }, []);
 
   // Loading state with skeletons
   if (loading) {
@@ -450,134 +603,353 @@ export default function Home() {
     displayedRecentlyAdded.length > 0;
 
   return (
-    <div className="p-8 max-w-none">
-      <header className="mb-8 flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">首页</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            {servers.length > 0 && `已连接 ${servers.length} 个服务器`}
+    <div className="px-6 py-5 max-w-none">
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-3 relative">
+        <div className="z-10">
+          <h1 className="text-xl font-bold tracking-tight">
+            {activeTab === 'home' ? '首页' : '我的收藏'}
+          </h1>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {activeTab === 'home'
+              ? (servers.length > 0 && `已连接 ${servers.length} 个服务器`)
+              : `共 ${favorites.length} 个收藏项目`}
           </p>
         </div>
-        <button
-          onClick={() => {
-            void loadData({ silent: servers.length > 0 });
-          }}
-          className="flex items-center gap-1.5 px-3 py-2 text-sm border border-border rounded-lg hover:bg-accent transition-colors duration-150 focus-ring"
-          aria-label="刷新媒体库"
-        >
-          <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
-          {refreshing ? '刷新中…' : '刷新'}
-        </button>
-      </header>
 
-      {libraryErrors.length > 0 && (
-        <div className="mb-6 space-y-2" role="alert">
-          {libraryErrors.map((e, i) => (
-            <div
-              key={i}
-              className="flex items-center gap-2.5 p-3 bg-card border border-border text-foreground rounded-lg text-sm"
+        {/* 顶部居中：Tab 切换 首页与收藏 */}
+        <div className="flex items-center justify-center sm:absolute sm:left-1/2 sm:-translate-x-1/2 z-20 my-1 sm:my-0">
+          <div className="flex items-center p-0.5 bg-muted/60 border border-border rounded-lg">
+            <button
+              type="button"
+              data-testid="tab-home"
+              aria-label="首页"
+              onClick={() => setActiveTab('home')}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors duration-150 ${
+                activeTab === 'home'
+                  ? 'bg-card text-foreground shadow-xs font-semibold'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
             >
-              <AlertCircle size={16} className="text-destructive flex-shrink-0" />
-              <span className="flex-1">{e}</span>
+              <LayoutGrid size={13} />
+              <span>首页</span>
+            </button>
+            <button
+              type="button"
+              data-testid="tab-favorites"
+              aria-label="收藏"
+              onClick={() => {
+                setActiveTab('favorites');
+                void loadFavorites();
+              }}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors duration-150 ${
+                activeTab === 'favorites'
+                  ? 'bg-card text-foreground shadow-xs font-semibold'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Heart
+                size={13}
+                className={activeTab === 'favorites' ? 'fill-rose-500 text-rose-500' : 'text-muted-foreground'}
+              />
+              <span>收藏</span>
+              {favorites.length > 0 && (
+                <span
+                  className={`ml-0.5 px-1.5 py-0.5 text-[10px] rounded leading-none ${
+                    activeTab === 'favorites'
+                      ? 'bg-rose-500/10 text-rose-600 font-semibold'
+                      : 'bg-muted text-muted-foreground'
+                  }`}
+                >
+                  {favorites.length}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* 顶部右侧：集成搜索栏（仅支持对指定媒体源进行搜索） + 刷新 */}
+        <div className="flex items-center gap-2 z-10">
+          {servers.length > 0 && (
+            <div className="relative flex items-center bg-black/[0.04] border border-black/[0.08] rounded-lg px-2.5 py-1 focus-within:bg-white focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 transition-all shadow-2xs">
+              <Search size={13} className="text-muted-foreground mr-1.5 flex-shrink-0" />
+              {/* 若处于全部模式且有多台服务器，提供指定媒体源下拉选择 */}
+              {selectedServerId === 'all' && servers.length > 1 && (
+                <select
+                  value={activeSearchServerId}
+                  onChange={(e) => setSearchServerId(e.target.value)}
+                  className="bg-transparent text-xs font-semibold text-foreground/80 outline-none cursor-pointer pr-1 border-r border-black/10 mr-1.5"
+                  title="选择搜索目标媒体源"
+                  aria-label="选择搜索目标媒体源"
+                >
+                  {servers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleSearch();
+                  if (e.key === 'Escape') handleClearSearch();
+                }}
+                placeholder={
+                  activeSearchServer
+                    ? `在「${activeSearchServer.name}」中搜索…`
+                    : '搜索指定媒体源…'
+                }
+                className="bg-transparent text-xs text-foreground placeholder:text-muted-foreground/70 outline-none w-36 sm:w-44 md:w-52"
+                aria-label="搜索指定媒体源"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={handleClearSearch}
+                  className="p-0.5 text-muted-foreground hover:text-foreground rounded-full mr-1"
+                  title="清空"
+                >
+                  <X size={12} />
+                </button>
+              )}
               <button
-                onClick={() => navigate('/media-sources')}
-                className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2 hover:no-underline flex-shrink-0 transition-colors"
+                type="button"
+                onClick={() => void handleSearch()}
+                disabled={searchLoading || !searchQuery.trim()}
+                className="px-2 py-0.5 bg-primary text-primary-foreground text-[11px] font-medium rounded hover:bg-primary/90 disabled:opacity-40 transition-opacity"
               >
-                前往媒体库
+                {searchLoading ? <Loader2 size={11} className="animate-spin" /> : '搜索'}
               </button>
             </div>
-          ))}
-        </div>
-      )}
+          )}
 
-      {/* 服务端切换标签栏：多于 1 个服务器时展示 */}
-      {servers.length > 1 && (
-        <nav className="flex flex-wrap items-center gap-2 mb-8" role="tablist" aria-label="服务端切换">
           <button
-            type="button"
-            role="tab"
-            aria-selected={selectedServerId === 'all'}
-            onClick={() => handleSelectServer('all')}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg border transition-colors duration-150 focus-ring ${
-              selectedServerId === 'all'
-                ? 'bg-secondary border-border text-foreground font-semibold shadow-sm'
-                : 'border-transparent text-muted-foreground hover:text-foreground hover:bg-accent/60'
-            }`}
+            onClick={() => {
+              void loadData({ silent: servers.length > 0 });
+              void loadFavorites();
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-card border border-border rounded-lg text-foreground hover:bg-muted transition-colors duration-150 focus-ring"
+            aria-label="刷新"
           >
-            <LayoutGrid size={13} />
-            全部
+            <RefreshCw size={13} className={refreshing || favLoading ? 'animate-spin text-primary' : 'text-muted-foreground'} />
+            {refreshing || favLoading ? '刷新中…' : '刷新'}
           </button>
-          {servers.map((srv) => {
-            const isSelected = selectedServerId === String(srv.id);
-            return (
+        </div>
+      </header>
+
+      {activeTab === 'favorites' ? (
+        <section aria-label="我的收藏" className="py-2">
+          {favLoading && favorites.length === 0 ? (
+            <PosterSkeleton count={8} />
+          ) : favorites.length === 0 ? (
+            <div className="flex flex-col items-center justify-center min-h-[46vh] text-center px-4">
+              <div className="w-14 h-14 rounded-2xl bg-rose-500/10 flex items-center justify-center text-rose-500 mb-3 shadow-2xs">
+                <Heart size={28} />
+              </div>
+              <h3 className="text-sm font-semibold text-foreground mb-1">暂无收藏影片</h3>
+              <p className="text-xs text-muted-foreground max-w-sm mb-5 leading-relaxed">
+                在影片或剧集详情页点击「收藏」按钮，即可将喜爱的影视内容收藏至此处，方便随时重温。
+              </p>
               <button
-                key={srv.id}
+                type="button"
+                onClick={() => setActiveTab('home')}
+                className="px-3.5 py-1.5 bg-primary text-primary-foreground text-xs font-medium rounded-lg hover:bg-primary/90 transition-colors focus-ring"
+              >
+                浏览首页内容
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-3">
+              {favorites.map((fav) => {
+                const item = favoriteToMediaItem(fav);
+                return (
+                  <div key={fav.targetId} className="min-w-0">
+                    <PosterCard
+                      id={item.id}
+                      name={item.name}
+                      imageUrl={item.imageUrl}
+                      year={item.year}
+                      rating={item.rating}
+                      type={item.type}
+                      seriesName={item.seriesName}
+                      seasonNumber={item.seasonNumber}
+                      episodeNumber={item.episodeNumber}
+                      onClick={() => handleItemClick(item)}
+                      onPlay={() => handleItemPlay(item)}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : (
+        <>
+          {libraryErrors.length > 0 && (
+            <div className="mb-6 space-y-2" role="alert">
+              {libraryErrors.map((e, i) => (
+                <div
+                  key={i}
+                  className="flex items-center gap-2.5 p-3 bg-card border border-border text-foreground rounded-xl text-sm"
+                >
+                  <AlertCircle size={16} className="text-destructive flex-shrink-0" />
+                  <span className="flex-1">{e}</span>
+                  <button
+                    onClick={() => navigate('/media-sources')}
+                    className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2 hover:no-underline flex-shrink-0 transition-colors"
+                  >
+                    前往媒体库
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* 服务端切换分段控制器：多于 1 个服务器时展示 */}
+          {servers.length > 1 && (
+            <nav className="inline-flex flex-wrap items-center gap-1 mb-8 p-1 rounded-lg bg-muted/60 border border-border" role="tablist" aria-label="服务端切换">
+              <button
                 type="button"
                 role="tab"
-                aria-selected={isSelected}
-                onClick={() => handleSelectServer(String(srv.id))}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg border transition-colors duration-150 focus-ring ${
-                  isSelected
-                    ? 'bg-secondary border-border text-foreground font-semibold shadow-sm'
-                    : 'border-transparent text-muted-foreground hover:text-foreground hover:bg-accent/60'
+                aria-selected={selectedServerId === 'all'}
+                onClick={() => handleSelectServer('all')}
+                className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-md transition-colors duration-150 focus-ring ${
+                  selectedServerId === 'all'
+                    ? 'bg-card text-foreground font-semibold shadow-xs border border-border/80'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-black/[0.03] border border-transparent'
                 }`}
               >
-                <Server size={13} />
-                {srv.name}
+                <LayoutGrid size={13} />
+                全部
               </button>
-            );
-          })}
-        </nav>
-      )}
+              {servers.map((srv) => {
+                const isSelected = selectedServerId === String(srv.id);
+                return (
+                  <button
+                    key={srv.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => handleSelectServer(String(srv.id))}
+                    className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-md transition-colors duration-150 focus-ring ${
+                      isSelected
+                        ? 'bg-card text-foreground font-semibold shadow-xs border border-border/80'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-black/[0.03] border border-transparent'
+                    }`}
+                  >
+                    <Server size={13} />
+                    {srv.name}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
 
-      {hasContent ? (
-        <>
-          {/* 媒体库分类入口卡片 */}
-          {displayedLibraryRows.length > 0 && (
-            <section className="mb-10" aria-label="媒体库分类">
-              <h2 className="text-sm font-semibold text-muted-foreground mb-4">
-                媒体库
-              </h2>
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                {displayedLibraryRows.map((row) => (
-                  <LibraryCard
-                    key={row.viewId}
-                    title={row.title}
-                    collectionType={row.collectionType}
-                    imageUrl={row.viewImageUrl}
-                    thumbUrl={row.viewThumbUrl}
-                    onClick={() =>
-                      navigate(`/library/${row.serverId}/${encodeURIComponent(row.rawViewId)}`, {
-                        state: { name: row.title, collectionType: row.collectionType },
-                      })
-                    }
-                  />
-                ))}
+          {isSearching ? (
+            <section className="mb-8" aria-label="搜索结果">
+              <div className="flex items-center justify-between mb-4 pb-2 border-b border-black/[0.06]">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Search size={15} className="text-primary" />
+                  <h2 className="text-sm font-semibold">
+                    搜索结果：<span className="text-primary">"{searchQuery}"</span>
+                  </h2>
+                  <span className="text-xs text-muted-foreground ml-2">
+                    来自媒体源「{activeSearchServer?.name || '指定媒体源'}」· 共 {searchResults.length} 部影片
+                  </span>
+                </div>
+                <button
+                  onClick={handleClearSearch}
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs bg-card border border-border rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-ring"
+                >
+                  <X size={12} />
+                  退出搜索
+                </button>
               </div>
-            </section>
-          )}
 
-          {displayedContinueWatching.length > 0 && (
-            <HorizontalRow
-              title="继续观看"
-              items={displayedContinueWatching}
-              onItemClick={handleItemClick}
-              onItemPlay={handleItemPlay}
-            />
-          )}
-          {displayedRecentlyAdded.length > 0 && (
-            <HorizontalRow
-              title="最近添加"
-              items={displayedRecentlyAdded}
-              onItemClick={handleItemClick}
-              onItemPlay={handleItemPlay}
-            />
+              {searchLoading ? (
+                <PosterSkeleton count={8} />
+              ) : searchResults.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
+                  <Film size={36} className="opacity-30 mb-2" />
+                  <p className="text-sm">在「{activeSearchServer?.name || '指定媒体源'}」中未找到包含 "{searchQuery}" 的影片</p>
+                  <button onClick={handleClearSearch} className="mt-3 text-xs text-primary hover:underline">
+                    返回首页内容
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-3">
+                  {searchResults.map((item) => (
+                    <div key={item.id} className="min-w-0">
+                      <PosterCard
+                        id={item.id}
+                        name={item.name}
+                        imageUrl={item.imageUrl}
+                        year={item.year}
+                        rating={item.rating}
+                        type={item.type}
+                        seriesName={item.seriesName}
+                        seasonNumber={item.seasonNumber}
+                        episodeNumber={item.episodeNumber}
+                        onClick={() => handleItemClick(item)}
+                        onPlay={() => handleItemPlay(item)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          ) : hasContent ? (
+            <>
+              {/* 媒体库分类入口卡片 */}
+              {displayedLibraryRows.length > 0 && (
+                <section className="mb-6" aria-label="媒体库分类">
+                  <h2 className="text-sm font-semibold text-foreground/90 mb-2.5">
+                    媒体库
+                  </h2>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 [grid-template-columns:repeat(auto-fill,minmax(165px,1fr))]">
+                    {displayedLibraryRows.map((row) => (
+                      <LibraryCard
+                        key={row.viewId}
+                        title={row.title}
+                        collectionType={row.collectionType}
+                        imageUrl={row.viewImageUrl}
+                        thumbUrl={row.viewThumbUrl}
+                        onClick={() =>
+                          navigate(`/library/${row.serverId}/${encodeURIComponent(row.rawViewId)}`, {
+                            state: { name: row.title, collectionType: row.collectionType },
+                          })
+                        }
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {displayedContinueWatching.length > 0 && (
+                <HorizontalRow
+                  title="继续观看"
+                  items={displayedContinueWatching}
+                  onItemClick={handleItemClick}
+                  onItemPlay={handleItemPlay}
+                />
+              )}
+              {displayedRecentlyAdded.length > 0 && (
+                <HorizontalRow
+                  title="最近添加"
+                  items={displayedRecentlyAdded}
+                  onItemClick={handleItemClick}
+                  onItemPlay={handleItemPlay}
+                />
+              )}
+            </>
+          ) : (
+            <div className="flex flex-col items-center justify-center py-20">
+              <p className="text-muted-foreground">暂无媒体数据，服务器可能为空</p>
+            </div>
           )}
         </>
-      ) : (
-        <div className="flex flex-col items-center justify-center py-20">
-          <p className="text-muted-foreground">暂无媒体数据，服务器可能为空</p>
-        </div>
       )}
     </div>
   );

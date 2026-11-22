@@ -51,7 +51,7 @@ function fmtDuration(sec: number | null): string {
 
 export default function PlaylistsPage() {
   const addToast = useToastStore((s) => s.addToast);
-  const playback = useMusicPlaybackStore();
+  const playQueue = useMusicPlaybackStore((s) => s.playQueue);
   const [playlists, setPlaylists] = useState<PlaylistRow[] | null>(null);
   // 页签（P2）：本地歌单可管理，服务器歌单只读
   const [tab, setTab] = useState<'local' | 'server'>('local');
@@ -207,7 +207,7 @@ export default function PlaylistsPage() {
       if (!start?.track) return;
       const playable = all.filter((i) => i.track) as PlaylistItemRow[];
       void playlistId;
-      await playback.playQueue(
+      await playQueue(
         playable.map((i) => ({
           trackId: i.track!.id,
           sourceId: i.track!.source_id,
@@ -221,7 +221,7 @@ export default function PlaylistsPage() {
         Math.max(0, playable.findIndex((i) => i.id === start.id))
       );
     },
-    [items, playback]
+    [items, playQueue]
   );
 
   const current = playlists ?? [];

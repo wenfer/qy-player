@@ -1,6 +1,6 @@
 export default function PosterSkeleton({ count = 8 }: { count?: number }) {
   return (
-    <div className="grid grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-x-4 gap-y-6" aria-busy="true" aria-label="加载海报">
+    <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-x-3 gap-y-4" aria-busy="true" aria-label="加载海报">
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="w-full" aria-hidden="true">
           <div className="aspect-[2/3] bg-muted rounded-lg animate-pulse" />

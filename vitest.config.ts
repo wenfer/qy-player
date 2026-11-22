@@ -12,6 +12,19 @@ export default defineConfig({
     // 的用例，真正卡死的仍会失败。见 tasks/todo.md QYP2P-006。
     testTimeout: 20_000,
     hookTimeout: 20_000,
+    // 限制 worker 池与并发，杜绝 Vitest 在多核/老旧机器上瞬间涌现几十个独立进程导致内存和 CPU 暴涨
+    pool: 'threads',
+    poolOptions: {
+      threads: {
+        maxThreads: 4,
+        minThreads: 1,
+      },
+      forks: {
+        maxForks: 3,
+        minForks: 1,
+      },
+    },
+    maxConcurrency: 5,
   },
   resolve: {
     alias: {

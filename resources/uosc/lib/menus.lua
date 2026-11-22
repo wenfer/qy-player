@@ -50,7 +50,7 @@ end
 
 ---@alias TrackEventRemove {type: 'remove' | 'delete', index: number; value: any;}
 ---@alias TrackEventReload {type: 'reload', index: number; value: any;}
----@param opts {type: string; title: string; list_prop: string; active_prop?: string; footnote?: string; serializer: fun(list: any, active: any): MenuDataItem[]; actions?: MenuAction[]; actions_place?: 'inside'|'outside'; on_paste: fun(event: MenuEventPaste); on_move?: fun(event: MenuEventMove); on_activate?: fun(event: MenuEventActivate); on_remove?: fun(event: TrackEventRemove); on_delete?: fun(event: TrackEventRemove); on_reload?: fun(event: TrackEventReload); on_key?: fun(event: MenuEventKey, close: fun())}
+---@param opts {type: string; title: string; list_prop: string; active_prop?: string; footnote?: string; search_style?: string; search_debounce?: number|string; serializer: fun(list: any, active: any): MenuDataItem[]; actions?: MenuAction[]; actions_place?: 'inside'|'outside'; on_paste: fun(event: MenuEventPaste); on_move?: fun(event: MenuEventMove); on_activate?: fun(event: MenuEventActivate); on_remove?: fun(event: TrackEventRemove); on_delete?: fun(event: TrackEventRemove); on_reload?: fun(event: TrackEventReload); on_key?: fun(event: MenuEventKey, close: fun())}
 function create_self_updating_menu_opener(opts)
 	return function()
 		if Menu:is_open(opts.type) then
@@ -61,7 +61,16 @@ function create_self_updating_menu_opener(opts)
 		local active = opts.active_prop and mp.get_property_native(opts.active_prop) or nil
 		local menu
 
-		local function update() menu:update_items(opts.serializer(list, active)) end
+		local update_timer = nil
+		local function schedule_update()
+			if update_timer then update_timer:kill() end
+			update_timer = mp.add_timeout(0.05, function()
+				update_timer = nil
+				if menu and menu:is_alive() then
+					menu:update_items(opts.serializer(list, active))
+				end
+			end)
+		end
 
 		local ignore_initial_list = true
 		local function handle_list_prop_change(name, value)
@@ -69,7 +78,7 @@ function create_self_updating_menu_opener(opts)
 				ignore_initial_list = false
 			else
 				list = value
-				update()
+				schedule_update()
 			end
 		end
 
@@ -79,11 +88,15 @@ function create_self_updating_menu_opener(opts)
 				ignore_initial_active = false
 			else
 				active = value
-				update()
+				schedule_update()
 			end
 		end
 
 		local function cleanup_and_close()
+			if update_timer then
+				update_timer:kill()
+				update_timer = nil
+			end
 			mp.unobserve_property(handle_list_prop_change)
 			mp.unobserve_property(handle_active_prop_change)
 			menu:close()
@@ -146,6 +159,8 @@ function create_self_updating_menu_opener(opts)
 			selected_index = selected_index,
 			on_move = opts.on_move and 'callback' or nil,
 			on_paste = opts.on_paste and 'callback' or nil,
+			search_style = opts.search_style,
+			search_debounce = opts.search_debounce,
 		}, function(event)
 			if event.type == 'activate' then
 				if (event.action == 'move_up' or event.action == 'move_down') and opts.on_move then
@@ -201,7 +216,28 @@ function create_self_updating_menu_opener(opts)
 	end
 end
 
----@param opts {title: string; type: string; prop: string; enable_prop?: string; secondary?: {prop: string; icon: string; enable_prop?: string}; load_command: string; download_command?: string}
+local LANG_NAMES = {
+	chi = '中文', zho = '中文', zh = '中文',
+	chs = '简体中文', cht = '繁体中文',
+	['zh-hans'] = '简体中文', ['zh-hant'] = '繁体中文',
+	['zh-cn'] = '简体中文', ['zh-tw'] = '繁体中文', ['zh-hk'] = '繁体中文',
+	eng = '英语', en = '英语',
+	kor = '韩语', ko = '韩语',
+	jpn = '日语', ja = '日语',
+	fre = '法语', fra = '法语', fr = '法语',
+	ger = '德语', deu = '德语', de = '德语',
+	spa = '西班牙语', es = '西班牙语',
+	rus = '俄语', ru = '俄语',
+	ita = '意大利语', it = '意大利语',
+	ara = '阿拉伯语', ar = '阿拉伯语',
+	tha = '泰语', th = '泰语',
+	vie = '越南语', vi = '越南语',
+	por = '葡萄牙语', pt = '葡萄牙语',
+	hin = '印地语', hi = '印地语',
+	ind = '印尼语', id = '印尼语',
+}
+
+---@param opts {title: string; type: string; prop: string; enable_prop?: string; secondary?: {prop: string; icon: string; enable_prop?: string}; load_command: string; download_command?: string; search_style?: string}
 function create_select_tracklist_type_menu_opener(opts)
 	local snd = opts.secondary
 	local function get_props()
@@ -210,29 +246,12 @@ function create_select_tracklist_type_menu_opener(opts)
 
 	local function serialize_tracklist(tracklist)
 		local items = {}
-
-		if opts.load_command then
-			items[#items + 1] = {
-				title = t('Load'),
-				bold = true,
-				italic = true,
-				hint = t('open file'),
-				value = '{load}',
-				actions = opts.download_command
-					and {{name = 'download', icon = 'language', label = t('Search online')}}
-					or nil,
-			}
-		end
-		if #items > 0 then
-			items[#items].separator = true
-		end
-
 		local track_prop_index, snd_prop_index = get_props()
+		local is_sub_visible = opts.enable_prop == nil or mp.get_property_bool(opts.enable_prop, true)
+		local is_disabled = track_prop_index == nil or not is_sub_visible
 		local filename = mp.get_property_native('filename/no-ext')
 		local escaped_filename = filename and regexp_escape(filename)
-		local first_item_index = #items + 1
 		local active_index = nil
-		local disabled_item = nil
 		local track_actions = nil
 		local track_external_actions = {}
 
@@ -246,11 +265,31 @@ function create_select_tracklist_type_menu_opener(opts)
 		table.insert(track_external_actions, {name = 'reload', icon = 'refresh', label = t('Reload') .. ' (f5)'})
 		table.insert(track_external_actions, {name = 'remove', icon = 'delete', label = t('Remove') .. ' (del)'})
 
-		for _, track in ipairs(tracklist) do
+		-- 收集该类型的轨道
+		local matching_tracks = {}
+		for _, track in ipairs(tracklist or {}) do
 			if track.type == opts.type then
+				matching_tracks[#matching_tracks + 1] = track
+			end
+		end
+
+		if #matching_tracks > 0 then
+			-- 1. "关闭字幕" 显式选项（仅字幕类型支持显式关闭）
+			if opts.type == 'sub' then
+				items[#items + 1] = {
+					title = t('Disabled'),
+					icon = 'subtitles_off',
+					value = 'no',
+					active = is_disabled,
+				}
+				if is_disabled then active_index = #items end
+			end
+
+			-- 2. 轨道列表
+			for _, track in ipairs(matching_tracks) do
 				local hint_values = {}
-				local track_selected = track.selected and track.id == track_prop_index
-				local snd_selected = snd and track.id == snd_prop_index
+				local track_selected = not is_disabled and track.selected and track.id == track_prop_index
+				local snd_selected = not is_disabled and snd and track.id == snd_prop_index
 				local function h(value)
 					value = trim(value)
 					if #value > 0 then hint_values[#hint_values + 1] = value end
@@ -271,7 +310,7 @@ function create_select_tracklist_type_menu_opener(opts)
 				if track.forced then h(t('forced')) end
 				if track.default then h(t('default')) end
 				if track.external then
-					local extension = track.title:match('%.([^%.]+)$')
+					local extension = track.title and track.title:match('%.([^%.]+)$')
 					if track.title and escaped_filename and extension then
 						track.title = trim(track.title:gsub(escaped_filename .. '%.?', ''):gsub('%.?([^%.]+)$', ''))
 						if track.title == '' or track.lang and track.title:lower() == track.lang:lower() then
@@ -281,24 +320,76 @@ function create_select_tracklist_type_menu_opener(opts)
 					h(t('external'))
 				end
 
+				local lang_code = track.lang and track.lang:lower()
+				local lang_name = lang_code and LANG_NAMES[lang_code]
+				local raw_title = track.title and trim(track.title)
+
+				local display_title
+				if raw_title and raw_title ~= '' then
+					if lang_name and not raw_title:find(lang_name, 1, true) then
+						display_title = lang_name .. ' · ' .. raw_title
+					else
+						display_title = raw_title
+					end
+				elseif lang_name then
+					display_title = lang_name .. ' (' .. track.lang:upper() .. ') · ' .. t('Track %s', track.id)
+				elseif track.lang then
+					display_title = track.lang:upper() .. ' · ' .. t('Track %s', track.id)
+				else
+					display_title = t('Track %s', track.id)
+				end
+
 				items[#items + 1] = {
-					title = (track.title and track.title or t('Track %s', track.id)),
+					title = display_title,
 					hint = table.concat(hint_values, ', '),
 					value = track.id,
 					active = track_selected or snd_selected,
 					italic = snd_selected,
-					icon = snd and snd_selected and snd.icon or nil,
+					icon = snd and snd_selected and snd.icon or (opts.type == 'sub' and 'subtitles' or nil),
 					actions = track.external and track_external_actions or track_actions,
 				}
 
 				if track_selected then
-					if disabled_item then disabled_item.active = false end
 					active_index = #items
 				end
 			end
+		else
+			-- 没有轨道时显示清晰状态，而非孤零零的外部悬浮按键
+			items[#items + 1] = {
+				title = opts.type == 'sub' and t('No subtitles') or t('Empty'),
+				muted = true,
+				selectable = false,
+				italic = true,
+				icon = opts.type == 'sub' and 'subtitles_off' or nil,
+			}
 		end
 
-		return items, active_index or first_item_index
+		-- 分隔线 + 底部加载本地与在线搜索动作
+		if opts.load_command or opts.download_command then
+			if #items > 0 then
+				items[#items].separator = true
+			end
+
+			if opts.load_command then
+				items[#items + 1] = {
+					title = opts.type == 'sub' and t('Load subtitles') or t('Load'),
+					hint = t('open file'),
+					icon = 'file_open',
+					value = '{load}',
+				}
+			end
+
+			if opts.download_command then
+				items[#items + 1] = {
+					title = t('Search online'),
+					hint = 'OpenSubtitles',
+					icon = 'language',
+					value = '{download}',
+				}
+			end
+		end
+
+		return items, active_index or 1
 	end
 
 	local function reload(id)
@@ -311,7 +402,22 @@ function create_select_tracklist_type_menu_opener(opts)
 	---@param event MenuEventActivate
 	local function handle_activate(event)
 		if event.value == '{load}' then
-			mp.command(event.action == 'download' and opts.download_command or opts.load_command)
+			mp.command(opts.load_command)
+		elseif event.value == '{download}' then
+			if opts.download_command then
+				mp.command(opts.download_command)
+			end
+		elseif event.value == 'no' or event.value == '{disabled}' then
+			mp.commandv('set', opts.prop, 'no')
+			if opts.enable_prop then
+				mp.commandv('set', opts.enable_prop, 'no')
+			end
+			if snd and snd.prop then
+				mp.commandv('set', snd.prop, 'no')
+			end
+			if snd and snd.enable_prop then
+				mp.commandv('set', snd.enable_prop, 'no')
+			end
 		else
 			if snd and (event.action == 'as_secondary' or event.modifiers == 'shift') then
 				local _, snd_track_index = get_props()
@@ -345,14 +451,15 @@ function create_select_tracklist_type_menu_opener(opts)
 
 	return create_self_updating_menu_opener({
 		title = opts.title,
-		footnote = t('Toggle to disable.') .. ' ' .. t('Paste path or url to add.'),
+		footnote = nil,
 		type = opts.type,
 		list_prop = 'track-list',
 		serializer = serialize_tracklist,
 		on_activate = handle_activate,
 		on_key = handle_key,
-		actions_place = 'outside',
+		actions_place = 'inside',
 		on_paste = function(event) load_track(opts.type, event.value) end,
+		search_style = opts.search_style or 'palette',
 	})
 end
 

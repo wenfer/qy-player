@@ -373,7 +373,7 @@ export default function Local() {
                 >
                   <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center flex-shrink-0">
                     {item.poster_url ? (
-                      <img src={item.poster_url} alt="" className="w-full h-full object-cover rounded-lg" />
+                      <img src={item.poster_url} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover rounded-lg" />
                     ) : (
                       <FileVideo size={16} className="text-muted-foreground" />
                     )}

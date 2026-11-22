@@ -251,6 +251,8 @@ export function createLocalScanDriver(deps: {
   // series/season items.
   const cueFiles: SourceEntry[] = [];
   const stemItem = new Map<string, number>();
+  const seriesIdByKey = new Map<string, number>();
+  const seasonIdByKey = new Map<string, number>();
   const seriesItemByDir = new Map<string, number>();
   const seasonItemByDir = new Map<string, number>();
   const dirMovieNfo = new Map<string, NfoMetadata>();
@@ -413,12 +415,16 @@ export function createLocalScanDriver(deps: {
       if (parsed.episode) {
         const e = parsed.episode;
         const seriesKey = `series:${normalizeNameKey(e.seriesTitle)}`;
-        const seriesId = repo.upsertItem({
-          sourceId,
-          sourceKey: seriesKey,
-          kind: 'series',
-          title: e.seriesTitle,
-        });
+        let seriesId = seriesIdByKey.get(seriesKey);
+        if (seriesId === undefined) {
+          seriesId = repo.upsertItem({
+            sourceId,
+            sourceKey: seriesKey,
+            kind: 'series',
+            title: e.seriesTitle,
+          });
+          seriesIdByKey.set(seriesKey, seriesId);
+        }
         // Register for tvshow.nfo lookups (series dir = parent of the
         // season dir, or the episode's own dir when there is none).
         const episodeDir = dirOf(entry.relativePath);
@@ -430,14 +436,18 @@ export function createLocalScanDriver(deps: {
           persistNfoMetadata(repo, seriesId, pendingShow);
         }
         const seasonKey = `${seriesKey}:s${e.season}`;
-        const seasonId = repo.upsertItem({
-          sourceId,
-          sourceKey: seasonKey,
-          parentId: seriesId,
-          kind: 'season',
-          seasonNumber: e.season,
-          title: e.season === 0 ? '特别篇' : `第 ${e.season} 季`,
-        });
+        let seasonId = seasonIdByKey.get(seasonKey);
+        if (seasonId === undefined) {
+          seasonId = repo.upsertItem({
+            sourceId,
+            sourceKey: seasonKey,
+            parentId: seriesId,
+            kind: 'season',
+            seasonNumber: e.season,
+            title: e.season === 0 ? '特别篇' : `第 ${e.season} 季`,
+          });
+          seasonIdByKey.set(seasonKey, seasonId);
+        }
         seasonItemByDir.set(episodeDir, seasonId);
         const pendingSeason = dirSeasonNfo.get(episodeDir);
         if (pendingSeason) {
@@ -711,7 +721,16 @@ export function markAvailabilityAfterScan(
   }
   // One transaction: a crash mid-pass must not leave a mixed online/missing
   // catalog (plan §6.1 — missing marking is only ever all-or-nothing).
-  repo.setAvailabilityBulk(
-    items.map((item) => ({ id: item.id, availability: online.has(item.id) ? 'online' : 'missing' }))
-  );
+  // Only update rows whose availability actually changed to avoid rewriting
+  // the entire catalog_items table on every incremental scan.
+  const patches: Array<{ id: number; availability: 'online' | 'missing' }> = [];
+  for (const item of items) {
+    const next = online.has(item.id) ? 'online' : 'missing';
+    if (item.availability !== next) {
+      patches.push({ id: item.id, availability: next });
+    }
+  }
+  if (patches.length > 0) {
+    repo.setAvailabilityBulk(patches);
+  }
 }

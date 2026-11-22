@@ -304,8 +304,21 @@ update_config()
 -- Default menu items
 function create_default_menu_items()
 	return {
+		{
+			title = t('Playback speed'),
+			items = {
+				{title = '0.5x', value = 'set speed 0.5'},
+				{title = '0.75x', value = 'set speed 0.75'},
+				{title = '1.0x (' .. t('Normal') .. ')', value = 'set speed 1.0'},
+				{title = '1.25x', value = 'set speed 1.25'},
+				{title = '1.5x', value = 'set speed 1.5'},
+				{title = '1.75x', value = 'set speed 1.75'},
+				{title = '2.0x', value = 'set speed 2.0'},
+			},
+		},
 		{title = t('Subtitles'), value = 'script-binding uosc/subtitles'},
 		{title = t('Audio tracks'), value = 'script-binding uosc/audio'},
+		{title = t('Stats & Info'), value = 'script-binding stats/display-stats-toggle'},
 		{title = t('Stream quality'), value = 'script-binding uosc/stream-quality'},
 		{title = t('Playlist'), value = 'script-binding uosc/items'},
 		{title = t('Chapters'), value = 'script-binding uosc/chapters'},
@@ -336,10 +349,11 @@ function create_default_menu_items()
 				{
 					title = t('Aspect ratio'),
 					items = {
-						{title = t('Default'), value = 'set video-aspect-override no'},
-						{title = '16:9', value = 'set video-aspect-override "16:9"'},
-						{title = '4:3', value = 'set video-aspect-override "4:3"'},
-						{title = '2.35:1', value = 'set video-aspect-override "2.35:1"'},
+						{title = t('Default'), value = 'set video-aspect "-1"; set video-aspect-override no'},
+						{title = '16:9', value = 'set video-aspect "16:9"; set video-aspect-override "16:9"'},
+						{title = '4:3', value = 'set video-aspect "4:3"; set video-aspect-override "4:3"'},
+						{title = '2.35:1', value = 'set video-aspect "2.35:1"; set video-aspect-override "2.35:1"'},
+						{title = '1:1', value = 'set video-aspect "1:1"; set video-aspect-override "1:1"'},
 					},
 				},
 				{title = t('Audio devices'), value = 'script-binding uosc/audio-device'},

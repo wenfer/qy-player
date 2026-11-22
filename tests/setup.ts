@@ -10,3 +10,55 @@ import { configure } from '@testing-library/react';
  * 仍然会失败，只是多等几秒。
  */
 configure({ asyncUtilTimeout: 4000 });
+
+/**
+ * 跨 Node/Electron 版本的标准内存 Storage Polyfill。
+ * Node 22/25+ 自带未初始化的 experimental localStorage 对象，在缺乏路径时为无方法空对象，
+ * 会污染 jsdom 测试环境中的 window.localStorage。此处提供标准的 W3C Storage 实现。
+ */
+class MemoryStorage implements Storage {
+  private store = new Map<string, string>();
+
+  get length(): number {
+    return this.store.size;
+  }
+
+  clear(): void {
+    this.store.clear();
+  }
+
+  getItem(key: string): string | null {
+    return this.store.has(String(key)) ? this.store.get(String(key))! : null;
+  }
+
+  key(index: number): string | null {
+    const keys = Array.from(this.store.keys());
+    return keys[index] ?? null;
+  }
+
+  removeItem(key: string): void {
+    this.store.delete(String(key));
+  }
+
+  setItem(key: string, value: string): void {
+    this.store.set(String(key), String(value));
+  }
+}
+
+const memoryStorage = new MemoryStorage();
+try {
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: memoryStorage,
+    writable: true,
+    configurable: true,
+  });
+  if (typeof window !== 'undefined') {
+    Object.defineProperty(window, 'localStorage', {
+      value: memoryStorage,
+      writable: true,
+      configurable: true,
+    });
+  }
+} catch {
+  // ignore
+}

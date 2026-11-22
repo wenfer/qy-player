@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useToastStore } from '../stores/toast-store';
+import { useStartingPlaybackStore } from '../stores/starting-playback-store';
 import type { MediaItem } from '../components/HorizontalRow';
 
 interface ResolveResult {
@@ -30,8 +31,8 @@ export function usePlayItem() {
   const addToast = useToastStore((s) => s.addToast);
 
   const playItem = useCallback(async (item: MediaItem, mode: 'direct' | 'transcode' = 'direct') => {
+    useStartingPlaybackStore.getState().start({ targetId: item.id, title: item.name, mode });
     try {
-      addToast('正在获取播放地址...', 'info');
       let result: ResolveResult;
       if (item.catalogRef) {
         result = (await window.electronAPI.resolvePlayback(item.catalogRef, { mode })) as ResolveResult;
@@ -68,6 +69,8 @@ export function usePlayItem() {
       );
     } catch (err) {
       addToast(`播放失败: ${err instanceof Error ? err.message : '未知错误'}`, 'error');
+    } finally {
+      useStartingPlaybackStore.getState().finish();
     }
   }, [addToast]);
 

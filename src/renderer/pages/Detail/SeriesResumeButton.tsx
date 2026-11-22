@@ -49,10 +49,12 @@ function buttonLabel(target: ResumeTarget): string {
 export default function SeriesResumeButton({
   resolve,
   onPlay,
+  isStarting,
 }: {
   /** 取最新目标（main 侧 resolver）；focus/播放结束后会被再次调用。 */
   resolve: () => Promise<ResumeTarget | null>;
   onPlay: (target: ResumeTarget) => void;
+  isStarting?: boolean;
 }) {
   const [target, setTarget] = useState<ResumeTarget | null>(null);
   const [loading, setLoading] = useState(true);
@@ -91,7 +93,7 @@ export default function SeriesResumeButton({
       <button
         type="button"
         disabled
-        className="mt-6 w-full sm:w-auto sm:min-w-64 flex items-center justify-center gap-2 px-6 py-2.5 bg-primary/60 text-primary-foreground rounded-lg text-sm font-medium"
+        className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary/60 text-primary-foreground rounded-xl text-sm font-medium"
       >
         <Loader2 size={14} className="animate-spin" />
         解析进度…
@@ -112,24 +114,34 @@ export default function SeriesResumeButton({
   };
 
   return (
-    <div className="mt-6 flex flex-wrap items-center gap-2">
+    <div className="flex flex-col gap-2">
       <button
         type="button"
         onClick={handle}
-        className={`flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg transition-colors focus-ring text-sm font-medium ${
+        disabled={isStarting}
+        className={`w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl transition-colors focus-ring text-sm font-medium shadow-xs disabled:opacity-85 disabled:pointer-events-none ${
           confirmingReplay
             ? 'bg-destructive hover:bg-destructive/90 text-destructive-foreground'
             : 'bg-primary hover:bg-primary/90 text-primary-foreground'
         }`}
       >
-        {confirmingReplay ? <RotateCcw size={14} /> : <Play size={14} fill="currentColor" />}
-        {confirmingReplay ? '确认重新播放（从第一集开始）' : buttonLabel(target)}
+        {isStarting ? (
+          <>
+            <Loader2 size={15} className="animate-spin" />
+            正在启动播放…
+          </>
+        ) : (
+          <>
+            {confirmingReplay ? <RotateCcw size={14} /> : <Play size={14} fill="currentColor" />}
+            {confirmingReplay ? '确认重新播放（从第一集开始）' : buttonLabel(target)}
+          </>
+        )}
       </button>
       {confirmingReplay && (
         <button
           type="button"
           onClick={() => setConfirmingReplay(false)}
-          className="px-3 py-2.5 border border-border rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-accent focus-ring"
+          className="w-full py-2 bg-card border border-border rounded-lg text-xs font-medium text-foreground hover:bg-accent focus-ring shadow-xs"
         >
           取消
         </button>

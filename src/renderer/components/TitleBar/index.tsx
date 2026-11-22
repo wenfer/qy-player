@@ -25,13 +25,13 @@ export const COMPACT_TITLE_BAR_HEIGHT = 28;
 
 // 右上角按钮：40×36 的点击区（比图标本身大得多，老机触摸板也好点）
 const BTN =
-  'h-full w-10 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors focus-ring';
+  'h-full w-10 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-black/[0.06] transition-colors focus-ring';
 const BTN_SMALL =
-  'h-full w-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors focus-ring';
+  'h-full w-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-black/[0.06] transition-colors focus-ring';
 const CLOSE_BTN =
-  'h-full w-10 flex items-center justify-center text-muted-foreground hover:text-destructive-foreground hover:bg-destructive transition-colors focus-ring';
+  'h-full w-10 flex items-center justify-center text-muted-foreground hover:text-white hover:bg-red-500 transition-colors focus-ring';
 const CLOSE_BTN_SMALL =
-  'h-full w-8 flex items-center justify-center text-muted-foreground hover:text-destructive-foreground hover:bg-destructive transition-colors focus-ring';
+  'h-full w-8 flex items-center justify-center text-muted-foreground hover:text-white hover:bg-red-500 transition-colors focus-ring';
 
 export default function TitleBar({ compact = false }: { compact?: boolean }) {
   const [maximized, setMaximized] = useState(false);
@@ -60,23 +60,24 @@ export default function TitleBar({ compact = false }: { compact?: boolean }) {
 
   return (
     <div
-      className="flex-none flex items-stretch justify-between bg-card border-b border-border select-none relative z-50"
+      className="flex-none flex items-stretch justify-between apple-glass-titlebar select-none relative z-50 transition-colors"
       style={{ ...DRAG, height }}
       data-testid="title-bar"
     >
       <div
-        className={`flex items-center gap-2 min-w-0 flex-1 ${isMac ? (compact ? 'pl-[64px]' : 'pl-[76px]') : 'px-3'}`}
+        className={`flex items-center gap-2.5 min-w-0 flex-1 ${isMac ? (compact ? 'pl-[64px]' : 'pl-[76px]') : 'px-3'}`}
         onDoubleClick={() => {
           if (!compact && !isMusic) void window.electronAPI.toggleMaximizeWindow();
         }}
       >
-        <div className="w-4 h-4 rounded bg-primary flex items-center justify-center flex-shrink-0">
+        <div className="w-4 h-4 rounded-md bg-gradient-to-tr from-primary to-primary/80 flex items-center justify-center flex-shrink-0 shadow-sm border border-white/20">
           <span className="text-primary-foreground font-bold text-[9px] leading-none">Q</span>
         </div>
-        <span className={`font-medium truncate ${compact ? 'text-[11px]' : 'text-xs'} text-muted-foreground`}>
+        <span className={`font-semibold tracking-tight truncate ${compact ? 'text-[11px]' : 'text-xs'} text-foreground/80`}>
           QY Player
         </span>
       </div>
+
       <div className="flex items-stretch" style={NO_DRAG}>
         {compact ? (
           <button type="button" className={BTN_SMALL} onClick={exitCompact} aria-label="还原窗口" title="还原窗口">
@@ -90,7 +91,7 @@ export default function TitleBar({ compact = false }: { compact?: boolean }) {
             aria-label={maximized ? '还原' : '最大化'}
             title={maximized ? '还原' : '最大化'}
           >
-            {maximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            {maximized ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
         )}
         <button
@@ -100,7 +101,7 @@ export default function TitleBar({ compact = false }: { compact?: boolean }) {
           aria-label="最小化"
           title="最小化"
         >
-          <Minus size={compact ? 13 : 16} />
+          <Minus size={compact ? 13 : 15} />
         </button>
         <button
           type="button"
@@ -109,7 +110,7 @@ export default function TitleBar({ compact = false }: { compact?: boolean }) {
           aria-label="关闭"
           title="关闭"
         >
-          <X size={compact ? 13 : 16} />
+          <X size={compact ? 13 : 15} />
         </button>
       </div>
     </div>

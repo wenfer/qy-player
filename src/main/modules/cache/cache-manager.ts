@@ -14,7 +14,7 @@
  * 诊断展示：local≤8、WebDAV≤4、probe≤1、scraper≤2、频谱解码≤1。
  */
 
-import { readdirSync, statSync, lstatSync, unlinkSync, existsSync } from 'node:fs';
+import { readdirSync, lstatSync, unlinkSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const CONCURRENCY_BUDGET = {
@@ -89,10 +89,9 @@ export class CacheManager {
     for (const entry of entries) {
       if (result.freedBytes >= budgetBytes) break;
       try {
-        const size = statSync(entry.path).size;
         unlinkSync(entry.path);
         result.deletedFiles += 1;
-        result.freedBytes += size;
+        result.freedBytes += entry.size;
       } catch {
         // 单文件删除失败不中断清扫（权限/占用）；下一个文件继续。
       }

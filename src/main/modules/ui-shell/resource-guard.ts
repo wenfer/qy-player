@@ -55,6 +55,8 @@ export function startResourceGuard(
   if (timer) return;
   let last: ResourcePressure | null = null;
   let prevTimes: CpuTimes[] | null = null;
+  // Cache core count once instead of allocating os.cpus() structs every 3s
+  const coreCount = Math.max(1, cpus().length || 1);
   const sample = (): void => {
     try {
       if (isWin) {
@@ -64,7 +66,7 @@ export function startResourceGuard(
         // 首个采样（无基线）= 0 忙 → normal；后续为窗口期内的估算值
         current = pressureFromLoad(busyCores, curr.length || 1);
       } else {
-        current = pressureFromLoad(loadavg()[0] ?? 0, cpus().length);
+        current = pressureFromLoad(loadavg()[0] ?? 0, coreCount);
       }
     } catch {
       current = 'normal'; // 采样失败按正常处理，绝不因资源保护阻断播放

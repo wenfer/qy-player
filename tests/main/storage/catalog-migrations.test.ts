@@ -45,7 +45,7 @@ afterAll(() => {
 describe('music tables (migration 007)', () => {
   it('creates music/playlist tables with business-key uniqueness', () => {
     const db = openDatabaseAtPath(makeDbPath());
-    expect(getVersion(db)).toBe(12);
+    expect(getVersion(db)).toBe(14);
     const names = tableNames(db);
     expect(names).toEqual(expect.arrayContaining(['music_tracks', 'music_cue_entries', 'playlists', 'playlist_items']));
     db.prepare(
@@ -144,7 +144,7 @@ function getVersion(db: Database.Database): number {
 describe('skip_overrides (migration 006)', () => {
   it('applies migration 006 and round-trips series-scope overrides', () => {
     const db = openDatabaseAtPath(makeDbPath());
-    expect(getVersion(db)).toBe(12);
+    expect(getVersion(db)).toBe(14);
     const storage = createStorage(db);
     // 初次无设定
     expect(storage.getSkipOverride('jellyfin', 7, 'ep-1', '绝命毒师')).toBeNull();
@@ -199,7 +199,7 @@ describe('source purpose normalization (migration 010, QYP3-041)', () => {
     v9.close();
 
     const db = openDatabaseAtPath(path);
-    expect(getVersion(db)).toBe(12);
+    expect(getVersion(db)).toBe(14);
     const rows = db
       .prepare('SELECT name, purpose FROM library_sources ORDER BY id')
       .all() as Array<{ name: string; purpose: string }>;
@@ -249,7 +249,7 @@ describe('music history cleanup (migration 011, QYP3-053)', () => {
     v10.close();
 
     const db = openDatabaseAtPath(path);
-    expect(getVersion(db)).toBe(12);
+    expect(getVersion(db)).toBe(14);
 
     const titles = db
       .prepare('SELECT title FROM watch_history ORDER BY title')
@@ -285,7 +285,7 @@ describe('getWatchHistory localOnly filter', () => {
 describe('catalog migrations (005)', () => {
   it('applies the full chain on an empty database', () => {
     const db = openDatabaseAtPath(makeDbPath());
-    expect(getVersion(db)).toBe(12);
+    expect(getVersion(db)).toBe(14);
     const tables = tableNames(db);
     for (const table of CATALOG_TABLES) expect(tables).toContain(table);
     for (const table of LEGACY_TABLES) expect(tables).toContain(table);
@@ -314,7 +314,7 @@ describe('catalog migrations (005)', () => {
 
     // Reopen through the normal path: 005 + 006 both apply (append-only chain).
     const db = openDatabaseAtPath(path);
-    expect(getVersion(db)).toBe(12);
+    expect(getVersion(db)).toBe(14);
     expect((db.prepare('SELECT COUNT(*) AS n FROM local_media').get() as { n: number }).n).toBe(1);
     expect((db.prepare('SELECT position FROM playback_progress').get() as { position: number }).position).toBe(600);
 
@@ -483,7 +483,7 @@ describe('catalog migrations (005)', () => {
 describe('library_sources enabled column (migration 012)', () => {
   it('applies migration 012 and defaults enabled to 1', () => {
     const db = openDatabaseAtPath(makeDbPath());
-    expect(getVersion(db)).toBe(12);
+    expect(getVersion(db)).toBe(14);
     db.prepare("INSERT INTO library_sources (kind, name, root) VALUES ('local', '默认启用', '/media/1')").run();
     const row = db.prepare("SELECT name, enabled FROM library_sources WHERE name = '默认启用'").get() as {
       name: string;
@@ -497,5 +497,46 @@ describe('library_sources enabled column (migration 012)', () => {
       enabled: number;
     };
     expect(updated.enabled).toBe(0);
+  });
+});
+
+describe('media_favorites (migration 013)', () => {
+  it('creates media_favorites table and supports toggle, check, and list', () => {
+    const db = openDatabaseAtPath(makeDbPath());
+    expect(getVersion(db)).toBe(14);
+    const storage = createStorage(db);
+
+    expect(storage.listMediaFavorites()).toEqual([]);
+    expect(storage.isMediaFavorite('jellyfin:1:movie-101')).toBe(false);
+
+    // Toggle on
+    const res1 = storage.toggleMediaFavorite({
+      targetId: 'jellyfin:1:movie-101',
+      provider: 'jellyfin',
+      serverId: 1,
+      itemId: 'movie-101',
+      title: '盗梦空间',
+      itemType: 'Movie',
+      year: 2010,
+    });
+    expect(res1.isFavorite).toBe(true);
+    expect(storage.isMediaFavorite('jellyfin:1:movie-101')).toBe(true);
+
+    const list = storage.listMediaFavorites();
+    expect(list.length).toBe(1);
+    expect(list[0].title).toBe('盗梦空间');
+    expect(list[0].targetId).toBe('jellyfin:1:movie-101');
+
+    // Toggle off
+    const res2 = storage.toggleMediaFavorite({
+      targetId: 'jellyfin:1:movie-101',
+      provider: 'jellyfin',
+      serverId: 1,
+      itemId: 'movie-101',
+      title: '盗梦空间',
+    });
+    expect(res2.isFavorite).toBe(false);
+    expect(storage.isMediaFavorite('jellyfin:1:movie-101')).toBe(false);
+    expect(storage.listMediaFavorites().length).toBe(0);
   });
 });

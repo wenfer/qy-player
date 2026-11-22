@@ -111,3 +111,4 @@ export * from './actions';
 
 export * from './playback';
 export * from './diagnostics';
+export * from './favorites';

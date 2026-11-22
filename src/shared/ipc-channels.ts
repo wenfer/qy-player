@@ -214,6 +214,11 @@ export const IPC_CHANNELS = {
     /** main → renderer：全局快捷键要求切上一集/下一集（QYP3-068q）。 */
     ON_COMMAND: 'auto-next:command',
   },
+  FAVORITES: {
+    LIST: 'favorites:list',
+    TOGGLE: 'favorites:toggle',
+    CHECK: 'favorites:check',
+  },
   APP: {
     GET_VERSION: 'app:get-version',
   },

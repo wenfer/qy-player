@@ -40,11 +40,11 @@ export default function HorizontalRow({ title, items, onItemClick, onItemPlay }:
   if (items.length === 0) return null;
 
   return (
-    <section className="mb-10" aria-label={title}>
-      <h2 className="text-lg font-semibold tracking-tight mb-4">{title}</h2>
-      <div className="flex flex-wrap gap-4" role="list">
+    <section className="mb-6" aria-label={title}>
+      <h2 className="text-lg font-semibold tracking-tight mb-3 text-foreground">{title}</h2>
+      <div className="flex flex-wrap gap-3" role="list">
         {items.map((item) => (
-          <div key={item.id} className="w-[150px] md:w-[170px]" role="listitem">
+          <div key={item.id} className="w-[110px] sm:w-[120px] md:w-[130px]" role="listitem">
             <PosterCard
               id={item.id}
               name={item.name}

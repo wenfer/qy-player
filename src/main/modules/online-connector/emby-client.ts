@@ -55,12 +55,22 @@ export class EmbyClient extends JellyfinClient {
   }
 
   async getItemDetails(itemId: string): Promise<JellyfinItem> {
+    const cached = this.detailsCache.get(itemId);
+    const now = Date.now();
+    if (cached && now - cached.time < 15000) {
+      return cached.data;
+    }
     const response = await this.client.get(`/emby/Users/${this.userId}/Items/${itemId}`, {
       params: {
         // MediaStreams：音频条目要靠 Codec 判定能否走内置引擎（QYP3-037）
         Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Path,MediaSources,MediaStreams,DateCreated,ProductionYear,CommunityRating,Overview,Genres,People',
       },
     });
+    this.detailsCache.set(itemId, { time: now, data: response.data });
+    if (this.detailsCache.size > 100) {
+      const oldest = this.detailsCache.keys().next().value;
+      if (oldest) this.detailsCache.delete(oldest);
+    }
     return response.data;
   }
 

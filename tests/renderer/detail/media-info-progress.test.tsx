@@ -36,6 +36,8 @@ const electronAPI = {
   getServerMap: vi.fn(async () => ({})),
   getSettings: vi.fn(async () => null),
   onPlayerStateChange: vi.fn(() => () => undefined),
+  isFavorite: vi.fn(async () => ({ ok: true, data: { isFavorite: false } })),
+  toggleFavorite: vi.fn(async () => ({ ok: true, data: { isFavorite: true } })),
 };
 
 vi.stubGlobal('electronAPI', electronAPI);

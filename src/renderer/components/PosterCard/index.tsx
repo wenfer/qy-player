@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Play, Star } from 'lucide-react';
 import { episodeCode } from '../../utils/media-card';
 
@@ -30,7 +30,7 @@ const TYPE_LABELS: Record<string, string> = {
   BoxSet: '合集',
 };
 
-export default function PosterCard({
+const PosterCard = memo(function PosterCard({
   name,
   imageUrl,
   year,
@@ -54,7 +54,7 @@ export default function PosterCard({
 
   return (
     <article
-      className="group relative rounded-lg overflow-hidden cursor-pointer bg-card border border-border transition-colors duration-150 hover:border-primary/30 card-lift"
+      className="group relative rounded-lg overflow-hidden cursor-pointer bg-card border border-border hover:border-primary/40 transition-colors duration-150"
       onClick={onClick}
       tabIndex={0}
       role="button"
@@ -67,58 +67,57 @@ export default function PosterCard({
       }}
     >
       {/* Image container */}
-      <div className="aspect-[2/3] relative bg-muted">
+      <div className="aspect-[2/3] relative bg-black/[0.04]">
         {imageUrl && !error ? (
           <img
             src={imageUrl}
             alt=""
             loading="lazy"
-            className={`w-full h-full object-cover transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+            decoding="async"
+            className={`w-full h-full object-cover transition-opacity duration-200 ${loaded ? 'opacity-100' : 'opacity-0'}`}
             onLoad={() => setLoaded(true)}
             onError={() => setError(true)}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-            <span className="text-5xl font-bold opacity-10 select-none">{name.charAt(0)}</span>
+            <span className="text-3xl font-bold text-neutral-300 select-none">{name.charAt(0)}</span>
           </div>
         )}
 
         {/* Hover overlay with play button */}
         {onPlay && (
-          <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity flex items-center justify-center">
             <button
               onClick={(e) => {
                 e.stopPropagation();
                 onPlay();
               }}
-              className="p-3 bg-primary text-primary-foreground rounded-full hover:bg-primary/90 transition-colors focus-ring"
+              className="p-2 bg-white text-black rounded-full hover:bg-neutral-100 transition-colors duration-150 focus-ring"
               aria-label={`播放 ${name}`}
             >
-              <Play size={20} fill="currentColor" />
+              <Play size={14} fill="currentColor" />
             </button>
           </div>
         )}
 
-        {/* Type badge: movies / TV. Single episodes count as TV too (they come
-            back from resume as one episode of a series — labelling them 电影
-            was the bug). */}
+        {/* Type badge: movies / TV */}
         {(type === 'Movie' || type === 'Series' || type === 'Episode') && (
-          <span className="absolute top-2 right-2 px-1.5 py-0.5 bg-black/70 text-white text-[10px] font-medium rounded">
+          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 bg-black/75 text-white text-[10px] font-medium rounded">
             {TYPE_LABELS[type]}
           </span>
         )}
 
         {/* Rating badge */}
         {rating !== undefined && rating > 0 && (
-          <span className="absolute top-2 left-2 flex items-center gap-0.5 px-1.5 py-0.5 bg-black/70 text-yellow-400 text-[10px] font-medium rounded">
-            <Star size={10} fill="currentColor" />
+          <span className="absolute top-1.5 left-1.5 flex items-center gap-0.5 px-1.5 py-0.5 bg-black/70 text-yellow-400 text-[9px] font-medium rounded">
+            <Star size={9} fill="currentColor" />
             {rating.toFixed(1)}
           </span>
         )}
 
         {/* Progress bar */}
         {showProgress && (
-          <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/20">
+          <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-white/20">
             <div
               className="h-full bg-primary"
               style={{ width: `${progress * 100}%` }}
@@ -129,16 +128,18 @@ export default function PosterCard({
       </div>
 
       {/* Info */}
-      <div className="p-2.5">
-        <h3 className="font-medium text-sm leading-tight line-clamp-2">{name}</h3>
+      <div className="p-2">
+        <h3 className="font-medium text-xs leading-snug line-clamp-1">{name}</h3>
         {metaLine ? (
-          <p className="mt-1 text-xs text-muted-foreground truncate" title={metaLine}>
+          <p className="mt-0.5 text-[11px] text-muted-foreground truncate" title={metaLine}>
             {metaLine}
           </p>
         ) : (
-          year && <p className="mt-1 text-xs text-muted-foreground">{year}</p>
+          year && <p className="mt-0.5 text-[11px] text-muted-foreground">{year}</p>
         )}
       </div>
     </article>
   );
-}
+});
+
+export default PosterCard;

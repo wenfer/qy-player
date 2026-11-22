@@ -163,13 +163,13 @@ export default function HistoryPage() {
   }, [navigate, handlePlay, addToast, resolveHistoryServer]);
 
   return (
-    <div className="p-8 max-w-4xl">
-      <header className="mb-8 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <History size={22} className="text-muted-foreground" />
+    <div className="px-6 py-5 max-w-4xl">
+      <header className="mb-5 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <History size={20} className="text-muted-foreground" />
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">观看历史</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">
+            <h1 className="text-xl font-bold tracking-tight">观看历史</h1>
+            <p className="text-xs text-muted-foreground mt-0.5">
               {records.length > 0 ? `共 ${records.length} 条记录` : '暂无记录'}
             </p>
           </div>
@@ -226,12 +226,12 @@ export default function HistoryPage() {
             return (
               <div
                 key={`${record.media_type}-${record.media_id}`}
-                className="group flex items-center gap-4 p-3 bg-card border border-border rounded-xl hover:border-primary/30 transition-colors"
+                className="group flex items-center gap-3 p-2 bg-card border border-border rounded-lg hover:border-primary/30 transition-colors"
               >
                 {/* Thumbnail */}
                 <button
                   onClick={() => handleClickTitle(record)}
-                  className="relative w-20 h-12 rounded-lg overflow-hidden bg-muted flex-shrink-0 focus-ring"
+                  className="relative w-16 h-10 rounded-md overflow-hidden bg-muted flex-shrink-0 focus-ring"
                 >
                   {record.imageUrl ? (
                     <img

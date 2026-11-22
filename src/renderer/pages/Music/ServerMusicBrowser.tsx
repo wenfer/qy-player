@@ -25,7 +25,7 @@ function fmtDuration(sec: number | null): string {
 
 export default function ServerMusicBrowser({ library }: { library: MusicLibraryRef }) {
   const addToast = useToastStore((s) => s.addToast);
-  const playback = useMusicPlaybackStore();
+  const playQueue = useMusicPlaybackStore((s) => s.playQueue);
   const [serverMap, setServerMap] = useState<Map<number, ServerEntry>>(new Map());
   const [albums, setAlbums] = useState<ServerAlbum[] | null>(null);
   const [openAlbum, setOpenAlbum] = useState<ServerAlbum | null>(null);
@@ -83,7 +83,7 @@ export default function ServerMusicBrowser({ library }: { library: MusicLibraryR
     async (list: ServerTrack[], trackId: string): Promise<void> => {
       const startIndex = list.findIndex((t) => t.id === trackId);
       if (startIndex === -1) return;
-      await playback.playQueue(
+      await playQueue(
         list.map((t) => ({
           trackId: 0,
           sourceId: 0,
@@ -99,11 +99,11 @@ export default function ServerMusicBrowser({ library }: { library: MusicLibraryR
         })),
         startIndex
       );
-      // 实时 state（闭包里的 playback 是点击时的旧快照，读不到刚写下的错误）
+      // 实时 state（直接读 store 最新错误）
       const failed = useMusicPlaybackStore.getState().errorMessage;
       if (failed) addToast(failed, 'error');
     },
-    [playback, library, addToast]
+    [playQueue, library, addToast]
   );
 
   return (

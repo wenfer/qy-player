@@ -41,6 +41,93 @@ export class ResolverError extends Error {
   }
 }
 
+/**
+ * 判断 MediaSource 是否为缺少 HDR10/SDR 混合回退层的单层杜比视界（Dolby Vision Profile 5）。
+ * 单层 DV 采用专有 IPTPQc2 色彩空间，非杜比专用硬件直解必然偏紫/偏红。
+ */
+export function isSingleLayerDolbyVision(source: {
+  Name?: string;
+  Path?: string;
+  MediaStreams?: Array<{
+    Type?: string;
+    VideoRange?: string;
+    VideoRangeType?: string;
+    ExtendedVideoType?: string;
+    ColorTransfer?: string | null;
+    ColorPrimaries?: string | null;
+  }>;
+}): boolean {
+  const video = source.MediaStreams?.find((st) => st.Type === 'Video');
+  const range = (video?.VideoRange ?? '').toLowerCase();
+  const extType = (video?.ExtendedVideoType ?? '').toLowerCase();
+  const rangeType = (video?.VideoRangeType ?? '').toLowerCase();
+  const name = (source.Name ?? '').toLowerCase();
+  const path = (source.Path ?? '').toLowerCase();
+
+  const isDovi =
+    range.includes('dovi') ||
+    range.includes('dolbyvision') ||
+    extType.includes('dolbyvision') ||
+    rangeType.includes('dovi');
+
+  // 是否有 HDR10 / HLG / SDR 兼容回退层 (Profile 7/8/混合层)
+  const hasFallback =
+    rangeType.includes('hdr10') ||
+    rangeType.includes('hlg') ||
+    video?.ColorTransfer === 'smpte2084' ||
+    video?.ColorTransfer === 'arib-std-b67' ||
+    video?.ColorPrimaries === 'bt2020';
+
+  if (isDovi && !hasFallback) return true;
+
+  // 文件名/路径特征辅助判断：明确标注 DV 但无 HDR / HDR10 标示
+  const hasDvTag = /(^|[-._\s])dv([-._\s]|$)/i.test(name) || /(^|[-._\s])dv([-._\s]|$)/i.test(path);
+  const hasHdrTag = /hdr|smpte2084/i.test(name) || /hdr|smpte2084/i.test(path);
+  if (hasDvTag && !hasHdrTag && !hasFallback) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * 智能选取最佳可播 MediaSource：
+ * 1. 显式指定的 preferredId 永远最高优先；
+ * 2. 避免常规屏幕直接播放单层杜比视界 Profile 5（无回退层）；若有兼容的 HDR10 或 SDR 备选源，优先避开 DV Profile 5；
+ * 3. 在兼容备选源中保留排在前面或高品质的版本。
+ */
+export function selectOptimalMediaSource<T extends {
+  Id: string;
+  Name?: string;
+  Path?: string;
+  Bitrate?: number;
+  MediaStreams?: Array<{
+    Type?: string;
+    Codec?: string;
+    Width?: number;
+    Height?: number;
+    VideoRange?: string;
+    VideoRangeType?: string;
+    ExtendedVideoType?: string;
+    ColorTransfer?: string | null;
+    ColorPrimaries?: string | null;
+  }>;
+}>(sources: T[], preferredId?: string): T | undefined {
+  if (!sources || sources.length === 0) return undefined;
+  if (preferredId) {
+    const pinned = sources.find((s) => s.Id === preferredId);
+    if (pinned) return pinned;
+  }
+  if (sources.length === 1) return sources[0];
+
+  const compatible = sources.filter((s) => !isSingleLayerDolbyVision(s));
+  if (compatible.length > 0) {
+    return compatible[0];
+  }
+
+  return sources[0];
+}
+
 export interface ResolverDeps {
   db: Database.Database;
   storage: ReturnType<typeof createStorage>;
@@ -259,8 +346,7 @@ async function resolvePlayableChild(
   if (first) {
     const details = await client.getItemDetails(first.Id);
     const ms = details.MediaSources ?? [];
-    const pinned = preferredMediaSourceId ? ms.find((m) => m.Id === preferredMediaSourceId) : undefined;
-    const chosen = pinned ?? ms[0];
+    const chosen = selectOptimalMediaSource(ms, preferredMediaSourceId);
     if (chosen) {
       return {
         playId: first.Id,
@@ -461,10 +547,11 @@ export async function resolvePlayback(
     }
     let intent: PlaybackIntent | null;
     let adapter;
+    let sourceRoot: string;
     try {
       const queryService = createCatalogQueryService(deps.db);
       intent = queryService.getPlayback(sourceId, itemId);
-      ({ adapter } = getAdapterForSource(deps.db, sourceId, deps.secretStore));
+      ({ adapter, root: sourceRoot } = getAdapterForSource(deps.db, sourceId, deps.secretStore));
     } catch (err) {
       if (err instanceof ResolverError) throw err;
       throw new ResolverError('UNAVAILABLE', err instanceof Error ? err.message : '来源不可用');
@@ -502,9 +589,7 @@ export async function resolvePlayback(
 
     // WebDAV: mpv streams the https URL; auth travels as a stashed header
     // the renderer hands back as an opaque session id.
-    const base = parseWebDavBaseUrl(
-      getAdapterForSource(deps.db, sourceId, deps.secretStore).root
-    );
+    const base = parseWebDavBaseUrl(sourceRoot);
     const requestPath = relativePathToRequestPath(intent.relativePath, base);
     const url = `${new URL(base.url).origin}${requestPath}`;
     const secret = loadWebDavSecret(deps.secretStore, sourceId);
@@ -567,7 +652,14 @@ export async function resolvePlayback(
   try {
     details = await client.getItemDetails(ref.itemId);
   } catch (err) {
-    throw new ResolverError('ITEM_NOT_FOUND', err instanceof Error ? `获取详情失败: ${err.message}` : '获取详情失败');
+    // 遇到网络瞬时断开或 TLS 竞争时补偿重试一次
+    try {
+      await new Promise((r) => setTimeout(r, 300));
+      details = await client.getItemDetails(ref.itemId);
+    } catch (retryErr) {
+      const finalErr = retryErr instanceof Error ? retryErr : (err instanceof Error ? err : new Error(String(retryErr)));
+      throw new ResolverError('ITEM_NOT_FOUND', `获取详情失败: ${finalErr.message}`);
+    }
   }
   if (!details) {
     throw new ResolverError('ITEM_NOT_FOUND', '条目不存在');
@@ -580,8 +672,7 @@ export async function resolvePlayback(
     target = await resolvePlayableChild(client, ref.itemId, input.mediaSourceId);
   } else {
     const mediaSources = details.MediaSources ?? [];
-    const pinned = input.mediaSourceId ? mediaSources.find((m) => m.Id === input.mediaSourceId) : undefined;
-    const direct = pinned ?? mediaSources[0];
+    const direct = selectOptimalMediaSource(mediaSources, input.mediaSourceId);
     if (direct) {
       target = {
         playId: ref.itemId,

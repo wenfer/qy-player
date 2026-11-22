@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
-import type { MediaContext } from '../shared/types';
+import type { ActionResult, FavoriteInput, FavoriteItem, MediaContext } from '../shared/types';
 import type { AudioChainPayload } from '../main/modules/playback-engine/audio-fx';
 
 /** 桌面歌词窗口事件（main → 歌词窗口）。 */
@@ -337,6 +337,14 @@ const electronAPI = {
   getProgress: (mediaType: string, mediaId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.PROGRESS.GET, mediaType, mediaId),
   getContinue: () => ipcRenderer.invoke(IPC_CHANNELS.PROGRESS.GET_CONTINUE),
+
+  // Favorites
+  listFavorites: (): Promise<ActionResult<FavoriteItem[]>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.FAVORITES.LIST),
+  toggleFavorite: (item: FavoriteInput): Promise<ActionResult<{ isFavorite: boolean }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.FAVORITES.TOGGLE, item),
+  isFavorite: (targetId: string): Promise<ActionResult<{ isFavorite: boolean }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.FAVORITES.CHECK, targetId),
 
   // Settings
   getSettings: (key: string) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS.GET, key),

@@ -12,6 +12,8 @@ import type { createStorage } from '../../../src/main/modules/storage/db';
 import {
   bindOnlineServer,
   resolvePlayback,
+  selectOptimalMediaSource,
+  isSingleLayerDolbyVision,
   type ResolverDeps,
 } from '../../../src/main/modules/player-core/playback-resolver';
 import type BetterSqlite3 from 'better-sqlite3';
@@ -658,5 +660,98 @@ describe('bindOnlineServer', () => {
     const storage = { getServers: () => servers } as unknown as ReturnType<typeof createStorage>;
     expect(bindOnlineServer(storage, secretStore, 'jellyfin', 1).apiKey).toBe('tok-1');
     expect(bindOnlineServer(storage, secretStore, 'emby', 2).apiKey).toBe('tok-2');
+  });
+});
+
+describe('selectOptimalMediaSource', () => {
+  it('returns undefined for empty sources', () => {
+    expect(selectOptimalMediaSource([])).toBeUndefined();
+  });
+
+  it('respects explicitly pinned preferredId', () => {
+    const sources = [
+      { Id: 's1', Name: 'SDR 1080p' },
+      { Id: 's2', Name: '4K DV' },
+    ];
+    expect(selectOptimalMediaSource(sources, 's2')?.Id).toBe('s2');
+  });
+
+  it('returns single source if only one exists', () => {
+    const sources = [{ Id: 'only', Name: '4K DV' }];
+    expect(selectOptimalMediaSource(sources)?.Id).toBe('only');
+  });
+
+  it('identifies single-layer Dolby Vision (Profile 5)', () => {
+    const dvP5 = {
+      Id: 'dv-p5',
+      Name: '末路兼职 - S01E02 - 2160p - WEB-DL - DV - H265',
+      MediaStreams: [
+        {
+          Type: 'Video',
+          Codec: 'hevc',
+          VideoRange: 'DolbyVision',
+          ExtendedVideoType: 'DolbyVision',
+          ColorTransfer: null,
+        },
+      ],
+    };
+    expect(isSingleLayerDolbyVision(dvP5)).toBe(true);
+
+    const hdr10 = {
+      Id: 'hdr10',
+      Name: '末路兼职 - S01E02 - 2160p - WEB-DL - HDR10 - H265',
+      MediaStreams: [
+        {
+          Type: 'Video',
+          Codec: 'hevc',
+          VideoRange: 'HDR 10',
+          ExtendedVideoType: 'Hdr10',
+          ColorTransfer: 'smpte2084',
+          ColorPrimaries: 'bt2020',
+        },
+      ],
+    };
+    expect(isSingleLayerDolbyVision(hdr10)).toBe(false);
+
+    const sdr = {
+      Id: 'sdr',
+      Name: '末路兼职 - S01E02 - 1080p - WEB-DL - H264',
+      MediaStreams: [
+        {
+          Type: 'Video',
+          Codec: 'h264',
+          VideoRange: 'SDR',
+          ExtendedVideoType: 'None',
+        },
+      ],
+    };
+    expect(isSingleLayerDolbyVision(sdr)).toBe(false);
+  });
+
+  it('automatically selects compatible source over single-layer Dolby Vision Profile 5', () => {
+    const sources = [
+      {
+        Id: 'dv-p5',
+        Name: '末路兼职 - S01E02 - 2160p - WEB-DL - DV - H265',
+        Bitrate: 19522412,
+        MediaStreams: [{ Type: 'Video', Codec: 'hevc', VideoRange: 'DolbyVision', ExtendedVideoType: 'DolbyVision', ColorTransfer: null }],
+      },
+      {
+        Id: 'hdr10',
+        Name: '末路兼职 - S01E02 - 2160p - WEB-DL - HDR10 - H265',
+        Bitrate: 18989390,
+        MediaStreams: [{ Type: 'Video', Codec: 'hevc', VideoRange: 'HDR 10', ExtendedVideoType: 'Hdr10', ColorTransfer: 'smpte2084', ColorPrimaries: 'bt2020' }],
+      },
+      {
+        Id: 'sdr',
+        Name: '末路兼职 - S01E02 - 1080p - WEB-DL - H264',
+        Bitrate: 5694085,
+        MediaStreams: [{ Type: 'Video', Codec: 'h264', VideoRange: 'SDR' }],
+      },
+    ];
+
+    // Default selection skips dv-p5 and chooses the first compatible source
+    const chosen = selectOptimalMediaSource(sources);
+    expect(chosen?.Id).toBe('hdr10');
   });
 });

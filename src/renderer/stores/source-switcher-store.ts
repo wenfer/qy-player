@@ -1,0 +1,157 @@
+import { create } from 'zustand';
+import type { SourceListEntry } from '../../shared/types';
+
+export type SourceCategory = 'all' | 'server' | 'local' | 'webdav';
+export type SourceNavigateFn = (to: string, options?: { state?: unknown }) => void;
+
+export interface UnifiedSourceEntry {
+  id: string; // 'all' | `server-${serverId}` | `source-${sourceId}`
+  type: SourceCategory;
+  name: string; // 媒体源显示名称
+  detail: string; // 描述，例如 "所有已连接服务器与本地目录" 或 "Jellyfin (192.168.1.100)" 或 "/data/movies"
+  serverId?: number;
+  serverType?: string;
+  sourceId?: number;
+  sourceRoot?: string;
+  itemCount?: number;
+}
+
+interface ServerInfo {
+  id: number;
+  name: string;
+  type: string;
+  base_url: string;
+  is_active: number;
+}
+
+const STORAGE_ACTIVE_SOURCE_KEY = 'qy_active_media_source';
+const HOME_SELECTED_SERVER_KEY = 'qy_home_selected_server';
+
+interface SourceSwitcherState {
+  sources: UnifiedSourceEntry[];
+  activeId: string;
+  loading: boolean;
+  isOpen: boolean;
+  setIsOpen: (open: boolean) => void;
+  loadSources: () => Promise<void>;
+  selectSource: (entry: UnifiedSourceEntry, navigate?: SourceNavigateFn) => void;
+  getActiveEntry: () => UnifiedSourceEntry;
+  syncFromHomeServer: (serverIdStr: string) => void;
+}
+
+const ALL_SOURCE_ENTRY: UnifiedSourceEntry = {
+  id: 'all',
+  type: 'all',
+  name: '全部媒体源',
+  detail: '聚合所有在线服务器与本地目录',
+};
+
+export const useSourceSwitcherStore = create<SourceSwitcherState>((set, get) => ({
+  sources: [ALL_SOURCE_ENTRY],
+  activeId: (() => {
+    try {
+      return localStorage.getItem(STORAGE_ACTIVE_SOURCE_KEY) || 'all';
+    } catch {
+      return 'all';
+    }
+  })(),
+  loading: false,
+  isOpen: false,
+
+  setIsOpen: (open: boolean) => set({ isOpen: open }),
+
+  loadSources: async () => {
+    set({ loading: true });
+    try {
+      const items: UnifiedSourceEntry[] = [ALL_SOURCE_ENTRY];
+
+      // 1. 获取已配置的在线媒体服务器实体
+      if (window.electronAPI?.getServers) {
+        try {
+          const rawServers = await window.electronAPI.getServers();
+          const activeServers = ((rawServers as ServerInfo[]) || []).filter((s) => s.is_active);
+          for (const srv of activeServers) {
+            items.push({
+              id: `server-${srv.id}`,
+              type: 'server',
+              name: srv.name,
+              detail: `${srv.type === 'jellyfin' ? 'Jellyfin' : 'Emby'} 服务器 · ${srv.base_url}`,
+              serverId: srv.id,
+              serverType: srv.type,
+            });
+          }
+        } catch {
+          // ignore server fetch error
+        }
+      }
+
+      // 2. 获取本地和 WebDAV 媒体源实体
+      if (window.electronAPI?.listSources) {
+        try {
+          const sourcesList = (await window.electronAPI.listSources()) as SourceListEntry[];
+          for (const src of sourcesList || []) {
+            if (src.purpose === 'music') continue;
+            const isWebdav = src.kind === 'webdav';
+            items.push({
+              id: `source-${src.id}`,
+              type: isWebdav ? 'webdav' : 'local',
+              name: src.name || (isWebdav ? 'WebDAV 云端' : '本地目录'),
+              detail: isWebdav ? 'WebDAV 云端媒体源' : src.root || '本地存储目录',
+              sourceId: src.id,
+              sourceRoot: src.root,
+              itemCount: src.lastRun?.total,
+            });
+          }
+        } catch {
+          // ignore source fetch error
+        }
+      }
+
+      set({ sources: items });
+    } finally {
+      set({ loading: false });
+    }
+  },
+
+  selectSource: (entry: UnifiedSourceEntry, navigate?: SourceNavigateFn) => {
+    set({ activeId: entry.id, isOpen: false });
+    try {
+      localStorage.setItem(STORAGE_ACTIVE_SOURCE_KEY, entry.id);
+    } catch {
+      // ignore
+    }
+
+    if (entry.type === 'all') {
+      try {
+        localStorage.setItem(HOME_SELECTED_SERVER_KEY, 'all');
+      } catch {
+        // ignore
+      }
+      if (navigate) navigate('/');
+    } else if (entry.type === 'server' && entry.serverId != null) {
+      try {
+        localStorage.setItem(HOME_SELECTED_SERVER_KEY, String(entry.serverId));
+      } catch {
+        // ignore
+      }
+      if (navigate) navigate('/');
+    } else if ((entry.type === 'local' || entry.type === 'webdav') && entry.sourceId != null) {
+      if (navigate) navigate(`/browse/${entry.sourceId}`);
+    }
+  },
+
+  getActiveEntry: () => {
+    const { sources, activeId } = get();
+    return sources.find((s) => s.id === activeId) || ALL_SOURCE_ENTRY;
+  },
+
+  syncFromHomeServer: (serverIdStr: string) => {
+    const targetId = serverIdStr === 'all' ? 'all' : `server-${serverIdStr}`;
+    set({ activeId: targetId });
+    try {
+      localStorage.setItem(STORAGE_ACTIVE_SOURCE_KEY, targetId);
+    } catch {
+      // ignore
+    }
+  },
+}));

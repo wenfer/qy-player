@@ -167,6 +167,7 @@ function Controls:init_options()
 					states[#states + 1] = {value = value, icon = icon, active = active}
 				end
 
+				local is_primary = params[2] == 'pause'
 				local element = CycleButton:new('control_' .. i, {
 					render_order = self.render_order,
 					prop = params[2],
@@ -174,7 +175,13 @@ function Controls:init_options()
 					states = states,
 					tooltip = tooltip,
 				})
-				table_assign(control, {element = element, sizing = 'static', scale = 1, ratio = 1})
+				if is_primary then element.is_primary = true end
+				table_assign(control, {
+					element = element,
+					sizing = 'static',
+					scale = is_primary and 1.25 or 1,
+					ratio = 1,
+				})
 				if badge then self:register_badge_updater(badge, element) end
 			end
 		elseif kind == 'button' then
@@ -448,7 +455,10 @@ function Controls:update_dimensions()
 			end
 
 			local bx = current_x + width
-			if element then element:set_coordinates(round(current_x), round(self.by - height), bx, self.by) end
+			local fcy = self.by - size / 2
+			local ay = round(fcy - height / 2)
+			local by = round(fcy + height / 2)
+			if element then element:set_coordinates(round(current_x), ay, bx, by) end
 			current_x = element and bx + spacing or bx
 		end
 	end

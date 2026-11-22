@@ -59,7 +59,7 @@ describe('app mode navigation (QYP3-040)', () => {
     fireEvent.click(screen.getByRole('button', { name: '音乐模式' }));
     expect(setMusicMode).toHaveBeenCalledWith(true);
     expect(screen.getByRole('button', { name: '歌单' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '媒体库' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '媒体源' })).toBeTruthy();
     // 视频域入口不可见
     expect(screen.queryByRole('button', { name: '首页' })).toBeNull();
     expect(screen.queryByRole('button', { name: '本地' })).toBeNull();
@@ -92,8 +92,8 @@ describe('app mode navigation (QYP3-040)', () => {
   it('music mode media library points at /music-sources and the window title follows', () => {
     useAppModeStore.setState({ mode: 'music' });
     renderShell();
-    fireEvent.click(screen.getByRole('button', { name: '媒体库' }));
+    fireEvent.click(screen.getByRole('button', { name: '媒体源' }));
     expect(screen.getByTestId('location').textContent).toBe('/music-sources');
-    expect(document.title).toBe('媒体库 · QY Player');
+    expect(document.title).toBe('媒体源 · QY Player');
   });
 });

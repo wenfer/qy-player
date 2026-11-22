@@ -35,7 +35,7 @@ export class MpvIpcClient extends EventEmitter {
    * connect 会拿到 ECONNREFUSED，直接放弃会让首个 loadfile 报错。这里做有界
    * 重试（默认 ~1.2s），只吞连接建立前的错误。
    */
-  async connect(retries = 12, retryDelayMs = 100): Promise<void> {
+  async connect(retries = 40, retryDelayMs = 30): Promise<void> {
     let lastErr: Error | undefined;
     for (let attempt = 0; attempt <= retries; attempt += 1) {
       try {

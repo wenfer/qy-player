@@ -133,14 +133,29 @@ export function createSecretStore(
     db.prepare('DELETE FROM app_config WHERE key = ?').run(storageKey);
   };
 
-  const readRecord = (namespace: string, key: string): { value: string; persisted: boolean } | null => {
+  // Read-through in-memory cache of decrypted secrets to avoid repeated SQLite
+  // lookups and OS keychain (safeStorage) decrypt calls on every API request.
+  const decryptedCache = new Map<string, string>();
+
+  const readRecord = (
+    namespace: string,
+    key: string,
+    bypassCache = false
+  ): { value: string; persisted: boolean } | null => {
     const skey = storageKey(namespace, key);
+    if (!bypassCache) {
+      const cached = decryptedCache.get(skey);
+      if (cached !== undefined) {
+        return { value: cached, persisted: true };
+      }
+    }
     const raw = readConfig(skey);
     if (raw) {
       try {
         const record = JSON.parse(raw) as StoredRecord;
         if (record?.scheme !== SCHEME) return null;
         const value = cipher.decrypt(Buffer.from(record.data, 'base64'));
+        decryptedCache.set(skey, value);
         return { value, persisted: true };
       } catch {
         // Unreadable blob (e.g. keyring lost): treat as absent; the next
@@ -159,6 +174,7 @@ export function createSecretStore(
       validateNamespace(namespace);
       validateKey(key);
       const skey = storageKey(namespace, key);
+      decryptedCache.delete(skey);
       if (cipher.isEncryptionAvailable()) {
         const record: StoredRecord = {
           v: 1,
@@ -168,8 +184,9 @@ export function createSecretStore(
         upsertConfig(skey, JSON.stringify(record));
         // Readback verification is mandatory: callers may only clear legacy
         // plaintext after this has succeeded (plan §8.3).
-        const verified = readRecord(namespace, key);
+        const verified = readRecord(namespace, key, true);
         if (verified?.value !== value) {
+          decryptedCache.delete(skey);
           deleteConfig(skey);
           throw new Error(`Secret readback verification failed for ${namespace}`);
         }
@@ -193,8 +210,10 @@ export function createSecretStore(
     deleteSecret(namespace, key) {
       validateNamespace(namespace);
       validateKey(key);
-      sessionSecrets.delete(storageKey(namespace, key));
-      deleteConfig(storageKey(namespace, key));
+      const skey = storageKey(namespace, key);
+      decryptedCache.delete(skey);
+      sessionSecrets.delete(skey);
+      deleteConfig(skey);
     },
 
     setSecretByRef(ref, value) {

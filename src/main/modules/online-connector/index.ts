@@ -12,11 +12,29 @@ export interface OnlineClientConfig {
   userId?: string;
 }
 
+const CLIENT_CACHE_MAX = 32;
+const clientCache = new Map<string, JellyfinClient | EmbyClient>();
+
 export function createClient(server: OnlineClientConfig): JellyfinClient | EmbyClient {
-  if (server.type === 'emby') {
-    return new EmbyClient(server.baseUrl, server.apiKey, server.userId);
+  const key = `${server.type}|${server.baseUrl}|${server.apiKey ?? ''}|${server.userId ?? ''}`;
+  const cached = clientCache.get(key);
+  if (cached) return cached;
+
+  const client =
+    server.type === 'emby'
+      ? new EmbyClient(server.baseUrl, server.apiKey, server.userId)
+      : new JellyfinClient(server.baseUrl, server.apiKey, server.userId);
+
+  if (clientCache.size >= CLIENT_CACHE_MAX) {
+    const oldest = clientCache.keys().next().value;
+    if (oldest !== undefined) clientCache.delete(oldest);
   }
-  return new JellyfinClient(server.baseUrl, server.apiKey, server.userId);
+  clientCache.set(key, client);
+  return client;
+}
+
+export function clearClientCache(): void {
+  clientCache.clear();
 }
 
 // Bitrate mapping for resolution selection

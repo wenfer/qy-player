@@ -77,9 +77,15 @@ function overlaySummaries(
   states: Array<{ item_id: number; position: number; duration: number | null; is_finished: number }>
 ): CatalogItemSummary[] {
   const statesByItem = new Map(states.map((s) => [s.item_id, s]));
+  const metaByItem = new Map<number, MetadataRow[]>();
+  for (const m of metaRows) {
+    const bucket = metaByItem.get(m.item_id);
+    if (bucket) bucket.push(m);
+    else metaByItem.set(m.item_id, [m]);
+  }
   return rows.map((row) => {
     const summary = toSummary(row, sourceId);
-    const own = metaRows.filter((m) => m.item_id === row.id);
+    const own = metaByItem.get(row.id) ?? [];
     const titleWinner = winnerOfField(own, 'title');
     if (titleWinner) {
       const value = decodeValue(titleWinner.value);
@@ -238,8 +244,9 @@ export function createCatalogQueryService(db: Database.Database): CatalogQuerySe
       // renders season → episode grids); flatten grandchildren under the
       // seasons. Bounded by the catalog size of this source.
       if (row.kind === 'series') {
-        for (const season of childRows.filter((c) => c.kind === 'season')) {
-          childRows.push(...repo.listByParent(season.id, sourceId));
+        const seasonIds = childRows.filter((c) => c.kind === 'season').map((c) => c.id);
+        if (seasonIds.length > 0) {
+          childRows.push(...repo.listByParents(seasonIds, sourceId));
         }
       }
       const childMeta = repo.listMetadataSourcesForItems(

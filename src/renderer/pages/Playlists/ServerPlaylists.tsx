@@ -27,7 +27,7 @@ interface ServerRow {
 
 export default function ServerPlaylists() {
   const addToast = useToastStore((s) => s.addToast);
-  const playback = useMusicPlaybackStore();
+  const playQueue = useMusicPlaybackStore((s) => s.playQueue);
   const [playlists, setPlaylists] = useState<ServerPlaylistEntry[] | null>(null);
   const [open, setOpen] = useState<ServerPlaylistEntry | null>(null);
   const [tracks, setTracks] = useState<ReturnType<typeof mapServerTracks> | null>(null);
@@ -94,7 +94,7 @@ export default function ServerPlaylists() {
       if (!open) return;
       const startIndex = list.findIndex((t) => t.id === trackId);
       if (startIndex === -1) return;
-      await playback.playQueue(
+      await playQueue(
         list.map((t) => ({
           trackId: 0,
           sourceId: 0,
@@ -110,11 +110,11 @@ export default function ServerPlaylists() {
         })),
         startIndex
       );
-      // 实时 state（闭包里的 playback 是点击时的旧快照，读不到刚写下的错误）
+      // 实时 state（直接读 store 最新错误）
       const failed = useMusicPlaybackStore.getState().errorMessage;
       if (failed) addToast(failed, 'error');
     },
-    [open, playback, addToast]
+    [open, playQueue, addToast]
   );
 
   if (open) {

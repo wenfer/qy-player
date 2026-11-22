@@ -720,7 +720,7 @@ export default function LibraryBrowse() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-x-4 gap-y-6">
+          <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-x-3 gap-y-4">
             {items.map((item) => (
               <div key={item.id} className="min-w-0">
                 <PosterCard

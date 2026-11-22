@@ -68,7 +68,7 @@ export function createIpcEndpoint(
           probe.once('error', () => {
             probe.destroy();
           });
-        }, 100);
+        }, 40);
         const timer = setTimeout(() => {
           clearInterval(poll);
           reject(new Error(`IPC 端点 ${address} 等待超时`));
@@ -98,7 +98,7 @@ export function createIpcEndpoint(
           clearTimeout(timer);
           resolve();
         }
-      }, 50);
+      }, 20);
       const timer = setTimeout(() => {
         clearInterval(poll);
         reject(new Error(`IPC 端点 ${address} 等待超时`));

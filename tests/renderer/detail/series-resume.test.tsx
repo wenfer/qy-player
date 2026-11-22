@@ -48,6 +48,14 @@ describe('SeriesResumeButton 文案与行为 (§12.2)', () => {
     expect(await screen.findByRole('button', { name: /播放第一集 S01E01/ })).toBeTruthy();
   });
 
+  it('isStarting shows loading animation and disables button', async () => {
+    const resolve = vi.fn().mockResolvedValue(target());
+    render(<SeriesResumeButton resolve={resolve} onPlay={vi.fn()} isStarting={true} />);
+    const btn = await screen.findByRole('button', { name: /正在启动播放…/ });
+    expect(btn).toBeTruthy();
+    expect((btn as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('replay → 两段式确认：先「重新播放」再「确认重播」', async () => {
     const resolve = vi.fn().mockResolvedValue(target({ reason: 'replay', itemId: 'ep-1', position: 0, episodeNumber: 1 }));
     const onPlay = vi.fn();

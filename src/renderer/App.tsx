@@ -20,6 +20,7 @@ import MusicMiniBar from './components/MusicMiniBar';
 import CompactPlayer from './components/CompactPlayer';
 import MusicToolbar from './components/MusicToolbar';
 import ToastContainer from './components/Toast';
+import StartingPlaybackHUD from './components/StartingPlaybackHUD';
 import WindowProfileHost from './components/WindowProfileHost';
 import EpisodeShortcutHost from './components/EpisodeShortcutHost';
 import { useAppModeStore } from './stores/app-mode-store';
@@ -160,12 +161,13 @@ function Shell() {
           <CompactPlayer />
         </div>
         <ToastContainer />
+      <StartingPlaybackHUD />
       </div>
     );
   }
 
   return (
-    <div className="h-screen bg-background text-foreground flex flex-col">
+    <div className="h-screen apple-ambient-backdrop text-foreground flex flex-col selection:bg-primary/30">
       <TitleBar />
       {/* 音乐模式没有侧栏（QYP3-068i）：竖窄屏的宽度全部让给内容，必要的
           导航/入口收进这条 32px 的顶部工具条 */}
@@ -174,7 +176,7 @@ function Shell() {
         {mode === 'video' && <Navigation />}
         <main
           className={`flex-1 min-h-0 overflow-y-auto ${
-            mode === 'video' ? 'ml-60' : ''
+            mode === 'video' ? 'ml-48' : ''
           } ${mode === 'music' && musicSession ? 'pb-40' : ''}`}
         >
           <Routes>
@@ -200,6 +202,7 @@ function Shell() {
       <PlayerControls />
       <MusicMiniBar />
       <ToastContainer />
+      <StartingPlaybackHUD />
       <AutoNextHost />
       <SleepTimerHost />
       {/* 无边框窗口的缩放热区（QYP3-042） */}

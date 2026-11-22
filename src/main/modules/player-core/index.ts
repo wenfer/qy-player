@@ -417,7 +417,9 @@ export class PlayerCore extends EventEmitter {
       await this.ipc.setProperty('vid', 'no').catch(() => {});
       await this.ipc.setProperty('force-window', 'no').catch(() => {});
     } else {
-      await this.ipc.setProperty('force-window', 'yes').catch(() => {});
+      await this.ipc.setProperty('force-window', 'immediate').catch(() => {
+        return this.ipc?.setProperty('force-window', 'yes');
+      }).catch(() => {});
       await this.ipc.setProperty('vid', 'auto').catch(() => {});
     }
   }

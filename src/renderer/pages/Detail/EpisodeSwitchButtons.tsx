@@ -15,7 +15,7 @@ import { playAdjacentEpisode } from '../../utils/play-episode';
  */
 
 const BTN =
-  'flex items-center justify-center gap-1.5 px-3 py-2 text-xs rounded-lg border border-border hover:bg-accent text-muted-foreground hover:text-foreground transition-colors focus-ring disabled:opacity-40 disabled:pointer-events-none';
+  'flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-card text-foreground border border-border shadow-xs hover:bg-accent hover:border-border/80 transition-colors focus-ring disabled:opacity-40 disabled:pointer-events-none';
 
 export default function EpisodeSwitchButtons() {
   const [busy, setBusy] = useState(false);

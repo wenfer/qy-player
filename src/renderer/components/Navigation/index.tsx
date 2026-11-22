@@ -1,10 +1,11 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import {
-  Home, FolderOpen, Library, Search, Settings, History,
+  Home, FolderOpen, Library, Settings, History,
   Music, ListMusic, Clapperboard,
 } from 'lucide-react';
 import { useAppModeStore, MODE_HOME, type AppMode } from '../../stores/app-mode-store';
+import SourceSwitcher from '../SourceSwitcher';
 
 interface NavItem {
   path: string;
@@ -12,21 +13,20 @@ interface NavItem {
   icon: typeof Home;
 }
 
-/** 视频模式导航（QYP3-040）：影视域页面 + 视频侧媒体库/设置。 */
+/** 视频模式导航（QYP3-040）：影视域页面 + 视频侧媒体源/设置。 */
 const VIDEO_NAV: NavItem[] = [
   { path: '/', label: '首页', icon: Home },
   { path: '/local', label: '本地', icon: FolderOpen },
-  { path: '/search', label: '搜索', icon: Search },
   { path: '/history', label: '历史', icon: History },
-  { path: '/media-sources', label: '媒体库', icon: Library },
+  { path: '/media-sources', label: '媒体源', icon: Library },
   { path: '/settings', label: '设置', icon: Settings },
 ];
 
-/** 音乐模式导航（QYP3-040）：音乐域页面 + 音乐侧媒体库/设置。 */
+/** 音乐模式导航（QYP3-040）：音乐域页面 + 音乐侧媒体源/设置。 */
 const MUSIC_NAV: NavItem[] = [
   { path: '/music', label: '音乐', icon: Music },
   { path: '/playlists', label: '歌单', icon: ListMusic },
-  { path: '/music-sources', label: '媒体库', icon: Library },
+  { path: '/music-sources', label: '媒体源', icon: Library },
   { path: '/settings', label: '设置', icon: Settings },
 ];
 
@@ -36,6 +36,7 @@ const NAV_BY_MODE: Record<AppMode, NavItem[]> = { video: VIDEO_NAV, music: MUSIC
  *  音乐模式没有侧栏（QYP3-068i），标题维护由 MusicToolbar 复用这个函数。 */
 export function pageTitleFor(pathname: string): string {
   if (pathname.startsWith('/detail/')) return '详情';
+  if (pathname.startsWith('/media-sources') || pathname.startsWith('/music-sources')) return '媒体源';
   if (pathname.startsWith('/library/') || pathname.startsWith('/browse/')) return '媒体库';
   // 精确匹配优先，其次最长前缀（/music-sources 不能被 /music 前缀抢走）
   const all = [...VIDEO_NAV, ...MUSIC_NAV];
@@ -84,14 +85,19 @@ export default function Navigation() {
   return (
     <nav
       className={`fixed left-0 top-9 bottom-0 ${
-        rail ? 'w-14' : 'w-60'
-      } bg-card border-r border-border flex flex-col z-40`}
+        rail ? 'w-14' : 'w-48'
+      } apple-glass-sidebar flex flex-col z-40 transition-colors select-none`}
       aria-label="主导航"
     >
-      {/* 侧栏不再重复应用标识：标题栏已有 logo 与名称（QYP3-042） */}
+      {/* 媒体源一级直达切换器（左上角显眼位置，点击即开毛玻璃菜单） */}
+      {!rail && (
+        <div className="px-2.5 pt-2.5 pb-1">
+          <SourceSwitcher />
+        </div>
+      )}
 
-      {/* Nav Items（按当前模式切换，QYP3-040） */}
-      <div className={`flex-1 py-4 space-y-1 ${rail ? 'px-2' : 'px-3'}`}>
+      {/* Nav Items（按当前模式切换，QYP3-040，苹果风格视觉） */}
+      <div className={`flex-1 py-2 space-y-0.5 ${rail ? 'px-2' : 'px-2'}`}>
         {NAV_BY_MODE[mode].map((item) => {
           const isActive = location.pathname === item.path;
           const Icon = item.icon;
@@ -100,44 +106,43 @@ export default function Navigation() {
               key={item.path}
               onClick={() => navigate(item.path)}
               className={`w-full flex items-center ${
-                rail ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2.5'
-              } rounded-lg text-sm font-medium transition-colors focus-ring ${
+                rail ? 'justify-center px-0 py-2' : 'gap-2.5 px-2.5 py-1.5'
+              } rounded-lg text-xs font-medium transition-all duration-200 focus-ring ${
                 isActive
-                  ? 'bg-primary/10 text-primary'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+                  ? 'bg-primary/10 text-primary border border-primary/20 shadow-xs font-semibold'
+                  : 'text-neutral-600 hover:text-foreground hover:bg-black/[0.04] border border-transparent'
               }`}
               aria-current={isActive ? 'page' : undefined}
               // 图标轨没有可见文字，必须给无障碍名称（title 兜住鼠标提示）
               aria-label={rail ? item.label : undefined}
               title={rail ? item.label : undefined}
             >
-              <Icon size={18} strokeWidth={isActive ? 2.5 : 2} />
+              <Icon size={15} strokeWidth={isActive ? 2.4 : 1.8} />
               {!rail && <span>{item.label}</span>}
             </button>
           );
         })}
       </div>
 
-      {/* 模式入口（QYP3-041）：影视是主场景，音乐属于可选功能——入口放侧栏
-          底部、小号弱化，不跟主导航抢视觉重心 */}
-      <div className={rail ? 'px-2 pb-2' : 'px-3 pb-2'}>
+      {/* 模式入口（QYP3-041）：影视是主场景，音乐属于可选功能——苹果风格弱化胶囊 */}
+      <div className={rail ? 'px-2 pb-2' : 'px-2 pb-1.5'}>
         <button
           type="button"
           onClick={() => handleModeChange(mode === 'video' ? 'music' : 'video')}
           className={`w-full flex items-center ${
-            rail ? 'justify-center px-0 py-2' : 'gap-2 px-3 py-1.5'
-          } rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-accent transition-colors focus-ring`}
+            rail ? 'justify-center px-0 py-2' : 'gap-2 px-2.5 py-1.5'
+          } rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-black/[0.05] transition-colors focus-ring border border-black/[0.06]`}
           aria-label={mode === 'video' ? '音乐模式' : '返回影视'}
           title={mode === 'video' ? '音乐模式' : '返回影视'}
         >
-          {mode === 'video' ? <Music size={rail ? 16 : 13} /> : <Clapperboard size={rail ? 16 : 13} />}
+          {mode === 'video' ? <Music size={rail ? 15 : 13} /> : <Clapperboard size={rail ? 15 : 13} />}
           {!rail && (mode === 'video' ? '音乐模式' : '返回影视')}
         </button>
       </div>
 
       {/* Footer */}
-      <div className={`${rail ? 'px-1 text-center' : 'px-5'} py-3 border-t border-border`}>
-        <p className="text-[11px] text-muted-foreground">{appVersion ? `v${appVersion}` : ''}</p>
+      <div className={`${rail ? 'px-1 text-center' : 'px-3'} py-2 border-t border-black/[0.06]`}>
+        <p className="text-[10px] text-muted-foreground/70">{appVersion ? `v${appVersion}` : ''}</p>
       </div>
     </nav>
   );

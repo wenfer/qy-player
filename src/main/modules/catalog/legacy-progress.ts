@@ -97,6 +97,7 @@ export function migrateLegacyProgressForSource(
     )
     .all() as LegacyRow[];
   const scanned = legacyRows.filter((row) => row.path).length;
+  if (scanned === 0) return { scanned: 0, matched: 0, migrated: 0, skipped: 0 };
 
   // Keep ALL rows per path key; the best one is chosen per file later, when
   // the file's size is known (size match outranks recency).
@@ -109,6 +110,7 @@ export function migrateLegacyProgressForSource(
       else legacyByKey.set(key, [row]);
     }
   }
+  if (legacyByKey.size === 0) return { scanned, matched: 0, migrated: 0, skipped: 0 };
 
   // One user state per item: pick the best legacy row across all files of
   // the item (files iterate in deterministic relative_path order).

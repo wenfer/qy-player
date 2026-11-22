@@ -13,13 +13,18 @@ import type { SourceListEntry, ScanProgressEvent, SourcePurpose } from '../../..
 
 /** Shared section header: icon chip + title + count + primary action. */
 function SectionHeader({
-  icon, title, count, actionLabel, actionOpen, onAction,
+  icon,
+  title,
+  count,
+  actionLabel,
+  actionOpen,
+  onAction,
 }: {
   icon: React.ReactNode;
   title: string;
   count: number;
   actionLabel: string;
-  actionOpen: boolean;
+  actionOpen?: boolean;
   onAction: () => void;
 }) {
   return (
@@ -29,7 +34,7 @@ function SectionHeader({
           {icon}
         </div>
         <div>
-          <h2 className="text-sm font-semibold flex items-center gap-2">
+          <h2 className="text-base font-semibold flex items-center gap-2 text-foreground">
             {title}
             <span className="px-1.5 py-0.5 rounded-md bg-secondary text-secondary-foreground text-[10px] font-medium">
               {count}
@@ -39,9 +44,13 @@ function SectionHeader({
       </div>
       <button
         onClick={onAction}
-        className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors duration-150 text-sm font-medium focus-ring"
+        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors duration-150 text-xs font-medium focus-ring shadow-2xs ${
+          actionOpen
+            ? 'bg-secondary text-secondary-foreground hover:bg-accent'
+            : 'bg-primary text-primary-foreground hover:bg-primary/90'
+        }`}
       >
-        <Plus size={14} />
+        <Plus size={13} />
         {actionOpen ? '取消' : actionLabel}
       </button>
     </div>
@@ -296,7 +305,7 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
   );
 
   return (
-    <div className="p-8 max-w-3xl">
+    <div className="px-7 py-6 max-w-4xl">
       <button
         onClick={() => navigate(-1)}
         className="inline-flex items-center gap-1 px-2 py-1 -ml-2 text-sm text-muted-foreground hover:text-foreground rounded-md transition-colors focus-ring"
@@ -306,18 +315,18 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
       </button>
 
       {/* Page header */}
-      <header className="flex items-center gap-4 mb-8 mt-2">
-        <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 text-primary">
-          <Library size={22} />
+      <header className="flex items-center gap-3.5 mb-6 mt-2">
+        <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10 text-primary">
+          <Library size={20} />
         </div>
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            {mode === 'video' ? '媒体库' : '音乐媒体库'}
+          <h1 className="text-xl font-bold tracking-tight">
+            {mode === 'video' ? '媒体源' : '音乐媒体源'}
           </h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             {mode === 'video'
               ? '管理媒体服务器（Jellyfin / Emby）与影视来源（本地目录 / WebDAV）；浏览与播放请到「本地」或「首页」。'
-              : '管理音乐来源（本地目录 / WebDAV）；浏览与播放请到「音乐」。音乐与影视不共用一个目录——影视来源请到影视模式的「媒体库」添加。'}
+              : '管理音乐来源（本地目录 / WebDAV）；浏览与播放请到「音乐」。音乐与影视不共用一个目录——影视来源请到影视模式的「媒体源」添加。'}
           </p>
         </div>
       </header>
@@ -459,7 +468,7 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
       </section>
       ) : (
         <p className="mb-10 -mt-2 text-xs text-muted-foreground">
-          媒体服务器（Jellyfin / Emby）在影视模式的「媒体库」里管理，这里只管音乐来源。
+          媒体服务器（Jellyfin / Emby）在影视模式的「媒体源」里管理，这里只管音乐来源。
         </p>
       )}
 

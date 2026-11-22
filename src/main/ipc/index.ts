@@ -60,6 +60,8 @@ import {
 import type { ServerConfig } from '../../shared/types';
 import type {
   ActionResult,
+  FavoriteInput,
+  FavoriteItem,
   ScanProgressEvent,
   SourceCapabilities,
   SourceListEntry,
@@ -718,8 +720,8 @@ export function registerIpcHandlers(
       if (!Number.isInteger(id) || id <= 0 || refs.length === 0) {
         return err('VALIDATION_FAILED', '参数不合法');
       }
-      for (const ref of refs) catalogRepo.addToPlaylist(id, ref);
-      return ok({ added: refs.length });
+      const added = catalogRepo.addManyToPlaylist(id, refs);
+      return ok({ added });
     }
   );
 
@@ -1121,51 +1123,54 @@ export function registerIpcHandlers(
   const unified = createUnifiedQueryService({
     db,
     onlineContinueWatching: async () => {
-      const rows: OnlineContinueInput[] = [];
-      for (const { config, client } of getActiveServerClients(storage, secretStore)) {
-        try {
-        const items = await client.getContinueWatching();
-        for (const item of items) {
-          const primaryTag = item.ImageTags?.Primary || item.PrimaryImageTag;
-          const imageItemId = (!item.ImageTags?.Primary && item.PrimaryImageItemId) ? item.PrimaryImageItemId : undefined;
-          rows.push({
-            provider: config.type as 'jellyfin' | 'emby',
-            serverId: config.id,
-            itemId: item.Id,
-            title: item.Name,
-            kind: item.Type,
-            year: item.ProductionYear,
-            rating: item.CommunityRating,
-            positionTicks: item.UserData?.PlaybackPositionTicks,
-            runtimeTicks: item.RunTimeTicks,
-            primaryTag,
-            ...(imageItemId ? { imageItemId } : {}),
-            updatedAt: item.UserData?.LastPlayedDate ? Date.parse(item.UserData.LastPlayedDate) || 0 : 0,
-            seriesName: item.SeriesName,
-            seasonNumber: item.ParentIndexNumber,
-            episodeNumber: item.IndexNumber,
+      const clients = getActiveServerClients(storage, secretStore);
+      const settled = await Promise.allSettled(
+        clients.map(async ({ config, client }) => {
+          const items = await client.getContinueWatching();
+          return items.map((item): OnlineContinueInput => {
+            const primaryTag = item.ImageTags?.Primary || item.PrimaryImageTag;
+            const imageItemId = !item.ImageTags?.Primary && item.PrimaryImageItemId ? item.PrimaryImageItemId : undefined;
+            return {
+              provider: config.type as 'jellyfin' | 'emby',
+              serverId: config.id,
+              itemId: item.Id,
+              title: item.Name,
+              kind: item.Type,
+              year: item.ProductionYear,
+              rating: item.CommunityRating,
+              positionTicks: item.UserData?.PlaybackPositionTicks,
+              runtimeTicks: item.RunTimeTicks,
+              primaryTag,
+              ...(imageItemId ? { imageItemId } : {}),
+              updatedAt: item.UserData?.LastPlayedDate ? Date.parse(item.UserData.LastPlayedDate) || 0 : 0,
+              seriesName: item.SeriesName,
+              seasonNumber: item.ParentIndexNumber,
+              episodeNumber: item.IndexNumber,
+            };
           });
-        }
-        } catch (err) {
-          console.error(`[UNIFIED] 服务器 ${config.name} 继续观看失败:`, err instanceof Error ? err.message : err);
-        }
-      }
+        })
+      );
+      const rows: OnlineContinueInput[] = [];
+      settled.forEach((res, idx) => {
+        if (res.status === 'fulfilled') rows.push(...res.value);
+        else console.error(`[UNIFIED] 服务器 ${clients[idx].config.name} 继续观看失败:`, res.reason instanceof Error ? res.reason.message : res.reason);
+      });
       return rows;
     },
     onlineSearch: async (query: string) => {
-      const rows: OnlineContinueInput[] = [];
-      for (const { config, client } of getActiveServerClients(storage, secretStore)) {
-        try {
+      const clients = getActiveServerClients(storage, secretStore);
+      const settled = await Promise.allSettled(
+        clients.map(async ({ config, client }) => {
           const items = await client.getItems(undefined, {
             searchTerm: query,
             includeItemTypes: 'Movie,Series,Episode',
             recursive: true,
             limit: 100,
           });
-          for (const item of items) {
+          return items.map((item): OnlineContinueInput => {
             const primaryTag = item.ImageTags?.Primary || item.PrimaryImageTag;
-            const imageItemId = (!item.ImageTags?.Primary && item.PrimaryImageItemId) ? item.PrimaryImageItemId : undefined;
-            rows.push({
+            const imageItemId = !item.ImageTags?.Primary && item.PrimaryImageItemId ? item.PrimaryImageItemId : undefined;
+            return {
               provider: config.type as 'jellyfin' | 'emby',
               serverId: config.id,
               itemId: item.Id,
@@ -1178,18 +1183,21 @@ export function registerIpcHandlers(
               seriesName: item.SeriesName,
               seasonNumber: item.ParentIndexNumber,
               episodeNumber: item.IndexNumber,
-            });
-          }
-        } catch (err) {
-          console.error(`[UNIFIED] 服务器 ${config.name} 搜索失败:`, err instanceof Error ? err.message : err);
-        }
-      }
+            };
+          });
+        })
+      );
+      const rows: OnlineContinueInput[] = [];
+      settled.forEach((res, idx) => {
+        if (res.status === 'fulfilled') rows.push(...res.value);
+        else console.error(`[UNIFIED] 服务器 ${clients[idx].config.name} 搜索失败:`, res.reason instanceof Error ? res.reason.message : res.reason);
+      });
       return rows;
     },
     onlineRecent: async () => {
-      const rows: OnlineContinueInput[] = [];
-      for (const { config, client } of getActiveServerClients(storage, secretStore)) {
-        try {
+      const clients = getActiveServerClients(storage, secretStore);
+      const settled = await Promise.allSettled(
+        clients.map(async ({ config, client }) => {
           const items = await client.getItems(undefined, {
             sortBy: 'DateCreated',
             sortOrder: 'Descending',
@@ -1197,10 +1205,10 @@ export function registerIpcHandlers(
             recursive: true,
             limit: 50,
           });
-          for (const item of items) {
+          return items.map((item): OnlineContinueInput => {
             const primaryTag = item.ImageTags?.Primary || item.PrimaryImageTag;
-            const imageItemId = (!item.ImageTags?.Primary && item.PrimaryImageItemId) ? item.PrimaryImageItemId : undefined;
-            rows.push({
+            const imageItemId = !item.ImageTags?.Primary && item.PrimaryImageItemId ? item.PrimaryImageItemId : undefined;
+            return {
               provider: config.type as 'jellyfin' | 'emby',
               serverId: config.id,
               itemId: item.Id,
@@ -1211,12 +1219,15 @@ export function registerIpcHandlers(
               primaryTag,
               ...(imageItemId ? { imageItemId } : {}),
               updatedAt: item.DateCreated ? Date.parse(item.DateCreated) || 0 : 0,
-            });
-          }
-        } catch (err) {
-          console.error(`[UNIFIED] 服务器 ${config.name} 最近添加失败:`, err instanceof Error ? err.message : err);
-        }
-      }
+            };
+          });
+        })
+      );
+      const rows: OnlineContinueInput[] = [];
+      settled.forEach((res, idx) => {
+        if (res.status === 'fulfilled') rows.push(...res.value);
+        else console.error(`[UNIFIED] 服务器 ${clients[idx].config.name} 最近添加失败:`, res.reason instanceof Error ? res.reason.message : res.reason);
+      });
       return rows;
     },
   });
@@ -1338,8 +1349,10 @@ export function registerIpcHandlers(
           _event.sender.send(IPC_CHANNELS.MUSIC.ON_SESSION_END);
         }
       }
-      // QYP3-032：视频恢复 mpv 窗口（音乐路径压过，这里复位）
-      void player.setVideoWindowForMusic(false);
+      // QYP3-032：视频恢复 mpv 窗口并开启即时出窗（音乐路径压过，这里复位）
+      await player.setVideoWindowForMusic(false);
+      // 确保起播时画面比例重置为自适应，不受历史手动切换比例残留的影响
+      void player.setAspectRatio('auto').catch(() => {});
     }
 
     // Real headers never cross the IPC boundary: the renderer hands back the
@@ -1406,7 +1419,9 @@ export function registerIpcHandlers(
       void (async () => {
         try {
           await player.waitForFileLoaded(5000);
-        } catch {}
+        } catch {
+          // Timeout fallback: attempt subtitle attachment once regardless
+        }
         await injectAttachedSubtitles(player, catalogRepo, 'local', path).catch(() => {});
       })();
     } else {
@@ -1491,7 +1506,9 @@ export function registerIpcHandlers(
         void (async () => {
           try {
             await player.waitForFileLoaded(5000);
-          } catch {}
+          } catch {
+            // Timeout fallback: attempt subtitle attachment once regardless
+          }
           await injectAttachedSubtitles(player, catalogRepo, mediaType, mediaId).catch(() => {});
         })();
       }
@@ -1786,19 +1803,18 @@ export function registerIpcHandlers(
     if (result.canceled) return [];
 
     const path = await import('path');
-    const fs = await import('fs');
+    const fsPromises = await import('fs/promises');
     const videoExts = new Set(['.mp4', '.mkv', '.avi', '.mov', '.wmv', '.m2ts', '.ts', '.flv', '.webm']);
 
-    const scanDir = (dir: string): string[] => {
+    const scanDir = async (dir: string): Promise<string[]> => {
       const files: string[] = [];
       try {
-        const entries = fs.readdirSync(dir);
+        const entries = await fsPromises.readdir(dir, { withFileTypes: true });
         for (const entry of entries) {
-          const fullPath = path.join(dir, entry);
-          const stat = fs.statSync(fullPath);
-          if (stat.isDirectory()) {
-            files.push(...scanDir(fullPath));
-          } else if (videoExts.has(path.extname(entry).toLowerCase())) {
+          const fullPath = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            files.push(...(await scanDir(fullPath)));
+          } else if (entry.isFile() && videoExts.has(path.extname(entry.name).toLowerCase())) {
             files.push(fullPath);
           }
         }
@@ -1923,69 +1939,76 @@ export function registerIpcHandlers(
     }
   });
 
-  // 媒体服务器结构与条目内存缓存（网络故障/超时兜底）
+  // 媒体服务器结构与条目内存缓存（网络故障/超时兜底，限定容量防内存泄漏）
   const serverViewsCache = new Map<number, JellyfinLibrary[]>();
   const serverItemsCache = new Map<string, unknown[]>();
+  const MAX_SERVER_ITEMS_CACHE = 80;
+  const setServerItemsCache = (key: string, items: unknown[]): void => {
+    if (serverItemsCache.has(key)) serverItemsCache.delete(key);
+    else if (serverItemsCache.size >= MAX_SERVER_ITEMS_CACHE) {
+      const oldest = serverItemsCache.keys().next().value;
+      if (oldest !== undefined) serverItemsCache.delete(oldest);
+    }
+    serverItemsCache.set(key, items);
+  };
 
   // Online handlers
   ipcMain.handle(IPC_CHANNELS.ONLINE.GET_LIBRARIES, async (_event, targetServerId?: number) => {
-    const results = [];
     const activeServers = storage
       .getServers()
       .filter((s) => s.is_active && (!targetServerId || s.id === targetServerId));
-    for (const serverConfig of activeServers) {
-      const apiKey = resolveServerApiKey(serverConfig, secretStore);
-      if (!apiKey || !serverConfig.user_id) {
-        results.push({
-          serverId: serverConfig.id,
-          serverName: serverConfig.name,
-          serverType: serverConfig.type,
-          baseUrl: serverConfig.base_url,
-          views: [],
-          error: '服务器未登录，请到媒体库中编辑并填写密码以完成登录',
-        });
-        continue;
-      }
-      try {
-        const client = createClient({
-          type: serverConfig.type as 'jellyfin' | 'emby',
-          baseUrl: serverConfig.base_url,
-          apiKey,
-          userId: serverConfig.user_id,
-        });
-        const views = await client.getViews();
-        serverViewsCache.set(serverConfig.id, views);
-        results.push({
-          serverId: serverConfig.id,
-          serverName: serverConfig.name,
-          serverType: serverConfig.type,
-          baseUrl: serverConfig.base_url,
-          views,
-        });
-      } catch (err) {
-        console.error(`[GET-LIBRARIES] 服务器 ${serverConfig.name} 获取失败:`, err);
-        const cachedViews = serverViewsCache.get(serverConfig.id);
-        if (cachedViews && cachedViews.length > 0) {
-          results.push({
+    return Promise.all(
+      activeServers.map(async (serverConfig) => {
+        const apiKey = resolveServerApiKey(serverConfig, secretStore);
+        if (!apiKey || !serverConfig.user_id) {
+          return {
             serverId: serverConfig.id,
             serverName: serverConfig.name,
             serverType: serverConfig.type,
             baseUrl: serverConfig.base_url,
-            views: cachedViews,
+            views: [],
+            error: '服务器未登录，请到媒体库中编辑并填写密码以完成登录',
+          };
+        }
+        try {
+          const client = createClient({
+            type: serverConfig.type as 'jellyfin' | 'emby',
+            baseUrl: serverConfig.base_url,
+            apiKey,
+            userId: serverConfig.user_id,
           });
-        } else {
-          results.push({
+          const views = await client.getViews();
+          serverViewsCache.set(serverConfig.id, views);
+          return {
+            serverId: serverConfig.id,
+            serverName: serverConfig.name,
+            serverType: serverConfig.type,
+            baseUrl: serverConfig.base_url,
+            views,
+          };
+        } catch (err) {
+          console.error(`[GET-LIBRARIES] 服务器 ${serverConfig.name} 获取失败:`, err);
+          const cachedViews = serverViewsCache.get(serverConfig.id);
+          if (cachedViews && cachedViews.length > 0) {
+            return {
+              serverId: serverConfig.id,
+              serverName: serverConfig.name,
+              serverType: serverConfig.type,
+              baseUrl: serverConfig.base_url,
+              views: cachedViews,
+            };
+          }
+          return {
             serverId: serverConfig.id,
             serverName: serverConfig.name,
             serverType: serverConfig.type,
             baseUrl: serverConfig.base_url,
             views: [],
             error: describeNetworkError(err),
-          });
+          };
         }
-      }
-    }
-    return results;
+      })
+    );
   });
 
   ipcMain.handle(IPC_CHANNELS.ONLINE.GET_ITEMS, async (_event, parentId: string, options?: unknown, serverId?: number) => {
@@ -2001,7 +2024,7 @@ export function registerIpcHandlers(
           userId: binding.userId,
         });
         const items = await client.getItems(parentId, options as Record<string, unknown>);
-        serverItemsCache.set(cacheKey, items);
+        setServerItemsCache(cacheKey, items);
         return items;
       } catch (e) {
         console.error('[GET-ITEMS] 服务器列表获取失败:', e instanceof Error ? e.message : e);
@@ -2013,7 +2036,7 @@ export function registerIpcHandlers(
     for (const { config, client } of getActiveServerClients(storage, secretStore)) {
       try {
         const items = await client.getItems(parentId, options as Record<string, unknown>);
-        serverItemsCache.set(cacheKey, items);
+        setServerItemsCache(cacheKey, items);
         return items;
       } catch (err) {
         console.error(`[GET-ITEMS] 服务器 ${config.name} 获取失败:`, err);
@@ -2107,32 +2130,40 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.ONLINE.GET_CONTINUE_WATCHING, async () => {
-    const results = [];
-    for (const { config, client } of getActiveServerClients(storage, secretStore)) {
-      try {
+    const clients = getActiveServerClients(storage, secretStore);
+    const settled = await Promise.allSettled(
+      clients.map(async ({ config, client }) => {
         const items = await client.getContinueWatching();
-        results.push(...items.map((item) => ({ ...item, serverId: config.id, serverType: config.type })));
-      } catch (err) {
-        console.error(`[GET-CONTINUE-WATCHING] 服务器 ${config.name} 获取失败:`, err);
-      }
+        return items.map((item) => ({ ...item, serverId: config.id, serverType: config.type }));
+      })
+    );
+    const results = [];
+    for (let i = 0; i < settled.length; i++) {
+      const res = settled[i];
+      if (res.status === 'fulfilled') results.push(...res.value);
+      else console.error(`[GET-CONTINUE-WATCHING] 服务器 ${clients[i].config.name} 获取失败:`, res.reason);
     }
     return results;
   });
 
   ipcMain.handle(IPC_CHANNELS.ONLINE.SEARCH, async (_event, query: string, type?: string) => {
-    const results = [];
-    for (const { config, client } of getActiveServerClients(storage, secretStore)) {
-      try {
+    const clients = getActiveServerClients(storage, secretStore);
+    const settled = await Promise.allSettled(
+      clients.map(async ({ config, client }) => {
         const items = await client.getItems(undefined, {
           searchTerm: query,
           includeItemTypes: type,
           recursive: true,
           limit: 50,
         });
-        results.push(...items.map((item) => ({ ...item, serverId: config.id, serverType: config.type })));
-      } catch (err) {
-        console.error(`[SEARCH] 服务器 ${config.name} 搜索失败:`, err);
-      }
+        return items.map((item) => ({ ...item, serverId: config.id, serverType: config.type }));
+      })
+    );
+    const results = [];
+    for (let i = 0; i < settled.length; i++) {
+      const res = settled[i];
+      if (res.status === 'fulfilled') results.push(...res.value);
+      else console.error(`[SEARCH] 服务器 ${clients[i].config.name} 搜索失败:`, res.reason);
     }
     return results;
   });
@@ -2783,6 +2814,49 @@ function registerCatalogHandlers(
     }
   );
 
+  // Media Favorites
+  ipcMain.handle(
+    IPC_CHANNELS.FAVORITES.LIST,
+    (): ActionResult<FavoriteItem[]> => {
+      try {
+        const list = storage.listMediaFavorites();
+        return ok(list);
+      } catch (e) {
+        return err('INTERNAL', (e as Error).message);
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.FAVORITES.TOGGLE,
+    (_event, item: FavoriteInput): ActionResult<{ isFavorite: boolean }> => {
+      if (!item || !item.targetId || !item.title) {
+        return err('VALIDATION_FAILED', '缺少收藏必要信息');
+      }
+      try {
+        const result = storage.toggleMediaFavorite(item);
+        return ok(result);
+      } catch (e) {
+        return err('INTERNAL', (e as Error).message);
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.FAVORITES.CHECK,
+    (_event, targetId: string): ActionResult<{ isFavorite: boolean }> => {
+      if (!targetId) {
+        return ok({ isFavorite: false });
+      }
+      try {
+        const isFav = storage.isMediaFavorite(targetId);
+        return ok({ isFavorite: isFav });
+      } catch (e) {
+        return err('INTERNAL', (e as Error).message);
+      }
+    }
+  );
+
   // Push channel: renderers subscribe through preload (single dispatcher per
   // sender) and receive ScanProgressEvent payloads (<= 4Hz by controller).
   // Registration is deduped per sender: repeat subscribes stay single-shot.
@@ -2848,10 +2922,15 @@ async function gatherExportTracks(
   catalogRepo: ReturnType<typeof createCatalogRepository>
 ): Promise<PlaylistTrackInfo[]> {
   const items = catalogRepo.listPlaylistItems(playlistId);
+  const sourceCache = new Map<number, ReturnType<typeof catalogRepo.getSource>>();
   const rows: PlaylistTrackInfo[] = [];
   for (const item of items) {
     if (!item.track) continue; // 失效引用（音轨已删除）：导出时跳过
-    const source = catalogRepo.getSource(item.track.source_id);
+    let source = sourceCache.get(item.track.source_id);
+    if (source === undefined && !sourceCache.has(item.track.source_id)) {
+      source = catalogRepo.getSource(item.track.source_id);
+      sourceCache.set(item.track.source_id, source);
+    }
     if (!source) continue;
     rows.push(
       toExportInfo({

@@ -151,7 +151,7 @@ export default function Search() {
 
       {/* Loading skeleton */}
       {loading && (
-        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-4">
+        <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-3">
           {Array.from({ length: 12 }).map((_, i) => (
             <PosterSkeleton key={i} />
           ))}
@@ -162,7 +162,7 @@ export default function Search() {
       {!loading && searched && (
         <div>
           {results.length > 0 ? (
-            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-4">
+            <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-3">
               {results.map((item) => (
                 <PosterCard
                   key={`${item.serverType}-${item.serverId}-${item.id}`}

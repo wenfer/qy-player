@@ -1,4 +1,41 @@
 import axios, { AxiosInstance } from 'axios';
+import http from 'node:http';
+import https from 'node:https';
+
+/** 判断目标主机是否为局域网/本地私有地址 */
+function isPrivateHost(host: string): boolean {
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.lan')
+  ) {
+    return true;
+  }
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  return false;
+}
+
+const defaultHttpAgent = new http.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 5000,
+  maxSockets: 32,
+  maxFreeSockets: 10,
+  timeout: 15000,
+});
+
+const defaultHttpsAgent = new https.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 5000,
+  maxSockets: 32,
+  maxFreeSockets: 10,
+  timeout: 15000,
+  // 允许局域网与自建媒体服务器自签名 SSL 证书与内网 IP HTTPS 握手
+  rejectUnauthorized: false,
+});
 
 export interface JellyfinServerInfo {
   Id: string;
@@ -76,13 +113,54 @@ export class JellyfinClient {
     this.accessToken = accessToken;
     this.userId = userId;
 
+    let isPrivate = false;
+    try {
+      const url = new URL(this.baseUrl);
+      isPrivate = isPrivateHost(url.hostname);
+    } catch {
+      // Malformed baseUrl falls back to default proxy behavior
+    }
+
     this.client = axios.create({
       baseURL: this.baseUrl,
-      timeout: 10000,
-      // Media servers are on the LAN - never route through env/system proxies
-      proxy: false,
+      timeout: 15000,
+      httpAgent: defaultHttpAgent,
+      httpsAgent: defaultHttpsAgent,
+      // 局域网私有地址不走系统代理；公网域名允许遵循系统网络代理路由
+      proxy: isPrivate ? false : undefined,
       headers: this.getHeaders(),
     });
+
+    // 瞬时断开/TLS 握手竞争自动重试拦截器（最多 2 次指数退避重试）
+    this.client.interceptors?.response?.use(
+      (response) => response,
+      async (error) => {
+        const config = error.config as (typeof error.config & { __retryCount?: number }) | undefined;
+        if (!config) return Promise.reject(error);
+
+        config.__retryCount = config.__retryCount || 0;
+        const maxRetries = 2;
+
+        const isTransientNetworkError =
+          !error.response &&
+          (error.code === 'ECONNRESET' ||
+            error.code === 'ETIMEDOUT' ||
+            error.code === 'ECONNABORTED' ||
+            error.code === 'EAI_AGAIN' ||
+            error.code === 'EPIPE' ||
+            String(error.message).includes('socket disconnected') ||
+            String(error.message).includes('socket hang up') ||
+            String(error.message).includes('TLS'));
+
+        if (isTransientNetworkError && config.__retryCount < maxRetries) {
+          config.__retryCount += 1;
+          await new Promise((resolve) => setTimeout(resolve, 250 * config.__retryCount));
+          return this.client(config);
+        }
+
+        return Promise.reject(error);
+      }
+    );
   }
 
   protected getHeaders(): Record<string, string> {
@@ -155,13 +233,25 @@ export class JellyfinClient {
     return response.data.Items || [];
   }
 
+  protected detailsCache = new Map<string, { time: number; data: JellyfinItem }>();
+
   async getItemDetails(itemId: string): Promise<JellyfinItem> {
+    const cached = this.detailsCache.get(itemId);
+    const now = Date.now();
+    if (cached && now - cached.time < 15000) {
+      return cached.data;
+    }
     const response = await this.client.get(`/Users/${this.userId}/Items/${itemId}`, {
       params: {
         // MediaStreams：音频条目要靠 Codec 判定能否走内置引擎（QYP3-037）
         Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Path,MediaSources,MediaStreams,Overview,Genres,People',
       },
     });
+    this.detailsCache.set(itemId, { time: now, data: response.data });
+    if (this.detailsCache.size > 100) {
+      const oldest = this.detailsCache.keys().next().value;
+      if (oldest) this.detailsCache.delete(oldest);
+    }
     return response.data;
   }
 

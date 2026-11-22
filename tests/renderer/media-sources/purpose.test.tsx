@@ -105,10 +105,10 @@ describe('MediaSourcesPage domain split (QYP3-041/055)', () => {
   it('music mode does not manage media servers, video mode does', async () => {
     listSources.mockResolvedValue([]);
     renderPage('music');
-    await waitFor(() => expect(screen.getByText('音乐媒体库')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('音乐媒体源')).toBeTruthy());
     expect(screen.queryByRole('region', { name: '媒体服务器' })).not.toBeTruthy();
     expect(screen.queryByLabelText('媒体服务器')).not.toBeTruthy();
-    expect(screen.getByText(/影视模式的「媒体库」里管理/)).toBeTruthy();
+    expect(screen.getByText(/影视模式的「媒体源」里管理/)).toBeTruthy();
   });
 
   it('video mode still lists servers', async () => {

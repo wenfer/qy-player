@@ -41,9 +41,13 @@ describe('MpvProcessManager (QYP3-032)', () => {
     expect(spawnArgs).not.toContain('--force-window=immediate');
     expect(spawnArgs).toContain('--hwdec=no');
     expect(spawnArgs).toContain('--geometry=50%:50%');
-    expect(spawnArgs).toContain('--autofit=1280x720');
-    expect(spawnArgs).toContain('--autofit-larger=70%x70%');
-    expect(spawnArgs).toContain('--autofit-smaller=854x480');
+    expect(spawnArgs).toContain('--autofit=1920x1080');
+    expect(spawnArgs).toContain('--autofit-larger=95%x95%');
+    expect(spawnArgs).toContain('--autofit-smaller=1600x900');
+    expect(spawnArgs).toContain('--auto-window-resize=yes');
+    expect(spawnArgs).toContain('--keepaspect-window=yes');
+    expect(spawnArgs).toContain('--hidpi-window-scale=yes');
+    expect(spawnArgs).toContain('--tone-mapping=auto');
   });
 
   it('respects configured hwdec mode (QYP3-070)', async () => {

@@ -1575,16 +1575,8 @@ function Menu:render()
 				title_clip_bx = actions_rect.ax - self.gap * 2
 			end
 
-			-- Selected item indicator line
-			if is_selected and not selected_action then
-				local size = round(2 * state.scale)
-				local v_padding = math.min(state.radius, math.ceil(self.item_height / 3))
-				ass:rect(
-					content_rect.ax - size - 1, item_ay + v_padding,
-					content_rect.ax - 1, item_by - v_padding,
-					{radius = 1 * state.scale, color = fg, opacity = menu_opacity, clip = item_clip}
-				)
-			end
+			-- Selected item indicator line was removed to eliminate redundant and glitchy border leak
+			-- (selection state is already smoothly indicated by the item's rounded highlight background)
 
 			-- Icon
 			if item.icon then
@@ -1761,7 +1753,7 @@ function Menu:render()
 					ass:txt(cursor_ax, rect.cy, 4, tail, opts)
 				else
 					local placeholder = (menu.search_style == 'palette' and menu.ass_safe_title)
-						and menu.ass_safe_title
+						and (menu.type == 'sub' and t('Search subtitles') or (menu.type == 'audio' and t('Search audio') or menu.ass_safe_title))
 						or (requires_submit and t('type & ctrl+enter to search') or t('type to search'))
 					ass:txt(rect.bx, rect.cy, 6, placeholder, {
 						size = self.font_size,

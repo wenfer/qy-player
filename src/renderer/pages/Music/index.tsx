@@ -80,13 +80,13 @@ function AlbumGrid({
   onOpen: (albumartist: string, album: string) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-4">
+    <div className="flex flex-wrap gap-2.5">
       {albums.map((album, i) => (
         <button
           key={`${album.albumartist}-${album.album}-${i}`}
           type="button"
           onClick={() => onOpen(album.albumartist ?? '', album.album ?? '')}
-          className="w-40 text-left group focus-ring"
+          className="w-28 sm:w-32 text-left group focus-ring"
         >
           <div className="aspect-square rounded-lg bg-muted border border-border overflow-hidden mb-2 flex items-center justify-center">
             {album.cover_track_id ? (
@@ -160,7 +160,7 @@ function TrackListSkeleton() {
 
 export default function MusicPage() {
   const addToast = useToastStore((s) => s.addToast);
-  const playback = useMusicPlaybackStore();
+  const playQueue = useMusicPlaybackStore((s) => s.playQueue);
 
   // 默认「全部曲目」：进音乐模式先看到曲目列表，而不是专辑网格（QYP3-045）
   const [view, setView] = useState<View>('all');
@@ -182,7 +182,7 @@ export default function MusicPage() {
     async (list: MusicTrackRow[], trackId: number) => {
       const startIndex = list.findIndex((t) => t.id === trackId);
       if (startIndex === -1) return;
-      await playback.playQueue(
+      await playQueue(
         list.map((t) => ({
           trackId: t.id,
           sourceId: t.source_id,
@@ -195,12 +195,11 @@ export default function MusicPage() {
         })),
         startIndex
       );
-      // 读实时 state：playback 是点击那一刻闭包里的快照，await 之后它还是旧值，
-      // 失败信息会读成 null（QYP3-030：错误提示因此一直不显示）
+      // 读实时 state：await 之后直接读 store 最新状态
       const failed = useMusicPlaybackStore.getState().errorMessage;
       if (failed) addToast(failed, 'error');
     },
-    [playback, addToast]
+    [playQueue, addToast]
   );
 
   /** 收藏切换：乐观更新 + 失败回滚（列表操作统一纪律）。 */
@@ -479,7 +478,7 @@ export default function MusicPage() {
           >
             ← 返回{selectedArtist ? '歌手' : '专辑'}
           </button>
-          <h2 className="text-sm font-semibold mb-1">{openAlbum.album || '未知专辑'}</h2>
+          <h2 className="text-base font-semibold mb-1 text-foreground">{openAlbum.album || '未知专辑'}</h2>
           <p className="text-[11px] text-muted-foreground mb-4">
             {openAlbum.albumartist || '未知歌手'} · {albumTracks?.length ?? 0} 首
           </p>
@@ -508,7 +507,7 @@ export default function MusicPage() {
           >
             ← 返回歌手
           </button>
-          <h2 className="text-sm font-semibold mb-4">{selectedArtist || '未知歌手'}</h2>
+          <h2 className="text-base font-semibold mb-4 text-foreground">{selectedArtist || '未知歌手'}</h2>
           {artistAlbums === null ? (
             <PosterSkeleton count={6} />
           ) : artistAlbums.length === 0 ? (
@@ -525,13 +524,13 @@ export default function MusicPage() {
             hint="在媒体库页添加音乐目录后扫描"
           />
         ) : (
-          <div className="flex flex-wrap gap-4">
+          <div className="flex flex-wrap gap-2.5">
             {(artists ?? []).map((artist, i) => (
               <button
                 key={`${artist.albumartist}-${i}`}
                 type="button"
                 onClick={() => setSelectedArtist(artist.albumartist ?? '')}
-                className="w-40 text-left group focus-ring"
+                className="w-28 sm:w-32 text-left group focus-ring"
               >
                 <div className="aspect-square rounded-full bg-muted border border-border overflow-hidden mb-2 flex items-center justify-center">
                   {artist.cover_track_id ? (

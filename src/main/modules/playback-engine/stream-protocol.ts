@@ -20,10 +20,13 @@
  */
 
 import { protocol } from 'electron';
-import { request as httpRequest } from 'node:http';
-import { request as httpsRequest } from 'node:https';
+import { Agent as HttpAgent, request as httpRequest } from 'node:http';
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import type { StreamRouteCache } from '../security/stream-route-cache';
+
+const streamHttpAgent = new HttpAgent({ keepAlive: true, maxSockets: 8 });
+const streamHttpsAgent = new HttpsAgent({ keepAlive: true, maxSockets: 8 });
 
 export const STREAM_SCHEME = 'qy-stream';
 const HOST_SEGMENT = 'audio';
@@ -137,11 +140,13 @@ export function createStreamProtocolHandler(deps: StreamProtocolDeps): StreamPro
     const ifRange = headerOf(request.headers ?? {}, 'if-range');
     if (ifRange) headers['if-range'] = ifRange;
 
-    const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
+    const isHttps = target.protocol === 'https:';
+    const send = isHttps ? httpsRequest : httpRequest;
     let responded = false;
     const upstream = send(target, {
       method: request.method === 'HEAD' ? 'HEAD' : 'GET',
       headers,
+      agent: isHttps ? streamHttpsAgent : streamHttpAgent,
     });
 
     upstream.on('response', (res: IncomingMessage) => {
