@@ -32,17 +32,3 @@ export function createClient(server: OnlineClientConfig): JellyfinClient | EmbyC
   clientCache.set(key, client);
   return client;
 }
-
-export function clearClientCache(): void {
-  clientCache.clear();
-}
-
-// Bitrate mapping for resolution selection
-export const RESOLUTION_BITRATES = {
-  'original': undefined,
-  '1080p': 10_000_000,
-  '720p': 4_000_000,
-  '480p': 2_000_000,
-} as const;
-
-export type Resolution = keyof typeof RESOLUTION_BITRATES;

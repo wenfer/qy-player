@@ -32,13 +32,6 @@ afterAll(() => {
  * 停在 009 的库），这里只管应用层读写与白名单。
  */
 describe('source purpose (QYP3-039/041)', () => {
-  it('reaches schema version 14 on a fresh database', () => {
-    const db = openDatabaseAtPath(makeDbPath());
-    const version = (db.prepare('SELECT version FROM schema_version LIMIT 1').get() as { version: number }).version;
-    expect(version).toBe(14);
-    db.close();
-  });
-
   it('createSource persists purpose and defaults to video', () => {
     const db = openDatabaseAtPath(makeDbPath());
     const repo = createCatalogRepository(db);

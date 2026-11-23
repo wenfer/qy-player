@@ -247,12 +247,4 @@ export class MpvProcessManager extends EventEmitter {
       this.process = null;
     }
   }
-
-  getSocketPath(): string {
-    return this.endpoint.address;
-  }
-
-  isRunning(): boolean {
-    return this.process !== null && !this.process.killed;
-  }
 }

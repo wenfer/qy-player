@@ -10,18 +10,14 @@ import {
   type ServerAlbum,
   type ServerTrack,
 } from '../../utils/server-music';
+import { formatDuration } from '../../utils/format';
 
 /**
  * 服务器音乐浏览（QYP3-025）：专辑网格 → 专辑曲目 → 播放（mpv 引擎）。
  * 与本地音乐页同纪律：网格自动换行（拒绝横向滚动）、异步操作 Toast。
  */
 
-function fmtDuration(sec: number | null): string {
-  if (!sec || sec <= 0) return '';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
+const fmtDuration = (sec: number | null): string => formatDuration(sec, { forceMinutes: true });
 
 export default function ServerMusicBrowser({ library }: { library: MusicLibraryRef }) {
   const addToast = useToastStore((s) => s.addToast);

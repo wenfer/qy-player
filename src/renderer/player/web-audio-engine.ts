@@ -671,16 +671,4 @@ export class WebAudioEngine {
     this.queue.repeat = repeat;
     this.queue.setShuffle(shuffle);
   }
-
-  get position(): number {
-    return this.audio.currentTime || 0;
-  }
-
-  get duration(): number {
-    return Number.isFinite(this.audio.duration) ? this.audio.duration : 0;
-  }
-
-  get playing(): boolean {
-    return !this.audio.paused;
-  }
 }

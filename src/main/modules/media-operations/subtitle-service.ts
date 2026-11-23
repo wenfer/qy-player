@@ -69,7 +69,6 @@ export interface SubtitleRepo {
   listSubtitlesByItem(itemId: number): SubtitleAttachment[];
   getSubtitle(itemId: number, rowId: number): SubtitleAttachment | undefined;
   deleteSubtitle(itemId: number, rowId: number): void;
-  clearDefaultSubtitles(itemId: number, exceptId?: number): void;
   setDefaultSubtitle(itemId: number, rowId: number): void;
   insertSubtitleAsDefault(row: {
     item_id: number;

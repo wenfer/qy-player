@@ -36,7 +36,6 @@ interface SourceSwitcherState {
   loadSources: () => Promise<void>;
   selectSource: (entry: UnifiedSourceEntry, navigate?: SourceNavigateFn) => void;
   getActiveEntry: () => UnifiedSourceEntry;
-  syncFromHomeServer: (serverIdStr: string) => void;
 }
 
 const ALL_SOURCE_ENTRY: UnifiedSourceEntry = {
@@ -143,15 +142,5 @@ export const useSourceSwitcherStore = create<SourceSwitcherState>((set, get) => 
   getActiveEntry: () => {
     const { sources, activeId } = get();
     return sources.find((s) => s.id === activeId) || ALL_SOURCE_ENTRY;
-  },
-
-  syncFromHomeServer: (serverIdStr: string) => {
-    const targetId = serverIdStr === 'all' ? 'all' : `server-${serverIdStr}`;
-    set({ activeId: targetId });
-    try {
-      localStorage.setItem(STORAGE_ACTIVE_SOURCE_KEY, targetId);
-    } catch {
-      // ignore
-    }
   },
 }));

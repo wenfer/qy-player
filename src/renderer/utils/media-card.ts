@@ -8,6 +8,10 @@
  * 「继续观看」里一整部电视剧被标成了电影。
  */
 
+import type { UnifiedCard } from '../../main/modules/catalog/unified-query';
+import type { MediaItem } from '../components/HorizontalRow';
+import { buildImageUrl, type getServerMap } from './server-images';
+
 /** kind → 展示类型（PosterCard 的 TYPE_LABELS 只认下面这几个键）。 */
 export function mediaTypeFromKind(kind?: string): string {
   switch ((kind ?? '').toLowerCase()) {
@@ -35,4 +39,48 @@ function pad(n: number): string {
 export function episodeCode(seasonNumber?: number | null, episodeNumber?: number | null): string {
   if (seasonNumber == null && episodeNumber == null) return '';
   return `S${pad(seasonNumber ?? 0)}E${pad(episodeNumber ?? 0)}`;
+}
+
+/**
+ * 统一卡片 → MediaItem 适配（首页与搜索共用）。
+ * catalog 卡走 /browse 路由；在线卡走 /detail 路由。
+ */
+export function unifiedToMediaItem(
+  card: UnifiedCard,
+  serverMap: Awaited<ReturnType<typeof getServerMap>>,
+  options?: { includeProgress?: boolean }
+): MediaItem {
+  const isCatalog = card.ref.provider === 'catalog';
+  const provider = card.ref.provider;
+  const serverId =
+    card.ref.provider === 'catalog' || card.ref.provider === 'music'
+      ? card.ref.sourceId
+      : card.ref.serverId;
+  const imageUrl =
+    !isCatalog && card.poster?.tag
+      ? buildImageUrl(serverMap, serverId, provider, card.poster?.itemId || card.ref.itemId, 'Primary', card.poster.tag)
+      : undefined;
+  return {
+    id: String(card.ref.itemId),
+    name: card.title,
+    imageUrl,
+    year: card.year,
+    rating: card.rating,
+    type: mediaTypeFromKind(card.kind),
+    serverId,
+    serverType: isCatalog ? 'local' : provider,
+    catalogRef: card.ref,
+    ...(card.seriesName ? { seriesName: card.seriesName } : {}),
+    ...(card.seasonNumber != null ? { seasonNumber: card.seasonNumber } : {}),
+    ...(card.episodeNumber != null ? { episodeNumber: card.episodeNumber } : {}),
+    ...(options?.includeProgress && card.position != null && card.duration
+      ? {
+          catalogProgress: { position: card.position, duration: card.duration, isFinished: card.isFinished ?? false },
+          progress: Math.min(1, Math.max(0, card.position / card.duration)),
+        }
+      : {}),
+    ...(options?.includeProgress
+      ? { dateCreated: card.updatedAt ? new Date(card.updatedAt).toISOString() : undefined }
+      : {}),
+  };
 }

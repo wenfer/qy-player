@@ -1,3 +1,5 @@
+import { episodeOrderTuple } from './resume-resolver';
+
 /**
  * Auto-next episode (QYP2-035, plan §12.3).
  *
@@ -36,12 +38,6 @@ export type AutoNextEvent =
   | { type: 'cancelled'; reason: 'user' | 'no-next-episode' | 'setting' }
   | { type: 'ignored'; reason: 'not-episode' | 'duplicate' };
 
-function orderKey(season: number | null | undefined, episode: number | null | undefined): [number, number] {
-  const s = typeof season === 'number' && season >= 0 ? season : 0;
-  const e = typeof episode === 'number' && episode >= 0 ? episode : 0;
-  return [s, e];
-}
-
 /**
  * 给定当前集（季/集号），在全集列表里选下一集（季集升序；同季看集号，
  * 跨季取下一季第一集；特别篇 S0 参与同一排序）。找不到 → null。
@@ -51,9 +47,9 @@ export function pickNextEpisode(
   currentSeason: number | null | undefined,
   currentEpisode: number | null | undefined
 ): AutoNextEpisodeLike | null {
-  const [cs, ce] = orderKey(currentSeason, currentEpisode);
+  const [cs, ce] = episodeOrderTuple(currentSeason, currentEpisode);
   const candidates = episodes
-    .map((entry) => ({ entry, key: orderKey(entry.seasonNumber, entry.episodeNumber) }))
+    .map((entry) => ({ entry, key: episodeOrderTuple(entry.seasonNumber, entry.episodeNumber) }))
     .filter(({ key }) => key[0] > cs || (key[0] === cs && key[1] > ce))
     .sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1]);
   return candidates[0]?.entry ?? null;
@@ -71,9 +67,9 @@ export function pickPreviousEpisode(
   currentSeason: number | null | undefined,
   currentEpisode: number | null | undefined
 ): AutoNextEpisodeLike | null {
-  const [cs, ce] = orderKey(currentSeason, currentEpisode);
+  const [cs, ce] = episodeOrderTuple(currentSeason, currentEpisode);
   const candidates = episodes
-    .map((entry) => ({ entry, key: orderKey(entry.seasonNumber, entry.episodeNumber) }))
+    .map((entry) => ({ entry, key: episodeOrderTuple(entry.seasonNumber, entry.episodeNumber) }))
     .filter(({ key }) => key[0] < cs || (key[0] === cs && key[1] < ce))
     .sort((a, b) => b.key[0] - a.key[0] || b.key[1] - a.key[1]);
   return candidates[0]?.entry ?? null;

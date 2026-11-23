@@ -16,6 +16,7 @@ import { useAppModeStore } from '../../stores/app-mode-store';
 import { useSleepTimerStore, formatRemaining } from '../../stores/sleep-timer-store';
 import { useToastStore } from '../../stores/toast-store';
 import { readSetting } from '../../utils/read-setting';
+import { formatDuration } from '../../utils/format';
 import PlayModeButton from '../PlayModeButton';
 import LyricsPanel from '../LyricsPanel';
 import Visualizer, { type VisualizerMode } from '../Visualizer';
@@ -223,11 +224,7 @@ export default function MusicMiniBar() {
       ? Math.min(100, Math.max(0, (playback.position / playback.duration) * 100))
       : 0;
 
-  const fmt = (sec: number): string => {
-    const m = Math.floor(sec / 60);
-    const s = Math.floor(sec % 60);
-    return `${m}:${String(s).padStart(2, '0')}`;
-  };
+  const fmt = (sec: number): string => formatDuration(sec, { emptyText: '0:00', forceMinutes: true });
 
   if (collapsed) {
     return (

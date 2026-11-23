@@ -107,7 +107,7 @@ export default function Navigation() {
               onClick={() => navigate(item.path)}
               className={`w-full flex items-center ${
                 rail ? 'justify-center px-0 py-2' : 'gap-2.5 px-2.5 py-1.5'
-              } rounded-lg text-xs font-medium transition-all duration-200 focus-ring ${
+              } rounded-lg text-xs font-medium transition-colors duration-150 focus-ring ${
                 isActive
                   ? 'bg-primary/10 text-primary border border-primary/20 shadow-xs font-semibold'
                   : 'text-neutral-600 hover:text-foreground hover:bg-black/[0.04] border border-transparent'

@@ -39,7 +39,19 @@ const track = (id: number, title: string, favorite = 0) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   api.getLibraries.mockResolvedValue([]);
-  api.getMusicAlbums.mockResolvedValue({ ok: true, data: { albums: [] } });
+  api.getMusicAlbums.mockResolvedValue({
+    ok: true,
+    data: {
+      albums: [
+        { albumartist: '周杰伦', album: '叶惠美', track_count: 3, total_duration: 800, year: 2003, cover_track_id: 12 },
+        { albumartist: null, album: null, track_count: 1, total_duration: null, year: null, cover_track_id: null },
+      ],
+    },
+  });
+  api.getAlbumTracks.mockResolvedValue({
+    ok: true,
+    data: { tracks: [track(1, '晴天')] },
+  });
   api.getMusicArtists.mockResolvedValue({
     ok: true,
     data: { artists: [{ albumartist: '周杰伦', album_count: 2, track_count: 4, cover_track_id: 1 }] },
@@ -54,6 +66,20 @@ beforeEach(() => {
 });
 
 describe('Music page views (QYP3-008a)', () => {
+  it('shows album grid and opens album tracks', async () => {
+    render(<MusicPage />);
+    fireEvent.click(await screen.findByText('专辑'));
+    await waitFor(() => expect(screen.getByText('叶惠美')).toBeTruthy());
+    expect(screen.getByText(/周杰伦 · 3 首/)).toBeTruthy();
+    expect(screen.getByText('未知专辑')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('叶惠美'));
+    await waitFor(() => expect(screen.getByText('晴天')).toBeTruthy());
+    expect(screen.getByText(/周杰伦 · 1 首/)).toBeTruthy();
+    expect(screen.getByText('← 返回专辑')).toBeTruthy();
+    expect(api.getAlbumTracks).toHaveBeenCalledWith('周杰伦', '叶惠美');
+  });
+
   it('shows artists and drills into one artist albums', async () => {
     render(<MusicPage />);
     fireEvent.click(screen.getByRole('button', { name: '歌手' }));

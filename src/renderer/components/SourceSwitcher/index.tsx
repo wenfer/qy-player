@@ -207,7 +207,7 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
                       role="option"
                       aria-selected={isSelected}
                       onClick={() => handleSelect(item)}
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition-colors duration-150 ${
+                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left transition-colors duration-150 ${
                         isSelected
                           ? 'bg-primary/10 text-primary border border-primary/20 shadow-xs font-semibold'
                           : 'hover:bg-black/[0.04] text-foreground'

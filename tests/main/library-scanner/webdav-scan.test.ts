@@ -13,7 +13,6 @@ import {
   webdavFingerprint,
 } from '../../../src/main/modules/library-scanner/webdav-scanner';
 import { markAvailabilityAfterScan, walkSourceTree } from '../../../src/main/modules/library-scanner/local-scanner';
-import { WebDavSourceAdapter } from '../../../src/main/modules/library-sources/webdav-source';
 import type { SourceAdapter, SourceEntry, ScanDriver } from '../../../src/main/modules/library-sources/types';
 import type BetterSqlite3 from 'better-sqlite3';
 
@@ -352,15 +351,6 @@ describe('health persistence', () => {
   it('returns undefined when health was never probed', () => {
     const sourceId = repo.createSource({ kind: 'webdav', name: 'x', root: 'http://127.0.0.1:1/d' });
     expect(readPersistedHealth(repo.getSource(sourceId)!)).toBeUndefined();
-  });
-});
-
-describe('webdav adapter scan integration', () => {
-  it('real WebDavSourceAdapter lists with etags (sanity through the HTTP stack)', async () => {
-    // Construct against an unreachable host just to verify the factory; the
-    // HTTP behaviors live in webdav-client.test.ts.
-    const adapter = WebDavSourceAdapter.fromSource(1, 'http://127.0.0.1:1/dav', null);
-    expect(adapter.kind).toBe('webdav');
   });
 });
 

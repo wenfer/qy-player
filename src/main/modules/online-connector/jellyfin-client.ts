@@ -103,6 +103,7 @@ export interface JellyfinLyrics {
 }
 
 export class JellyfinClient {
+  protected readonly apiPrefix: string = '';
   protected client: AxiosInstance;
   protected baseUrl: string;
   protected accessToken?: string;
@@ -185,12 +186,12 @@ export class JellyfinClient {
   }
 
   async discover(): Promise<JellyfinServerInfo> {
-    const response = await this.client.get('/system/info/public');
+    const response = await this.client.get(`${this.apiPrefix}/system/info/public`);
     return response.data;
   }
 
   async authenticate(username: string, password: string): Promise<{ accessToken: string; userId: string }> {
-    const response = await this.client.post('/Users/AuthenticateByName', {
+    const response = await this.client.post(`${this.apiPrefix}/Users/AuthenticateByName`, {
       Username: username,
       Pw: password,
     });
@@ -201,7 +202,7 @@ export class JellyfinClient {
   }
 
   async getViews(): Promise<JellyfinLibrary[]> {
-    const response = await this.client.get(`/Users/${this.userId}/Views`);
+    const response = await this.client.get(`${this.apiPrefix}/Users/${this.userId}/Views`);
     return response.data.Items || [];
   }
 
@@ -229,7 +230,7 @@ export class JellyfinClient {
     if (parentId) {
       params.ParentId = parentId;
     }
-    const response = await this.client.get(`/Users/${this.userId}/Items`, { params });
+    const response = await this.client.get(`${this.apiPrefix}/Users/${this.userId}/Items`, { params });
     return response.data.Items || [];
   }
 
@@ -241,10 +242,10 @@ export class JellyfinClient {
     if (cached && now - cached.time < 15000) {
       return cached.data;
     }
-    const response = await this.client.get(`/Users/${this.userId}/Items/${itemId}`, {
+    const response = await this.client.get(`${this.apiPrefix}/Users/${this.userId}/Items/${itemId}`, {
       params: {
         // MediaStreams：音频条目要靠 Codec 判定能否走内置引擎（QYP3-037）
-        Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Path,MediaSources,MediaStreams,Overview,Genres,People',
+        Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Path,MediaSources,MediaStreams,DateCreated,ProductionYear,CommunityRating,Overview,Genres,People',
       },
     });
     this.detailsCache.set(itemId, { time: now, data: response.data });
@@ -261,16 +262,16 @@ export class JellyfinClient {
    * 顺序即歌单顺序，因此不排序。
    */
   async getPlaylistItems(playlistId: string): Promise<JellyfinItem[]> {
-    const response = await this.client.get(`/Playlists/${playlistId}/Items`, {
+    const response = await this.client.get(`${this.apiPrefix}/Playlists/${playlistId}/Items`, {
       params: { UserId: this.userId },
     });
     return response.data.Items || [];
   }
 
   async getContinueWatching(): Promise<JellyfinItem[]> {
-    const response = await this.client.get(`/Users/${this.userId}/Items/Resume`, {
+    const response = await this.client.get(`${this.apiPrefix}/Users/${this.userId}/Items/Resume`, {
       params: {
-        Fields: 'PrimaryImageAspectRatio,BasicSyncInfo',
+        Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,DateCreated',
         ImageTypeLimit: 1,
         EnableImageTypes: 'Primary,Backdrop,Thumb',
         MediaTypes: 'Video',
@@ -309,28 +310,6 @@ export class JellyfinClient {
     }
   }
 
-  async getNextUp(seriesId?: string): Promise<JellyfinItem[]> {
-    const params: Record<string, unknown> = {
-      UserId: this.userId,
-      Fields: 'PrimaryImageAspectRatio,BasicSyncInfo',
-      ImageTypeLimit: 1,
-      EnableImageTypes: 'Primary,Backdrop,Thumb',
-    };
-    if (seriesId) {
-      params.SeriesId = seriesId;
-    }
-    const response = await this.client.get('/Shows/NextUp', { params });
-    return response.data.Items || [];
-  }
-
-  getImageUrl(itemId: string, imageType = 'Primary', maxHeight = 500): string {
-    return `${this.baseUrl}/Items/${itemId}/Images/${imageType}?maxHeight=${maxHeight}&quality=90`;
-  }
-
-  getBackdropUrl(itemId: string, index = 0): string {
-    return `${this.baseUrl}/Items/${itemId}/Images/Backdrop/${index}?maxHeight=1080&quality=90`;
-  }
-
   getStreamingUrl(
     itemId: string,
     mediaSourceId: string,
@@ -347,8 +326,9 @@ export class JellyfinClient {
         SegmentContainer: 'ts',
         VideoCodec: 'h264',
         AudioCodec: 'aac',
+        ...(this.apiPrefix === '/emby' ? { TranscodingMaxAudioChannels: '2' } : {}),
       });
-      return `${this.baseUrl}/Videos/${itemId}/master.m3u8?${params.toString()}`;
+      return `${this.baseUrl}${this.apiPrefix}/Videos/${itemId}/master.m3u8?${params.toString()}`;
     }
     // Direct play of the original file (Static=true) - client-side decode
     const params = new URLSearchParams({
@@ -356,13 +336,9 @@ export class JellyfinClient {
       api_key: this.accessToken || '',
       Static: 'true',
     });
-    return `${this.baseUrl}/Videos/${itemId}/stream?${params.toString()}`;
+    return `${this.baseUrl}${this.apiPrefix}/Videos/${itemId}/stream?${params.toString()}`;
   }
 
-  /**
-   * Report playback progress to the server so that resume position
-   * is synced across devices (web, mobile, other clients).
-   */
   /**
    * 播放开始报告（POST /Sessions/Playing）：创建服务端播放会话。
    * Emby 要求后续 Progress/Stopped 携带同一 PlaySessionId，否则 400
@@ -374,7 +350,7 @@ export class JellyfinClient {
     playSessionId: string,
     playMethod: 'DirectPlay' | 'Transcode' | 'DirectStream' = 'DirectPlay'
   ): Promise<void> {
-    await this.client.post('/Sessions/Playing', {
+    await this.client.post(`${this.apiPrefix}/Sessions/Playing`, {
       ItemId: itemId,
       MediaSourceId: mediaSourceId,
       PlaySessionId: playSessionId,
@@ -392,7 +368,9 @@ export class JellyfinClient {
     playMethod: 'DirectPlay' | 'Transcode' | 'DirectStream' = 'DirectPlay',
     playSessionId?: string
   ): Promise<void> {
-    const endpoint = isFinished ? '/Sessions/Playing/Stopped' : '/Sessions/Playing/Progress';
+    const endpoint = isFinished
+      ? `${this.apiPrefix}/Sessions/Playing/Stopped`
+      : `${this.apiPrefix}/Sessions/Playing/Progress`;
     await this.client.post(endpoint, {
       ItemId: itemId,
       MediaSourceId: mediaSourceId,

@@ -641,7 +641,6 @@ export interface Storage {
     user_id?: string;
     is_active: number;
   }>;
-  deleteServer(id: number): void;
 
   // Config
   getConfig(key: string): string | undefined;
@@ -943,10 +942,6 @@ export function createStorage(db: Database.Database): Storage {
         user_id?: string;
         is_active: number;
       }>;
-    },
-
-    deleteServer(id) {
-      db.prepare('DELETE FROM servers WHERE id = ?').run(id);
     },
 
     getConfig(key) {

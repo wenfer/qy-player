@@ -79,10 +79,6 @@ export function compactBounds(
   };
 }
 
-export function isCompactMode(): boolean {
-  return profile === 'compact';
-}
-
 /**
  * 当前窗口 profile（给渲染层回填用）。
  *

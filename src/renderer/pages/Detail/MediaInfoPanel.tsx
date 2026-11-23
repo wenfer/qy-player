@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, Film, RefreshCw, WifiOff, Video, XCircle } from 'lucide-react';
 import type { MediaProbeOutcome, ProbeItemInput } from '../../../shared/types/media-info';
+import { formatDuration as formatDurationClock } from '../../utils/format';
 
 /**
  * Technical-info panel (QYP2-019, plan §15). Collapsible, wrapping, and
@@ -30,14 +31,7 @@ export interface MediaInfoPanelProps {
   phase: ProbePhase;
 }
 
-function formatDuration(seconds: number): string {
-  const total = Math.floor(seconds);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
+const formatDuration = (seconds: number): string => formatDurationClock(seconds, { emptyText: '0:00' });
 
 const STATUS_TEXT: Record<'timeout' | 'no-mpv' | 'offline' | 'auth', string> = {
   timeout: '读取超时：媒体响应过慢，可稍后重试',

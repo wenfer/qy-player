@@ -4,43 +4,12 @@ import { useNavigate } from 'react-router-dom';
 import PosterCard from '../../components/PosterCard';
 import PosterSkeleton from '../../components/Skeleton/PosterSkeleton';
 import { useToastStore } from '../../stores/toast-store';
-import { getServerMap, buildImageUrl } from '../../utils/server-images';
-import { mediaTypeFromKind } from '../../utils/media-card';
+import { getServerMap } from '../../utils/server-images';
+import { unifiedToMediaItem } from '../../utils/media-card';
 import { usePlayItem } from '../../hooks/use-play-item';
 import type { MediaItem } from '../../components/HorizontalRow';
-import type { UnifiedCard } from '../../../main/modules/catalog/unified-query';
 import type { MediaRef } from '../../../shared/types/catalog';
-import { mediaRefKey } from '../../../main/modules/catalog/unified-query';
-
-
-/** QYP2-036: 统一搜索卡 → 展示/路由适配（catalog /browse，在线 /detail）。 */
-function unifiedToMediaItem(card: UnifiedCard, serverMap: Awaited<ReturnType<typeof getServerMap>>): MediaItem {
-  const isCatalog = card.ref.provider === 'catalog';
-  const provider = card.ref.provider;
-  const serverId =
-  card.ref.provider === 'catalog' || card.ref.provider === 'music'
-    ? card.ref.sourceId
-    : card.ref.serverId;
-  const imageUrl =
-    !isCatalog && card.poster?.tag
-      ? buildImageUrl(serverMap, serverId, provider, card.poster?.itemId || card.ref.itemId, 'Primary', card.poster.tag)
-      : undefined;
-  return {
-    id: String(card.ref.itemId),
-    name: card.title,
-    imageUrl,
-    year: card.year,
-    rating: card.rating,
-    // 与首页同一套归一：kind 有在线（Episode）/本地（episode）两种写法
-    type: mediaTypeFromKind(card.kind),
-    serverId,
-    serverType: isCatalog ? 'local' : provider,
-    catalogRef: card.ref,
-    ...(card.seriesName ? { seriesName: card.seriesName } : {}),
-    ...(card.seasonNumber != null ? { seasonNumber: card.seasonNumber } : {}),
-    ...(card.episodeNumber != null ? { episodeNumber: card.episodeNumber } : {}),
-  };
-}
+import { mediaRefKey, type UnifiedCard } from '../../../main/modules/catalog/unified-query';
 
 function navigateForRef(navigate: (path: string) => void, ref: MediaRef): void {
   // 音乐条目不在 catalog_items 域内（music_tracks），详情页无法承载 → 去音乐库

@@ -6,6 +6,7 @@ import type { MusicAlbumRow, MusicArtistRow, MusicTrackRow } from '../../../shar
 import ServerMusicBrowser from './ServerMusicBrowser';
 import PosterSkeleton from '../../components/Skeleton/PosterSkeleton';
 import { pickMusicLibraries, type MusicLibraryRef, type ServerLibraryGroup } from '../../utils/server-music';
+import { formatDuration } from '../../utils/format';
 
 /**
  * 音乐库页（三期 QYP3-008 / QYP3-008a）：专辑 / 歌手 / 全部曲目 / 收藏
@@ -19,12 +20,7 @@ type View = 'albums' | 'artists' | 'all' | 'favorites';
 const coverUrl = (trackId: number | null): string | null =>
   trackId ? `qy-file://covers/${trackId}.png` : null;
 
-function fmtDuration(sec: number | null): string {
-  if (!sec || sec <= 0) return '';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
+const fmtDuration = (sec: number | null): string => formatDuration(sec, { forceMinutes: true });
 
 function TrackRow({
   track,

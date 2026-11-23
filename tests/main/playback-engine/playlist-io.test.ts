@@ -53,7 +53,7 @@ describe('playlist export (QYP3-017)', () => {
     const out = exportXspf([toExportInfo(localTrack), toExportInfo(eviltTrack(evil))], '我的最爱');
     expect(out).toContain('<title>我的最爱</title>');
     expect(out).toContain('<title>A&lt;&amp;&gt;&quot;</title>');
-    expect(out).toContain('file://%2Fmusic%2F%E5%91%A8%E6%9D%B0%E4%BC%A6%2F'.slice(0, 20) === 'file://%2Fmusic%2F' ? 'file://' : 'file://');
+    expect(out).toContain('file:///music/%E5%91%A8%E6%9D%B0%E4%BC%A6/%E5%8F%B6%E6%83%A0%E7%BE%8E/%E6%99%B4%E5%A4%A9.mp3');
     expect(out).toContain('qy:trackId">1<');
   });
 

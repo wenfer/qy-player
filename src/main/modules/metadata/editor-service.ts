@@ -348,8 +348,7 @@ export function importItemImages(
 // Minimal fs/path indirection so tests can stub them (same module surface).
 import { extname as extnamePath } from 'path';
 import { join as joinPath } from 'path';
-import { copyFileSync as copyPath, existsSync, mkdirSync as mkdirPath, renameSync as renamePath, rmSync as rmPath, statSync as statSyncPath } from 'fs';
-void existsSync;
+import { copyFileSync as copyPath, mkdirSync as mkdirPath, renameSync as renamePath, rmSync as rmPath, statSync as statSyncPath } from 'fs';
 
 // ---------------------------------------------------------------------------
 // Service operations

@@ -9,6 +9,7 @@ import { usePlayItem } from '../../hooks/use-play-item';
 import type { MediaItem } from '../../components/HorizontalRow';
 import type { CatalogItemSummary, CatalogItemDetail } from '../../../shared/types/catalog';
 import { getCachedLibraryItems, setCachedLibraryItems } from '../../utils/media-cache';
+import { formatDuration } from '../../utils/format';
 
 const PAGE_SIZE = 60;
 
@@ -35,13 +36,7 @@ interface ResolvedPlayback {
   error?: { message: string };
 }
 
-function formatTime(seconds: number): string {
-  const total = Math.floor(seconds);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
-}
+const formatTime = (seconds: number): string => formatDuration(seconds, { emptyText: '0:00' });
 
 function ProgressBadge({ progress }: { progress: NonNullable<CatalogItemSummary['progress']> }): React.ReactNode {
   const pct = progress.duration > 0 ? Math.min(100, Math.round((progress.position / progress.duration) * 100)) : 0;
@@ -308,7 +303,7 @@ function CatalogItemDetailView({
 
       {seriesItem && seasons.length > 0 && (
         <div className="mt-8">
-          <h2 className="text-sm font-semibold mb-3">季与集</h2>
+          <h2 className="text-base font-semibold mb-3">季与集</h2>
           {seasons.map((season) => (
             <div key={season.ref.itemId} className="mb-5">
               <div className="text-sm font-medium text-muted-foreground mb-2">

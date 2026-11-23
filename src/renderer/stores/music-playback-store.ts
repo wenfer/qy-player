@@ -131,7 +131,6 @@ export interface MusicPlaybackStore extends MusicPlayingState {
    * 设置，或起播走的是 mpv 路径没写过 store）。
    */
   syncAudioFx: () => Promise<void>;
-  clearError: () => void;
   /** 拾音器（QYP3-023）：实时频谱快照；非 renderer 引擎返回 null。 */
   getSpectrum: () => Uint8Array | null;
   /** 拾音器（QYP3-033）：真实时域波形快照；非 renderer 引擎/静音返回 null。 */
@@ -1255,8 +1254,6 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
     set({ audioFx: clean });
     applyAudioFxToBoth(clean);
   },
-
-  clearError: () => set({ errorMessage: null }),
 
   /**
    * 拾音器数据源（QYP3-023 / QYP3-050）：renderer 引擎有实时频谱；mpv 引擎

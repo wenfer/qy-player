@@ -1,13 +1,13 @@
 import { ipcMain } from 'electron';
 import { open as openFile, readFile } from 'node:fs/promises';
 import { randomUUID } from 'crypto';
-import { basename, extname, join } from 'path';
+import { join } from 'path';
 import { app } from 'electron';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
 import { PlayerCore, formatMediaTitle } from '../modules/player-core';
 import { getDatabase, createStorage, closeDatabase } from '../modules/storage/db';
 import { decodeConfigValue, encodeConfigValue } from '../modules/storage/config-value';
-import { PlaybackStateManager } from '../modules/playback-state';
+import { PlaybackStateManager, extractTitleFromPath } from '../modules/playback-state';
 import { createClient } from '../modules/online-connector';
 import type { JellyfinLibrary } from '../modules/online-connector/jellyfin-client';
 import { lyricsToLrc } from '../modules/online-connector/lyrics';
@@ -176,11 +176,6 @@ function isPlaylistItemRef(value: unknown): value is string {
 
 function isLocalFilePath(path: string): boolean {
   return path.startsWith('/') || /^[a-zA-Z]:\\/.test(path) || path.startsWith('file://');
-}
-
-function extractTitleFromPath(path: string): string {
-  // Replace common separators with spaces
-  return basename(path, extname(path)).replace(/[._]/g, ' ').trim();
 }
 
 interface ActiveServer {
@@ -1840,16 +1835,8 @@ export function registerIpcHandlers(
   });
 
   // Progress handlers
-  ipcMain.handle(IPC_CHANNELS.PROGRESS.SAVE, (_event, progress) => {
-    storage.saveProgress(progress);
-  });
-
   ipcMain.handle(IPC_CHANNELS.PROGRESS.GET, (_event, mediaType: string, mediaId: string) => {
     return storage.getProgress(mediaType, mediaId);
-  });
-
-  ipcMain.handle(IPC_CHANNELS.PROGRESS.GET_CONTINUE, (_event, limit?: number) => {
-    return storage.getContinueWatching(limit);
   });
 
   // Settings handlers (secret config keys never cross the IPC boundary)
@@ -2100,73 +2087,6 @@ export function registerIpcHandlers(
       }
     }
   );
-
-  ipcMain.handle(IPC_CHANNELS.ONLINE.GET_STREAM_URL, async (_event, itemId: string, mediaSourceId: string, mode?: 'direct' | 'transcode') => {
-    for (const { config, client } of getActiveServerClients(storage, secretStore)) {
-      try {
-        const playSessionId = randomUUID();
-        const url = client.getStreamingUrl(
-          itemId,
-          mediaSourceId,
-          mode === 'transcode' ? 'transcode' : 'direct',
-          playSessionId
-        );
-        // Transcode segments carry no api_key - the player must send the
-        // token as an HTTP header on every request (http-header-fields).
-        // The header is stashed MAIN-SIDE and handed back via the opaque
-        // streamSessionId: the token never crosses the IPC boundary.
-        const sessionId = randomUUID();
-        if (mode === 'transcode') {
-          streamHeaders.stash(sessionId, `X-Emby-Token: ${config.api_key}`);
-        }
-        return { url, sessionId, mode: mode === 'transcode' ? 'transcode' : 'direct' };
-      } catch (err) {
-        console.error(`[GET-STREAM-URL] 服务器 ${config.name} 生成播放地址失败:`, err);
-        continue;
-      }
-    }
-    console.error('[GET-STREAM-URL] 所有服务器都无法生成播放地址');
-    return null;
-  });
-
-  ipcMain.handle(IPC_CHANNELS.ONLINE.GET_CONTINUE_WATCHING, async () => {
-    const clients = getActiveServerClients(storage, secretStore);
-    const settled = await Promise.allSettled(
-      clients.map(async ({ config, client }) => {
-        const items = await client.getContinueWatching();
-        return items.map((item) => ({ ...item, serverId: config.id, serverType: config.type }));
-      })
-    );
-    const results = [];
-    for (let i = 0; i < settled.length; i++) {
-      const res = settled[i];
-      if (res.status === 'fulfilled') results.push(...res.value);
-      else console.error(`[GET-CONTINUE-WATCHING] 服务器 ${clients[i].config.name} 获取失败:`, res.reason);
-    }
-    return results;
-  });
-
-  ipcMain.handle(IPC_CHANNELS.ONLINE.SEARCH, async (_event, query: string, type?: string) => {
-    const clients = getActiveServerClients(storage, secretStore);
-    const settled = await Promise.allSettled(
-      clients.map(async ({ config, client }) => {
-        const items = await client.getItems(undefined, {
-          searchTerm: query,
-          includeItemTypes: type,
-          recursive: true,
-          limit: 50,
-        });
-        return items.map((item) => ({ ...item, serverId: config.id, serverType: config.type }));
-      })
-    );
-    const results = [];
-    for (let i = 0; i < settled.length; i++) {
-      const res = settled[i];
-      if (res.status === 'fulfilled') results.push(...res.value);
-      else console.error(`[SEARCH] 服务器 ${clients[i].config.name} 搜索失败:`, res.reason);
-    }
-    return results;
-  });
 
   // Cleanup on app quit
   ipcMain.handle('app:quit', () => {
@@ -2618,28 +2538,6 @@ function registerCatalogHandlers(
     } catch (e) {
       console.error('[CATALOG] 详情失败:', e instanceof Error ? e.message : e);
       return err('INTERNAL', '加载详情失败');
-    }
-  });
-
-  ipcMain.handle(IPC_CHANNELS.CATALOG.RESOLVE, (_event, sourceId: number, itemId: number): ActionResult<unknown> => {
-    if (!Number.isInteger(sourceId) || sourceId <= 0 || !Number.isInteger(itemId) || itemId <= 0) {
-      return err('VALIDATION_FAILED', '来源或条目 ID 不合法');
-    }
-    try {
-      const intent = queryService.getPlayback(sourceId, itemId);
-      if (!intent) return err('NOT_FOUND', '条目不存在或没有可播放的文件');
-      const resolved = getAdapterForSource(db, sourceId);
-      if (!(resolved.adapter instanceof LocalSourceAdapter)) {
-        return err('UNAVAILABLE', '该来源类型暂不支持本地播放路径解析');
-      }
-      // The adapter enforces string + realpath containment; the stored
-      // relative path can never escape the source root.
-      const path = resolved.adapter.resolveInside(intent.relativePath);
-      const { relativePath: _rp, ...rest } = intent;
-      return ok({ ...rest, path });
-    } catch (e) {
-      console.error('[CATALOG] 解析播放路径失败:', e instanceof Error ? e.message : e);
-      return err('INTERNAL', '解析播放路径失败');
     }
   });
 

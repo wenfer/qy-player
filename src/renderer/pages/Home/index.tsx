@@ -22,8 +22,8 @@ import PosterCard from '../../components/PosterCard';
 import RowSkeleton from '../../components/Skeleton/RowSkeleton';
 import PosterSkeleton from '../../components/Skeleton/PosterSkeleton';
 import { useToastStore } from '../../stores/toast-store';
-import { getServerMap, buildImageUrl, buildItemImageUrl, type ServerMediaItemLike } from '../../utils/server-images';
-import { mediaTypeFromKind } from '../../utils/media-card';
+import { getServerMap, buildItemImageUrl, type ServerMediaItemLike } from '../../utils/server-images';
+import { unifiedToMediaItem } from '../../utils/media-card';
 import { usePlayItem } from '../../hooks/use-play-item';
 import type { MediaItem } from '../../components/HorizontalRow';
 import type { UnifiedCard } from '../../../main/modules/catalog/unified-query';
@@ -36,47 +36,8 @@ import {
 } from '../../utils/media-cache';
 
 /**
- * QYP2-036: 统一卡片 → MediaItem 适配。catalog 卡走 /browse 路由 +
- * catalogRef 播放（use-play-item 已支持）；在线卡保持原 /detail 路由。
- * 海报只按来源拼 URL；目录卡暂无 tag → 占位（不臆造 URL）。
+ * QYP2-036: 统一卡片 → MediaItem 适配（实现在 utils/media-card.ts）。
  */
-function unifiedToMediaItem(card: UnifiedCard, serverMap: ReturnType<typeof getServerMap> extends Promise<infer M> ? M : never): MediaItem {
-  const isCatalog = card.ref.provider === 'catalog';
-  const provider = card.ref.provider;
-  const serverId =
-    card.ref.provider === 'catalog' || card.ref.provider === 'music'
-      ? card.ref.sourceId
-      : card.ref.serverId;
-  const imageUrl =
-    !isCatalog && card.poster?.tag
-      ? buildImageUrl(serverMap, serverId, provider, card.poster?.itemId || card.ref.itemId, 'Primary', card.poster.tag)
-      : undefined;
-  return {
-    id: String(card.ref.itemId),
-    name: card.title,
-    imageUrl,
-    year: card.year,
-    rating: card.rating,
-    // 在线来源的 kind 是 Jellyfin 的大小写混合（Episode/Series），本地是小写
-    // ——必须走归一，否则单集会被兜底成 Movie（剧集卡挂"电影"角标）
-    type: mediaTypeFromKind(card.kind),
-    serverId,
-    serverType: isCatalog ? 'local' : provider,
-    catalogRef: card.ref,
-    ...(card.seriesName ? { seriesName: card.seriesName } : {}),
-    ...(card.seasonNumber != null ? { seasonNumber: card.seasonNumber } : {}),
-    ...(card.episodeNumber != null ? { episodeNumber: card.episodeNumber } : {}),
-    ...(card.position != null && card.duration
-      ? {
-          catalogProgress: { position: card.position, duration: card.duration, isFinished: card.isFinished ?? false },
-          // PosterCard 渲染 0–1 比例（统一后两来源都恢复进度条）
-          progress: Math.min(1, Math.max(0, card.position / card.duration)),
-        }
-      : {}),
-    dateCreated: card.updatedAt ? new Date(card.updatedAt).toISOString() : undefined,
-  };
-}
-
 function navigateForRef(navigate: (path: string) => void, ref: MediaRef): void {
   if (ref.provider === 'catalog' || ref.provider === 'music') {
     navigate(`/browse/${ref.sourceId}/item/${ref.itemId}`);
@@ -158,11 +119,11 @@ function LibraryCard({
   return (
     <button
       onClick={onClick}
-      className="group flex flex-col text-center focus-ring rounded-xl"
+      className="group flex flex-col text-center focus-ring rounded-lg"
       aria-label={`打开媒体库 ${title}${count ? `，共 ${count} 部影片` : ''}`}
     >
       {/* 封面图片：通透无遮罩 */}
-      <div className="relative aspect-[16/9] w-full rounded-xl overflow-hidden bg-card border border-border group-hover:border-primary/40 transition-colors duration-150">
+      <div className="relative aspect-[16/9] w-full rounded-lg overflow-hidden bg-card border border-border group-hover:border-primary/40 transition-colors duration-150">
         {bg ? (
           <img
             src={bg}
@@ -301,7 +262,7 @@ export default function Home() {
           ok: boolean;
           data?: UnifiedCard[];
         };
-        cwItems = cw.ok ? (cw.data ?? []).map((card) => unifiedToMediaItem(card, serverMap)) : [];
+        cwItems = cw.ok ? (cw.data ?? []).map((card) => unifiedToMediaItem(card, serverMap, { includeProgress: true })) : [];
       } catch {
         // 继续观看可选，失败不阻塞首页
       }
@@ -310,7 +271,7 @@ export default function Home() {
           ok: boolean;
           data?: UnifiedCard[];
         };
-        recentItems = recent.ok ? (recent.data ?? []).map((card) => unifiedToMediaItem(card, serverMap)) : [];
+        recentItems = recent.ok ? (recent.data ?? []).map((card) => unifiedToMediaItem(card, serverMap, { includeProgress: true })) : [];
       } catch {
         // 最近添加可选
       }
@@ -670,7 +631,7 @@ export default function Home() {
         {/* 顶部右侧：集成搜索栏（仅支持对指定媒体源进行搜索） + 刷新 */}
         <div className="flex items-center gap-2 z-10">
           {servers.length > 0 && (
-            <div className="relative flex items-center bg-black/[0.04] border border-black/[0.08] rounded-lg px-2.5 py-1 focus-within:bg-white focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 transition-all shadow-2xs">
+            <div className="relative flex items-center bg-black/[0.04] border border-black/[0.08] rounded-lg px-2.5 py-1 focus-within:bg-white focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 transition-colors duration-150">
               <Search size={13} className="text-muted-foreground mr-1.5 flex-shrink-0" />
               {/* 若处于全部模式且有多台服务器，提供指定媒体源下拉选择 */}
               {selectedServerId === 'all' && servers.length > 1 && (
@@ -745,8 +706,8 @@ export default function Home() {
             <PosterSkeleton count={8} />
           ) : favorites.length === 0 ? (
             <div className="flex flex-col items-center justify-center min-h-[46vh] text-center px-4">
-              <div className="w-14 h-14 rounded-2xl bg-rose-500/10 flex items-center justify-center text-rose-500 mb-3 shadow-2xs">
-                <Heart size={28} />
+              <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center text-muted-foreground mb-3">
+                <Heart size={24} />
               </div>
               <h3 className="text-sm font-semibold text-foreground mb-1">暂无收藏影片</h3>
               <p className="text-xs text-muted-foreground max-w-sm mb-5 leading-relaxed">
@@ -792,7 +753,7 @@ export default function Home() {
               {libraryErrors.map((e, i) => (
                 <div
                   key={i}
-                  className="flex items-center gap-2.5 p-3 bg-card border border-border text-foreground rounded-xl text-sm"
+                  className="flex items-center gap-2.5 p-3 bg-card border border-border text-foreground rounded-lg text-sm"
                 >
                   <AlertCircle size={16} className="text-destructive flex-shrink-0" />
                   <span className="flex-1">{e}</span>
@@ -852,7 +813,7 @@ export default function Home() {
               <div className="flex items-center justify-between mb-4 pb-2 border-b border-black/[0.06]">
                 <div className="flex items-center gap-2 flex-wrap">
                   <Search size={15} className="text-primary" />
-                  <h2 className="text-sm font-semibold">
+                  <h2 className="text-base font-semibold">
                     搜索结果：<span className="text-primary">"{searchQuery}"</span>
                   </h2>
                   <span className="text-xs text-muted-foreground ml-2">
@@ -905,7 +866,7 @@ export default function Home() {
               {/* 媒体库分类入口卡片 */}
               {displayedLibraryRows.length > 0 && (
                 <section className="mb-6" aria-label="媒体库分类">
-                  <h2 className="text-sm font-semibold text-foreground/90 mb-2.5">
+                  <h2 className="text-base font-semibold text-foreground/90 mb-2.5">
                     媒体库
                   </h2>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 [grid-template-columns:repeat(auto-fill,minmax(165px,1fr))]">

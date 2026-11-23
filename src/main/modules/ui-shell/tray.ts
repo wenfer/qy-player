@@ -80,10 +80,6 @@ export function createTray(mainWindow: BrowserWindow): Tray | null {
   return createdTray;
 }
 
-export function getTray(): Tray | null {
-  return tray;
-}
-
 export function destroyTray(): void {
   if (tray) {
     tray.destroy();

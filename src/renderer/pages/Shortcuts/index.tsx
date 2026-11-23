@@ -240,8 +240,8 @@ export function ShortcutsContent() {
 
       {/* Global shortcuts - editable */}
       <section className="mb-10" aria-label="全局快捷键">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-muted-foreground mb-4">
-          <Monitor size={14} />
+        <h2 className="flex items-center gap-2 text-base font-semibold text-muted-foreground mb-4">
+          <Monitor size={15} />
           全局快捷键（系统级，应用在后台也生效）
         </h2>
         <div className="space-y-2">
@@ -291,8 +291,8 @@ export function ShortcutsContent() {
 
       {/* MPV window bindings - editable */}
       <section className="mb-6" aria-label="播放窗口快捷键">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-muted-foreground mb-4">
-          <Play size={14} />
+        <h2 className="flex items-center gap-2 text-base font-semibold text-muted-foreground mb-4">
+          <Play size={15} />
           播放窗口快捷键（MPV 窗口内，修改后实时生效）
         </h2>
         <div className="space-y-2">
@@ -336,8 +336,8 @@ export function ShortcutsContent() {
 
       {/* Fixed MPV bindings - display only */}
       <section aria-label="固定按键">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-muted-foreground mb-4">
-          <Lock size={14} />
+        <h2 className="flex items-center gap-2 text-base font-semibold text-muted-foreground mb-4">
+          <Lock size={15} />
           固定按键（不可修改）
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">

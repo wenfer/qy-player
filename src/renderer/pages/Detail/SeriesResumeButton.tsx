@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Play, RotateCcw } from 'lucide-react';
 import type { ResumeTarget } from '../../../shared/types/playback';
 import { episodeCode } from '../../utils/media-card';
+import { formatDuration } from '../../utils/format';
 
 /**
  * Series primary resume button (QYP2-034, plan §12.2).
@@ -19,17 +20,7 @@ export function formatEpisodeCode(target: ResumeTarget): string {
   return episodeCode(target.seasonNumber, target.episodeNumber);
 }
 
-function pad(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-function formatTime(totalSeconds: number): string {
-  const s = Math.max(0, Math.floor(totalSeconds));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
-}
+const formatTime = (totalSeconds: number): string => formatDuration(totalSeconds, { emptyText: '0:00' });
 
 function buttonLabel(target: ResumeTarget): string {
   const code = formatEpisodeCode(target);
@@ -93,7 +84,7 @@ export default function SeriesResumeButton({
       <button
         type="button"
         disabled
-        className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary/60 text-primary-foreground rounded-xl text-sm font-medium"
+        className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary/60 text-primary-foreground rounded-lg text-sm font-medium"
       >
         <Loader2 size={14} className="animate-spin" />
         解析进度…
@@ -119,7 +110,7 @@ export default function SeriesResumeButton({
         type="button"
         onClick={handle}
         disabled={isStarting}
-        className={`w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl transition-colors focus-ring text-sm font-medium shadow-xs disabled:opacity-85 disabled:pointer-events-none ${
+        className={`w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg transition-colors focus-ring text-sm font-medium shadow-xs disabled:opacity-85 disabled:pointer-events-none ${
           confirmingReplay
             ? 'bg-destructive hover:bg-destructive/90 text-destructive-foreground'
             : 'bg-primary hover:bg-primary/90 text-primary-foreground'

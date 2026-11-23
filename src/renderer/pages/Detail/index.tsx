@@ -550,7 +550,7 @@ export default function Detail() {
           <div className="flex-shrink-0 w-[170px] md:w-[200px]">
             <div className="relative aspect-[2/3] rounded-lg overflow-hidden bg-card border border-border">
               {typeBadge && (
-                <div className="absolute top-2 left-2 z-10 flex items-center gap-1 px-2 py-1 bg-black/70 text-white text-[10px] font-medium rounded-md backdrop-blur-sm">
+                <div className="absolute top-2 left-2 z-10 flex items-center gap-1 px-2 py-1 bg-black/80 text-white text-[10px] font-medium rounded-md">
                   {typeBadge.icon}
                   {typeBadge.label}
                 </div>
@@ -586,7 +586,7 @@ export default function Detail() {
               <button
                 onClick={() => handlePlay()}
                 disabled={isStarting}
-                className="w-full mt-4 flex items-center justify-center gap-2 px-5 py-3 bg-primary text-primary-foreground rounded-xl hover:bg-primary/90 transition-colors focus-ring font-medium text-sm shadow-xs disabled:opacity-85 disabled:pointer-events-none"
+                className="w-full mt-4 flex items-center justify-center gap-2 px-5 py-3 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors focus-ring font-medium text-sm shadow-xs disabled:opacity-85 disabled:pointer-events-none"
               >
                 {isStarting && startingMode === 'direct' ? (
                   <>
@@ -641,7 +641,7 @@ export default function Detail() {
                 type="button"
                 onClick={() => void handleToggleFavorite()}
                 disabled={favLoading}
-                className={`flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-all duration-150 shadow-xs focus-ring ${
+                className={`flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors duration-150 shadow-xs focus-ring ${
                   isFavorite
                     ? 'bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-900'
                     : 'bg-card text-foreground border-border hover:bg-accent hover:text-foreground'

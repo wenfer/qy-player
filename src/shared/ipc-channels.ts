@@ -117,16 +117,11 @@ export const IPC_CHANNELS = {
     GET_LIBRARIES: 'online:get-libraries',
     GET_ITEMS: 'online:get-items',
     GET_ITEM_DETAILS: 'online:get-item-details',
-    GET_STREAM_URL: 'online:get-stream-url',
-    GET_CONTINUE_WATCHING: 'online:get-continue-watching',
     /** 服务器歌单条目（P2 只读）：`/Playlists/{id}/Items`。 */
     GET_PLAYLIST_ITEMS: 'online:get-playlist-items',
-    SEARCH: 'online:search',
   },
   PROGRESS: {
-    SAVE: 'progress:save',
     GET: 'progress:get',
-    GET_CONTINUE: 'progress:get-continue',
   },
   SETTINGS: {
     GET: 'settings:get',
@@ -143,7 +138,6 @@ export const IPC_CHANNELS = {
     SET_MUSIC_MODE: 'window:set-music-mode',
     /** 渲染层 reload 后回填窗口 profile（QYP3-044 修复）。 */
     GET_PROFILE: 'window:get-profile',
-    SET_FULLSCREEN: 'window:set-fullscreen',
     /** 无边框窗口（QYP3-042）：自绘标题栏的三个按钮。 */
     MINIMIZE: 'window:minimize',
     TOGGLE_MAXIMIZE: 'window:toggle-maximize',
@@ -182,7 +176,6 @@ export const IPC_CHANNELS = {
     LIST: 'catalog:list',
     GET: 'catalog:get',
     SEARCH: 'catalog:search',
-    RESOLVE: 'catalog:resolve',
   },
   SUBTITLES: {
     PICK_FILE: 'subtitles:pick-file',

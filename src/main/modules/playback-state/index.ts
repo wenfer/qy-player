@@ -2,15 +2,6 @@ import { basename, extname } from 'path';
 import { PlayerCore } from '../player-core';
 import { Storage } from '../storage/db';
 
-export interface ContinueWatchingItem {
-  media_type: string;
-  media_id: string;
-  title?: string;
-  poster_url?: string;
-  position: number;
-  duration?: number;
-}
-
 export interface ProgressSyncPayload {
   mediaType: string;
   mediaId: string;
@@ -195,10 +186,6 @@ export class PlaybackStateManager {
     return progress.position;
   }
 
-  getContinueWatching(limit = 20): ContinueWatchingItem[] {
-    return this.storage.getContinueWatching(limit);
-  }
-
   private saveCurrentProgress(final = false): void {
     if (!this.currentMediaType || !this.currentMediaId) return;
 
@@ -272,7 +259,7 @@ export class PlaybackStateManager {
   }
 }
 
-function extractTitleFromPath(path: string): string {
+export function extractTitleFromPath(path: string): string {
   const name = basename(path, extname(path));
   return name.replace(/[._]/g, ' ').trim();
 }

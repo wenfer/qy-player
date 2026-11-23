@@ -409,15 +409,6 @@ export function createCatalogRepository(db: Database.Database) {
       db.prepare('DELETE FROM catalog_subtitles WHERE item_id = ? AND id = ?').run(itemId, rowId);
     },
 
-    /** Unset every default flag for the item except (optionally) one row. */
-    clearDefaultSubtitles(itemId: number, exceptId?: number): void {
-      if (exceptId !== undefined) {
-        db.prepare('UPDATE catalog_subtitles SET is_default = 0 WHERE item_id = ? AND id != ?').run(itemId, exceptId);
-      } else {
-        db.prepare('UPDATE catalog_subtitles SET is_default = 0 WHERE item_id = ?').run(itemId);
-      }
-    },
-
     /** Promote one row to default and demote the rest (atomic). */
     setDefaultSubtitle(itemId: number, rowId: number): void {
       const demote = db.prepare('UPDATE catalog_subtitles SET is_default = 0 WHERE item_id = ?');

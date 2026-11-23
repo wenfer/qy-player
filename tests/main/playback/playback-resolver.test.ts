@@ -10,7 +10,6 @@ import { createStreamRouteCache } from '../../../src/main/modules/security/strea
 import type { SecretCipher } from '../../../src/main/modules/security/secret-store';
 import type { createStorage } from '../../../src/main/modules/storage/db';
 import {
-  bindOnlineServer,
   resolvePlayback,
   selectOptimalMediaSource,
   isSingleLayerDolbyVision,
@@ -617,49 +616,6 @@ describe('playback resolver: webdav music → webaudio proxy (QYP3-037)', () => 
         ref: { provider: 'music', sourceId, itemId: String(trackId) },
       })
     ).rejects.toMatchObject({ code: 'UNAVAILABLE', message: '该音轨所属的媒体来源已禁用' });
-  });
-});
-
-describe('bindOnlineServer', () => {
-  it('rejects disabled/inactive server with UNAVAILABLE', () => {
-    servers = [{ id: 7, type: 'jellyfin', name: 'S', base_url: 'http://s:8096', user_id: 'u', is_active: 0 }];
-    secretStore.setSecret(MEDIA_SERVER_NAMESPACE, '7', 'tok');
-    const storage = { getServers: () => servers } as unknown as ReturnType<typeof createStorage>;
-    expect(() => bindOnlineServer(storage, secretStore, 'jellyfin', 7)).toThrowError(
-      expect.objectContaining({ code: 'UNAVAILABLE', message: '媒体服务器已禁用' })
-    );
-  });
-
-  it('accepts only the exact server id', () => {
-    servers = [{ id: 7, type: 'jellyfin', name: 'S', base_url: 'http://s:8096', user_id: 'u', is_active: 1 }];
-    secretStore.setSecret(MEDIA_SERVER_NAMESPACE, '7', 'tok');
-    const storage = { getServers: () => servers } as unknown as ReturnType<typeof createStorage>;
-    const binding = bindOnlineServer(storage, secretStore, 'jellyfin', 7);
-    expect(binding).toMatchObject({ id: 7, baseUrl: 'http://s:8096', apiKey: 'tok', userId: 'u' });
-    expect(() => bindOnlineServer(storage, secretStore, 'jellyfin', 8)).toThrowError(
-      expect.objectContaining({ code: 'SERVER_NOT_FOUND' })
-    );
-  });
-
-  it('treats a missing user id as no credential', () => {
-    servers = [{ id: 7, type: 'jellyfin', name: 'S', base_url: 'http://s:8096', is_active: 1 }];
-    secretStore.setSecret(MEDIA_SERVER_NAMESPACE, '7', 'tok');
-    const storage = { getServers: () => servers } as unknown as ReturnType<typeof createStorage>;
-    expect(() => bindOnlineServer(storage, secretStore, 'jellyfin', 7)).toThrowError(
-      expect.objectContaining({ code: 'NO_CREDENTIAL' })
-    );
-  });
-
-  it('never mixes credentials between servers', () => {
-    servers = [
-      { id: 1, type: 'jellyfin', name: 'A', base_url: 'http://a:8096', user_id: 'u1', is_active: 1 },
-      { id: 2, type: 'emby', name: 'B', base_url: 'http://b:8096', user_id: 'u2', is_active: 1 },
-    ];
-    secretStore.setSecret(MEDIA_SERVER_NAMESPACE, '1', 'tok-1');
-    secretStore.setSecret(MEDIA_SERVER_NAMESPACE, '2', 'tok-2');
-    const storage = { getServers: () => servers } as unknown as ReturnType<typeof createStorage>;
-    expect(bindOnlineServer(storage, secretStore, 'jellyfin', 1).apiKey).toBe('tok-1');
-    expect(bindOnlineServer(storage, secretStore, 'emby', 2).apiKey).toBe('tok-2');
   });
 });
 

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { History, Trash2, Play, Clock, Film, X } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
 import { getServerMap, buildImageUrl, findServerByType } from '../../utils/server-images';
+import { formatDuration } from '../../utils/format';
 
 interface HistoryRecord {
   media_type: string;
@@ -18,15 +19,6 @@ interface HistoryRecord {
   episode_number?: number;
   /** Computed at load time from the owning server - not stored in the DB. */
   imageUrl?: string;
-}
-
-function formatDuration(seconds: number): string {
-  if (!seconds || seconds <= 0) return '';
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = Math.floor(seconds % 60);
-  if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
 function formatWatchedAt(timestamp: number): string {

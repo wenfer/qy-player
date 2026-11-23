@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FolderOpen, FileVideo, Play, Clock, Film, Trash2, Library, ArrowRight, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
 import type { SourceListEntry, ScanProgressEvent } from '../../../shared/types';
+import { formatDuration } from '../../utils/format';
 
 interface HistoryItem {
   media_id: string;
@@ -15,11 +16,7 @@ interface HistoryItem {
   watched_at: number;
 }
 
-function formatTime(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
+const formatTime = (seconds: number): string => formatDuration(seconds, { emptyText: '0:00', forceMinutes: true });
 
 export default function Local() {
   const [recentFiles, setRecentFiles] = useState<HistoryItem[]>([]);
@@ -225,8 +222,8 @@ export default function Local() {
       {/* Catalog sources */}
       <section className="mb-12">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-muted-foreground flex items-center gap-2">
-            <Library size={14} />
+          <h2 className="text-base font-semibold text-muted-foreground flex items-center gap-2">
+            <Library size={15} />
             媒体库
           </h2>
         </div>
@@ -306,8 +303,8 @@ export default function Local() {
       {/* History */}
       <section>
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-muted-foreground flex items-center gap-2">
-            <Clock size={14} />
+          <h2 className="text-base font-semibold text-muted-foreground flex items-center gap-2">
+            <Clock size={15} />
             最近播放
           </h2>
 

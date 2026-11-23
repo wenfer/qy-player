@@ -5,7 +5,7 @@ import {
   normalizePageQuery,
   isMediaRef,
 } from '@shared/types/catalog';
-import type { MediaRef, CatalogItemSummary } from '@shared/types/catalog';
+import type { MediaRef } from '@shared/types/catalog';
 import { ERROR_CODES, ok, err } from '@shared/types/actions';
 import type { ActionResult, StructuredError } from '@shared/types/actions';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
@@ -116,24 +116,6 @@ describe('ActionResult contract', () => {
     ] as const) {
       expect(ERROR_CODES).toContain(code);
     }
-  });
-});
-
-describe('catalog item summary shape (type-level)', () => {
-  it('represents a paged episode row with owner-scoped refs', () => {
-    const seriesRef: MediaRef = { provider: 'catalog', sourceId: 2, itemId: 'series-1' };
-    const item: CatalogItemSummary = {
-      ref: { provider: 'catalog', sourceId: 2, itemId: 'episode-9' },
-      kind: 'episode',
-      title: '第 5 集',
-      availability: 'online',
-      seasonNumber: 1,
-      episodeNumber: 5,
-      seriesRef,
-      progress: { position: 600, duration: 2400, isFinished: false },
-    };
-    expect(item.ref).toBeDefined();
-    expect(item.progress?.isFinished).toBe(false);
   });
 });
 

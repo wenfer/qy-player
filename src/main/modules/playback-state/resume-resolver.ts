@@ -77,16 +77,19 @@ export function resolveSingleResume(progress: ResumeProgress | null | undefined)
 }
 
 /** 季集排序键：特别篇（S0/无季号）排最前，其后按季、集升序。 */
-function episodeOrderKey(episode: ResumeEpisodeInput): [number, number] {
-  const season = typeof episode.seasonNumber === 'number' && episode.seasonNumber >= 0 ? episode.seasonNumber : 0;
-  const ep = typeof episode.episodeNumber === 'number' && episode.episodeNumber >= 0 ? episode.episodeNumber : 0;
+export function episodeOrderTuple(
+  seasonNumber: number | null | undefined,
+  episodeNumber: number | null | undefined
+): [number, number] {
+  const season = typeof seasonNumber === 'number' && seasonNumber >= 0 ? seasonNumber : 0;
+  const ep = typeof episodeNumber === 'number' && episodeNumber >= 0 ? episodeNumber : 0;
   return [season, ep];
 }
 
 function sortedEpisodes(episodes: ResumeEpisodeInput[]): ResumeEpisodeInput[] {
   return [...episodes].sort((a, b) => {
-    const [sa, ea] = episodeOrderKey(a);
-    const [sb, eb] = episodeOrderKey(b);
+    const [sa, ea] = episodeOrderTuple(a.seasonNumber, a.episodeNumber);
+    const [sb, eb] = episodeOrderTuple(b.seasonNumber, b.episodeNumber);
     return sa - sb || ea - eb;
   });
 }
@@ -140,9 +143,9 @@ export function resolveSeriesResume(episodes: ResumeEpisodeInput[]): ResumeTarge
   // 取舍（固化）：next 取排序后继，即使后继已有看完历史（重看场景
   // 从被看完集的下一集重播）——§12.2 字面行为，不做「跳过已看完」
   // 的智能跳跃；重看意愿以 UI「从头播放」显式表达。
-  const lastKey = episodeOrderKey(last);
+  const lastKey = episodeOrderTuple(last.seasonNumber, last.episodeNumber);
   const next = sorted.find((entry) => {
-    const key = episodeOrderKey(entry);
+    const key = episodeOrderTuple(entry.seasonNumber, entry.episodeNumber);
     return key[0] > lastKey[0] || (key[0] === lastKey[0] && key[1] > lastKey[1]);
   });
   if (next) {

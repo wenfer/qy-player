@@ -88,8 +88,6 @@ const electronAPI = {
   searchCatalog: (query: unknown) => ipcRenderer.invoke(IPC_CHANNELS.CATALOG.SEARCH, query),
   getCatalogItem: (sourceId: number, itemId: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.CATALOG.GET, sourceId, itemId),
-  resolveCatalogMedia: (sourceId: number, itemId: number) =>
-    ipcRenderer.invoke(IPC_CHANNELS.CATALOG.RESOLVE, sourceId, itemId),
   onScanProgress: (callback: (event: unknown) => void) => {
     // Single dispatcher: multiple renderer subscribers share one IPC listener.
     const callbacks = scanProgressCallbacks;
@@ -308,8 +306,6 @@ const electronAPI = {
     outro?: { start: number; end: number } | null;
   }) => ipcRenderer.invoke(IPC_CHANNELS.SKIP_SEGMENTS.SET_OVERRIDE, input),
   // Series resume (QYP2-034): pure resolver runs main-side.
-  resolveSeriesResume: (episodes: unknown[]) =>
-    ipcRenderer.invoke(IPC_CHANNELS.RESUME.SERIES, episodes, undefined),
   resolveSeriesResumeOfType: (episodes: unknown[], mediaType: 'jellyfin' | 'emby') =>
     ipcRenderer.invoke(IPC_CHANNELS.RESUME.SERIES, episodes, mediaType),
   pickNextEpisode: (input: {
@@ -326,17 +322,10 @@ const electronAPI = {
   resolvePlayback: (ref: unknown, options?: unknown) =>
     ipcRenderer.invoke(IPC_CHANNELS.PLAYER.RESOLVE, ref, options),
   probeItem: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PLAYER.PROBE_ITEM, input),
-  getStreamUrl: (itemId: string, mediaSourceId: string, mode?: 'direct' | 'transcode') =>
-    ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_STREAM_URL, itemId, mediaSourceId, mode),
-  getContinueWatching: () => ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_CONTINUE_WATCHING),
-  searchOnline: (query: string, type?: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.ONLINE.SEARCH, query, type),
 
   // Progress
-  saveProgress: (progress: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PROGRESS.SAVE, progress),
   getProgress: (mediaType: string, mediaId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.PROGRESS.GET, mediaType, mediaId),
-  getContinue: () => ipcRenderer.invoke(IPC_CHANNELS.PROGRESS.GET_CONTINUE),
 
   // Favorites
   listFavorites: (): Promise<ActionResult<FavoriteItem[]>> =>
@@ -370,8 +359,6 @@ const electronAPI = {
     ipcRenderer.on(IPC_CHANNELS.RESOURCE.ON_PRESSURE, handler);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.RESOURCE.ON_PRESSURE, handler);
   },
-  setFullscreen: (fullscreen: boolean) =>
-    ipcRenderer.invoke(IPC_CHANNELS.WINDOW.SET_FULLSCREEN, fullscreen),
 
   // 无边框窗口（QYP3-042）：标题栏按钮 + 自绘缩放热区
   minimizeWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW.MINIMIZE),

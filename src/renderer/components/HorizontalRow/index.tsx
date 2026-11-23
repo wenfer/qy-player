@@ -4,8 +4,6 @@ export interface MediaItem {
   id: string;
   name: string;
   imageUrl?: string;
-  /** Landscape thumbnail (better for wide cards than a cropped portrait). */
-  thumbUrl?: string;
   year?: number;
   rating?: number;
   type: string;

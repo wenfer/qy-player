@@ -249,7 +249,7 @@ describe('classifier audio (QYP3-002)', () => {
     expect(c2.audio).toEqual({ title: '晴天', artist: '周杰伦', trackNo: 1 });
 
     const c3 = classifyPath('07. 晴天.m4a');
-    expect(c2.fileClass).toBe('audio');
+    expect(c3.fileClass).toBe('audio');
     expect(c3.audio).toEqual({ title: '晴天', trackNo: 7 });
 
     const c4 = classifyPath('晴天.flac');

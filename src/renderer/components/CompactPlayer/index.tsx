@@ -6,6 +6,7 @@ import { pressureLabel } from '../../../shared/resource-pressure';
 import SpectrumGraph from '../SpectrumGraph';
 import PlayModeButton from '../PlayModeButton';
 import LyricsPanel from '../LyricsPanel';
+import { formatDuration } from '../../utils/format';
 
 /**
  * 精简模式浮窗界面（QYP3-035）：主窗口缩成右上角小浮窗时渲染。
@@ -19,12 +20,7 @@ import LyricsPanel from '../LyricsPanel';
  * 播放模式按钮（顺序 → 列表循环 → 单曲循环 → 随机），控制行少一个键。
  */
 
-function fmt(sec: number): string {
-  if (!Number.isFinite(sec) || sec < 0) return '0:00';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
+const fmt = (sec: number): string => formatDuration(sec, { emptyText: '0:00', forceMinutes: true });
 
 const BTN =
   'p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent focus-ring flex-shrink-0';

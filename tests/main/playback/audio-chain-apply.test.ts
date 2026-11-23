@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PlayerCore } from '../../../src/main/modules/player-core';
 import type { MpvIpcClient } from '../../../src/main/modules/player-core/mpv-ipc-client';
-import { AUDIO_FX_DEFAULT, mpvAudioChainFromFx, sanitizeAudioFx } from '../../../src/main/modules/playback-engine/audio-fx';
 
 /**
  * 音效链下发到 mpv（QYP3-068v）。
@@ -58,28 +57,5 @@ describe('applyMusicAudioChain (QYP3-068v)', () => {
   it('is a silent no-op when mpv has not started', async () => {
     const player = new PlayerCore();
     await expect(player.applyMusicAudioChain('lavfi=[volume=3dB]', null)).resolves.toBeUndefined();
-  });
-});
-
-describe('audio fx → mpv chain (QYP3-068v)', () => {
-  it('untouched settings produce an empty chain (no filter loaded at all)', () => {
-    // 全直通必须真的不挂滤镜：常挂一条空转的链对老机是白给的 CPU
-    expect(mpvAudioChainFromFx(sanitizeAudioFx(AUDIO_FX_DEFAULT))).toBeUndefined();
-  });
-
-  it('a dialed-in EQ produces a chain this project has verified against target mpv', () => {
-    const fx = sanitizeAudioFx({
-      eq: { enabled: true, preamp: 0, bands: [{ freq: 1000, gain: 6, q: 1, type: 'peaking' }] },
-      limiter: { enabled: true, ceiling: -1 },
-    });
-    expect(mpvAudioChainFromFx(fx)).toBe(
-      'lavfi=[equalizer=f=1000:t=q:w=1:g=6,alimiter=limit=0.8913]'
-    );
-  });
-
-  it('never leaves a dangling `lavfi=[]` for mpv', () => {
-    // 空的 lavfi=[] 会被 mpv 判为非法，而失败是静默的
-    const cases = [AUDIO_FX_DEFAULT, { ...AUDIO_FX_DEFAULT, enabled: false }];
-    for (const c of cases) expect(mpvAudioChainFromFx(c)).toBeUndefined();
   });
 });

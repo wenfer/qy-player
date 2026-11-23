@@ -48,7 +48,7 @@ export default function ServerForm({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 sm:p-6 animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 sm:p-6 animate-in fade-in duration-150"
       onKeyDown={handleKeyDown}
       onClick={(e) => {
         if (e.target === e.currentTarget) onCancel();
@@ -59,7 +59,7 @@ export default function ServerForm({
         aria-modal="true"
         aria-label={isEditing ? '编辑媒体服务器' : '添加媒体服务器'}
         tabIndex={-1}
-        className="w-full max-w-lg bg-card border border-border rounded-2xl p-6 shadow-2xl space-y-4 text-foreground animate-in zoom-in-95 duration-150 focus:outline-none"
+        className="w-full max-w-lg bg-card border border-border rounded-xl p-6 shadow-lg space-y-4 text-foreground animate-in zoom-in-95 duration-150 focus:outline-none"
       >
         <div className="flex items-center justify-between pb-2 border-b border-border/50">
           <div>

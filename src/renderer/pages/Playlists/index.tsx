@@ -3,6 +3,7 @@ import { Cloud, ListMusic, Plus, Download, Trash2, Pencil, ArrowUp, ArrowDown, P
 import { useToastStore } from '../../stores/toast-store';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
 import ServerPlaylists from './ServerPlaylists';
+import { formatDuration } from '../../utils/format';
 
 /**
  * 歌单页（QYP3-015/017）：列表 + 详情 + m3u8/XSPF 导出。
@@ -42,12 +43,7 @@ interface PlaylistItemRow {
   } | null;
 }
 
-function fmtDuration(sec: number | null): string {
-  if (!sec || sec <= 0) return '';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
+const fmtDuration = (sec: number | null): string => formatDuration(sec, { forceMinutes: true });
 
 export default function PlaylistsPage() {
   const addToast = useToastStore((s) => s.addToast);

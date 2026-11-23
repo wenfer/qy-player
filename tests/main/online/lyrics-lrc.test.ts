@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lyricsToLrc } from '../../../src/main/modules/online-connector/lyrics';
+import { parseLrc } from '../../../src/main/modules/playback-engine/lrc-parser';
 
 /**
  * 服务器歌词 → LRC 归一（QYP3-020b）：Jellyfin 返回结构化行（Text + Start
@@ -49,7 +50,7 @@ describe('lyricsToLrc (QYP3-020b)', () => {
   });
 
   it('produces text the local LRC parser can read back', () => {
-    const lrc = lyricsToLrc({ Lyrics: [{ Text: '晴天', Start: 5_000_000 }] })!;
-    expect(lrc).toMatch(/^\[\d{2}:\d{2}\.\d{2}\]/);
+    const lrc = lyricsToLrc({ Lyrics: [{ Text: '晴天', Start: 50_000_000 }] })!;
+    expect(parseLrc(lrc).lines).toEqual([{ time: 5, text: '晴天' }]);
   });
 });

@@ -34,8 +34,7 @@ import { ImageCacheService } from './modules/cache/image-cache-service';
 let mainWindow: BrowserWindow | null = null;
 const player = new PlayerCore();
 
-// time-pos fires several times per second; forwarding every tick causes
-// the renderer's PlayerControls to re-render needlessly. Throttle to 4Hz.
+// time-pos fires several times per second; throttle IPC updates to 4Hz.
 let lastTimePosSent = 0;
 
 function createWindow(): BrowserWindow {

@@ -12,7 +12,6 @@ export interface CompactModeStore {
   compact: boolean;
   enter: () => void;
   exit: () => void;
-  toggle: () => void;
   setCompact: (enabled: boolean) => void;
 }
 
@@ -30,8 +29,6 @@ export const useCompactModeStore = create<CompactModeStore>((set, get) => ({
     set({ compact: false });
     void Promise.resolve(window.electronAPI.setCompactMode?.(false)).catch(() => undefined);
   },
-
-  toggle: () => (get().compact ? get().exit() : get().enter()),
 
   setCompact: (enabled) => (enabled ? get().enter() : get().exit()),
 }));

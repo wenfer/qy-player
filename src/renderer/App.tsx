@@ -15,7 +15,6 @@ import Shortcuts from './pages/Shortcuts';
 import DeskLyrics from './pages/DeskLyrics';
 import Navigation from './components/Navigation';
 import TitleBar, { WindowResizeHandles } from './components/TitleBar';
-import PlayerControls from './components/PlayerControls';
 import MusicMiniBar from './components/MusicMiniBar';
 import CompactPlayer from './components/CompactPlayer';
 import MusicToolbar from './components/MusicToolbar';
@@ -27,6 +26,7 @@ import { useAppModeStore } from './stores/app-mode-store';
 import NextEpisodeCountdown from './components/NextEpisodeCountdown';
 import { useSleepTimerStore } from './stores/sleep-timer-store';
 import { useCompactModeStore } from './stores/compact-mode-store';
+import { usePlayerStore } from './stores/player-store';
 import { attachMusicMpvBridge, useMusicPlaybackStore } from './stores/music-playback-store';
 import { playEpisodeChoice } from './utils/play-episode';
 import type { NextEpisodeChoice } from './stores/auto-next-store';
@@ -199,7 +199,6 @@ function Shell() {
           </Routes>
         </main>
       </div>
-      <PlayerControls />
       <MusicMiniBar />
       <ToastContainer />
       <StartingPlaybackHUD />
@@ -222,6 +221,25 @@ function ResourceHost() {
   return null;
 }
 
+/**
+ * 同步 mpv 播放进度与播放状态到 usePlayerStore（供详情页“服务端转码播放”读取当前进度）。
+ */
+function PlayerStateHost() {
+  useEffect(() => {
+    const unsubscribe = window.electronAPI?.onPlayerStateChange?.((state: unknown) => {
+      const s = state as Record<string, unknown>;
+      const store = usePlayerStore.getState();
+      if (typeof s.currentTime === 'number') store.setCurrentTime(s.currentTime);
+      if (typeof s.isPlaying === 'boolean') store.setPlaying(s.isPlaying);
+      if (typeof s.eof === 'boolean' && s.eof) store.setPlaying(false);
+    });
+    return () => {
+      unsubscribe?.();
+    };
+  }, []);
+  return null;
+}
+
 function App() {
   return (
     <HashRouter
@@ -230,6 +248,7 @@ function App() {
       <CompactModeHost />
       <WindowProfileHost />
       <ResourceHost />
+      <PlayerStateHost />
       <NowPlayingHost />
       <MusicSessionModeHost />
       <EpisodeShortcutHost />

@@ -7,7 +7,6 @@ import {
   assembleProbeResult,
   buildProbeArgs,
   PROBE_STDOUT_CAP,
-  resolveMpvBinary,
   runProbeSpike,
   spawnProbeProcess,
   type ProbeSpawn,
@@ -154,10 +153,6 @@ describe('probe args (plan §10 locks)', () => {
     expect(args.some((a) => a.startsWith('--force-window'))).toBe(false);
     expect(args.some((a) => a.startsWith('--script'))).toBe(false);
     expect(args.some((a) => a.startsWith('--config-dir'))).toBe(false);
-  });
-
-  it('prefers the self-built binary, falls back to PATH mpv', () => {
-    expect(resolveMpvBinary('/nonexistent-home-xyz')).toBe('mpv');
   });
 });
 

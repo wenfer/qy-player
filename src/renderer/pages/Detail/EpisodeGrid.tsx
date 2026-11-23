@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { Loader2, Play, RotateCcw } from 'lucide-react';
 import { RESUME_FINISHED_RATIO } from '../../../shared/types/playback';
 import { resolveItemPrimaryImage } from '../../utils/server-images';
+import { formatRuntimeTicks } from '../../utils/format';
 import type { Episode } from './index';
 
 /**
@@ -9,16 +10,6 @@ import type { Episode } from './index';
  * UserData + a per-episode 从头播放 affordance. No horizontal scrolling —
  * the grid wraps (AGENTS.md UI 约定).
  */
-
-function formatRuntimeTicks(ticks?: number): string | undefined {
-  if (!ticks) return undefined;
-  const totalSeconds = Math.floor(ticks / 10000000);
-  const h = Math.floor(totalSeconds / 3600);
-  const m = Math.floor((totalSeconds % 3600) / 60);
-  const s = totalSeconds % 60;
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
-}
 
 const EpisodeGrid = memo(function EpisodeGrid({
   episodes,

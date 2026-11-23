@@ -13,7 +13,6 @@ interface ResourceStoreState {
   powerSave: boolean;
   /** 订阅主进程推送并读回初值/开关；幂等。 */
   init: () => void;
-  setPressure: (pressure: ResourcePressure) => void;
   setPowerSave: (enabled: boolean) => Promise<void>;
 }
 
@@ -50,8 +49,6 @@ export const useResourceStore = create<ResourceStoreState>((set) => ({
       })
       .catch(() => undefined);
   },
-
-  setPressure: (pressure) => set({ pressure }),
 
   setPowerSave: async (enabled) => {
     set({ powerSave: enabled });
