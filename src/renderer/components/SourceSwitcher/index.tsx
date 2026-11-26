@@ -139,8 +139,8 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
         ref={buttonRef}
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-black/[0.04] hover:bg-black/[0.07] border border-black/[0.08] text-left transition-colors duration-150 focus-ring ${
-          isOpen ? 'bg-black/[0.08] border-black/20' : ''
+        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-secondary/70 hover:bg-secondary border border-border text-left transition-colors duration-150 focus-ring ${
+          isOpen ? 'bg-secondary border-primary/40' : ''
         }`}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
@@ -177,7 +177,7 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="搜索媒体源与服务器…"
-                className="w-full pl-7 pr-7 py-1.5 text-xs bg-black/[0.04] hover:bg-black/[0.06] focus:bg-white border border-black/10 focus:border-primary/50 rounded-lg text-foreground placeholder:text-muted-foreground/70 outline-none transition-colors"
+                className="w-full pl-7 pr-7 py-1.5 text-xs bg-secondary/70 hover:bg-secondary focus:bg-card border border-border focus:border-primary/50 rounded-lg text-foreground placeholder:text-muted-foreground/70 outline-none transition-colors"
                 autoFocus
               />
               {searchQuery && (
@@ -210,13 +210,13 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left transition-colors duration-150 ${
                         isSelected
                           ? 'bg-primary/10 text-primary border border-primary/20 shadow-xs font-semibold'
-                          : 'hover:bg-black/[0.04] text-foreground'
+                          : 'hover:bg-accent text-foreground'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div
                           className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                            isSelected ? 'bg-primary text-primary-foreground' : 'bg-black/[0.05] text-muted-foreground'
+                            isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
                           }`}
                         >
                           <Icon size={14} />
@@ -254,7 +254,7 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
                         className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 ${
                           isSelected
                             ? 'bg-primary/10 text-primary border border-primary/20 shadow-xs font-semibold'
-                            : 'hover:bg-black/[0.04] text-foreground'
+                            : 'hover:bg-accent text-foreground'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -296,7 +296,7 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
                         className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 ${
                           isSelected
                             ? 'bg-primary/10 text-primary border border-primary/20 shadow-xs font-semibold'
-                            : 'hover:bg-black/[0.04] text-foreground'
+                            : 'hover:bg-accent text-foreground'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -325,11 +325,11 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
           </div>
 
           {/* 底部管理操作栏 */}
-          <div className="mt-2 pt-2 border-t border-black/[0.06] flex items-center justify-between px-1">
+          <div className="mt-2 pt-2 border-t border-border flex items-center justify-between px-1">
             <button
               type="button"
               onClick={handleOpenSettings}
-              className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:bg-black/[0.04] px-2 py-1 rounded-md transition-colors"
+              className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:bg-accent px-2 py-1 rounded-md transition-colors"
             >
               <SlidersHorizontal size={11} />
               <span>管理媒体源</span>
@@ -337,7 +337,7 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
             <button
               type="button"
               onClick={handleRefresh}
-              className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:bg-black/[0.04] px-2 py-1 rounded-md transition-colors"
+              className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:bg-accent px-2 py-1 rounded-md transition-colors"
               title="重新加载媒体源"
             >
               <RefreshCw size={11} className={loading ? 'animate-spin' : ''} />

@@ -631,14 +631,14 @@ export default function Home() {
         {/* 顶部右侧：集成搜索栏（仅支持对指定媒体源进行搜索） + 刷新 */}
         <div className="flex items-center gap-2 z-10">
           {servers.length > 0 && (
-            <div className="relative flex items-center bg-black/[0.04] border border-black/[0.08] rounded-lg px-2.5 py-1 focus-within:bg-white focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 transition-colors duration-150">
+            <div className="relative flex items-center bg-secondary/70 border border-border rounded-lg px-2.5 py-1 focus-within:bg-card focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 transition-colors duration-150">
               <Search size={13} className="text-muted-foreground mr-1.5 flex-shrink-0" />
               {/* 若处于全部模式且有多台服务器，提供指定媒体源下拉选择 */}
               {selectedServerId === 'all' && servers.length > 1 && (
                 <select
                   value={activeSearchServerId}
                   onChange={(e) => setSearchServerId(e.target.value)}
-                  className="bg-transparent text-xs font-semibold text-foreground/80 outline-none cursor-pointer pr-1 border-r border-black/10 mr-1.5"
+                  className="bg-transparent text-xs font-semibold text-foreground/80 outline-none cursor-pointer pr-1 border-r border-border mr-1.5"
                   title="选择搜索目标媒体源"
                   aria-label="选择搜索目标媒体源"
                 >
@@ -779,7 +779,7 @@ export default function Home() {
                 className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-md transition-colors duration-150 focus-ring ${
                   selectedServerId === 'all'
                     ? 'bg-card text-foreground font-semibold shadow-xs border border-border/80'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-black/[0.03] border border-transparent'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-accent border border-transparent'
                 }`}
               >
                 <LayoutGrid size={13} />
@@ -797,7 +797,7 @@ export default function Home() {
                     className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-md transition-colors duration-150 focus-ring ${
                       isSelected
                         ? 'bg-card text-foreground font-semibold shadow-xs border border-border/80'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-black/[0.03] border border-transparent'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-accent border border-transparent'
                     }`}
                   >
                     <Server size={13} />
@@ -810,7 +810,7 @@ export default function Home() {
 
           {isSearching ? (
             <section className="mb-8" aria-label="搜索结果">
-              <div className="flex items-center justify-between mb-4 pb-2 border-b border-black/[0.06]">
+              <div className="flex items-center justify-between mb-4 pb-2 border-b border-border">
                 <div className="flex items-center gap-2 flex-wrap">
                   <Search size={15} className="text-primary" />
                   <h2 className="text-base font-semibold">

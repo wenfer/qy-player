@@ -380,6 +380,15 @@ const electronAPI = {
   applyMpvShortcuts: (overrides: Record<string, string>) =>
     ipcRenderer.invoke(IPC_CHANNELS.SHORTCUTS.APPLY_MPV, overrides),
 
+  // 外观主题（QYP4-001b）
+  getSystemTheme: (): Promise<ActionResult<{ shouldUseDarkColors: boolean }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.THEME.GET_SYSTEM),
+  onSystemThemeChange: (cb: (payload: { shouldUseDarkColors: boolean }) => void) => {
+    const handler = (_event: unknown, payload: { shouldUseDarkColors: boolean }) => cb(payload);
+    ipcRenderer.on(IPC_CHANNELS.THEME.ON_SYSTEM_CHANGE, handler);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.THEME.ON_SYSTEM_CHANGE, handler);
+  },
+
   // 平台标识（QYP3-063）：渲染层做 mac 红绿灯避让等平台微调
   platform: process.platform as NodeJS.Platform,
 };

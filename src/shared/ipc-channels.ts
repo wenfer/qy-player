@@ -221,4 +221,9 @@ export const IPC_CHANNELS = {
     GET_OVERRIDE: 'skip-segments:get-override',
     SET_OVERRIDE: 'skip-segments:set-override',
   },
+  /** 外观主题（QYP4-001b）：系统深浅色查询与变更推送。 */
+  THEME: {
+    GET_SYSTEM: 'theme:get-system',
+    ON_SYSTEM_CHANGE: 'theme:on-system-change',
+  },
 } as const;

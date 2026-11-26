@@ -75,7 +75,7 @@ export default function ServerForm({
           <button
             type="button"
             onClick={onCancel}
-            className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-black/[0.05] rounded-lg transition-colors focus-ring"
+            className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg transition-colors focus-ring"
             aria-label="关闭弹窗"
             title="关闭"
           >

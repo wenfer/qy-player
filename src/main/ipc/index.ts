@@ -2,7 +2,7 @@ import { ipcMain } from 'electron';
 import { open as openFile, readFile } from 'node:fs/promises';
 import { randomUUID } from 'crypto';
 import { join } from 'path';
-import { app } from 'electron';
+import { app, nativeTheme } from 'electron';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
 import { PlayerCore, formatMediaTitle } from '../modules/player-core';
 import { getDatabase, createStorage, closeDatabase } from '../modules/storage/db';
@@ -1852,7 +1852,15 @@ export function registerIpcHandlers(
     if (key === 'playback.hwdec' && typeof value === 'string') {
       void player.setHwdec(value);
     }
+    if (key === 'ui.theme') {
+      nativeTheme.themeSource =
+        value === 'dark' || value === 'light' || value === 'system' ? value : 'system';
+    }
   });
+
+  ipcMain.handle(IPC_CHANNELS.THEME.GET_SYSTEM, () =>
+    ok({ shouldUseDarkColors: nativeTheme.shouldUseDarkColors })
+  );
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS.GET_SERVERS, () => {
     return storage.getServers().map((server) => sanitizeServerForRenderer(server, secretStore));

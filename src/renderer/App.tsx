@@ -31,6 +31,7 @@ import { attachMusicMpvBridge, useMusicPlaybackStore } from './stores/music-play
 import { playEpisodeChoice } from './utils/play-episode';
 import type { NextEpisodeChoice } from './stores/auto-next-store';
 import { useResourceStore } from './stores/resource-store';
+import { useThemeStore } from './stores/theme-store';
 
 /**
  * Auto-next host (QYP2-035): the countdown overlay lives app-wide; firing
@@ -222,6 +223,25 @@ function ResourceHost() {
 }
 
 /**
+ * 外观主题宿主（QYP4-001b）：读回 ui.theme 与系统深浅色并订阅系统主题变更。
+ */
+function ThemeHost() {
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    let active = true;
+    void useThemeStore.getState().init().then((off) => {
+      if (active) cleanup = off;
+      else off();
+    });
+    return () => {
+      active = false;
+      cleanup?.();
+    };
+  }, []);
+  return null;
+}
+
+/**
  * 同步 mpv 播放进度与播放状态到 usePlayerStore（供详情页“服务端转码播放”读取当前进度）。
  */
 function PlayerStateHost() {
@@ -248,6 +268,7 @@ function App() {
       <CompactModeHost />
       <WindowProfileHost />
       <ResourceHost />
+      <ThemeHost />
       <PlayerStateHost />
       <NowPlayingHost />
       <MusicSessionModeHost />

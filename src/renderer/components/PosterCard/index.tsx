@@ -67,7 +67,7 @@ const PosterCard = memo(function PosterCard({
       }}
     >
       {/* Image container */}
-      <div className="aspect-[2/3] relative bg-black/[0.04]">
+      <div className="aspect-[2/3] relative bg-muted">
         {imageUrl && !error ? (
           <img
             src={imageUrl}
@@ -80,7 +80,7 @@ const PosterCard = memo(function PosterCard({
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-            <span className="text-3xl font-bold text-neutral-300 select-none">{name.charAt(0)}</span>
+            <span className="text-3xl font-bold text-muted-foreground/40 select-none">{name.charAt(0)}</span>
           </div>
         )}
 

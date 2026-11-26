@@ -25,9 +25,9 @@ export const COMPACT_TITLE_BAR_HEIGHT = 28;
 
 // 右上角按钮：40×36 的点击区（比图标本身大得多，老机触摸板也好点）
 const BTN =
-  'h-full w-10 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-black/[0.06] transition-colors focus-ring';
+  'h-full w-10 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors focus-ring';
 const BTN_SMALL =
-  'h-full w-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-black/[0.06] transition-colors focus-ring';
+  'h-full w-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors focus-ring';
 const CLOSE_BTN =
   'h-full w-10 flex items-center justify-center text-muted-foreground hover:text-destructive-foreground hover:bg-destructive transition-colors focus-ring';
 const CLOSE_BTN_SMALL =
@@ -121,11 +121,11 @@ export default function TitleBar({ compact = false }: { compact?: boolean }) {
 export type ResizeEdge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
 const EDGE_CLASS: Record<ResizeEdge, string> = {
-  n: 'top-0 left-2 right-2 h-1.5 cursor-ns-resize',
+  n: 'top-0 left-2 right-32 h-1.5 cursor-ns-resize',
   s: 'bottom-0 left-2 right-2 h-1.5 cursor-ns-resize',
   w: 'left-0 top-2 bottom-2 w-1.5 cursor-ew-resize',
-  e: 'right-0 top-2 bottom-2 w-1.5 cursor-ew-resize',
-  ne: 'top-0 right-0 w-3 h-3 cursor-nesw-resize',
+  e: 'right-0 top-10 bottom-2 w-1.5 cursor-ew-resize',
+  ne: 'top-10 right-0 w-3 h-3 cursor-nesw-resize',
   nw: 'top-0 left-0 w-3 h-3 cursor-nwse-resize',
   se: 'bottom-0 right-0 w-3 h-3 cursor-nwse-resize',
   sw: 'bottom-0 left-0 w-3 h-3 cursor-nesw-resize',
@@ -154,11 +154,10 @@ export function WindowResizeHandles() {
     window.addEventListener('pointerup', up);
   };
 
-  // 容器从标题栏下沿开始：右上角热区不能压住关闭按钮
+  // 容器贴顶贴边；右上角让出控制按钮区，确保盲点关闭与最大化/最小化不被遮挡
   return (
     <div
-      className="pointer-events-none fixed bottom-0 left-0 right-0 z-50"
-      style={{ top: TITLE_BAR_HEIGHT }}
+      className="pointer-events-none fixed inset-0 z-50"
       aria-hidden="true"
     >
       {EDGES.map((edge) => (

@@ -31,6 +31,7 @@ export default function DeskLyrics() {
 
   useEffect(() => {
     // 透明窗口：body 不能带主题底色（主窗口的深色底在这里是黑块）
+    document.documentElement.classList.remove('dark');
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
     const off = window.electronAPI.onDeskLyricsEvent((payload) => {

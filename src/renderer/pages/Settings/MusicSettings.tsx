@@ -5,6 +5,7 @@ import { useSleepTimerStore, formatRemaining } from '../../stores/sleep-timer-st
 import { useResourceStore } from '../../stores/resource-store';
 import { readSetting } from '../../utils/read-setting';
 import AudioFxPanel from '../../components/AudioFxPanel';
+import ThemeSettings from './ThemeSettings';
 
 /**
  * 音乐播放偏好（QYP3-012）：引擎偏好、ReplayGain、睡眠定时。
@@ -470,6 +471,8 @@ export default function MusicSettings() {
             置顶浮窗显示当前歌词；无歌词或暂停时自动隐藏。解锁后可拖动窗口，位置会被记住。
           </p>
         </div>
+
+        <ThemeSettings />
       </div>
     </div>
   );

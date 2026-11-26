@@ -1,9 +1,10 @@
-import { app, BrowserWindow, ipcMain, Menu, protocol, screen } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, protocol, screen } from 'electron';
 import { resolve } from 'path';
 import { existsSync } from 'fs';
 import { PlayerCore } from './modules/player-core';
 import { registerIpcHandlers, playbackStateManager, cancelMusicSpectrum } from './ipc';
 import { closeDatabase, getDatabase, createStorage } from './modules/storage/db';
+import { decodeConfigValue } from './modules/storage/config-value';
 import { createTray, destroyTray } from './modules/ui-shell/tray';
 import { closeDeskLyrics } from './modules/ui-shell/desk-lyrics';
 import { startResourceGuard, stopResourceGuard } from './modules/ui-shell/resource-guard';
@@ -44,6 +45,11 @@ function createWindow(): BrowserWindow {
   // 窗口与模式记忆（QYP3-051）：上次是影视/音乐/精简浮窗、以及正常几何，都在
   // 启动时原样恢复。记忆损坏或首次启动都会回落到"主屏居中 1600×900"。
   const storage = createStorage(getDatabase());
+  const rawTheme = decodeConfigValue(storage.getConfig('ui.theme'));
+  const themeSource = rawTheme === 'dark' || rawTheme === 'light' || rawTheme === 'system' ? rawTheme : 'system';
+  nativeTheme.themeSource = themeSource;
+  const startDark = themeSource === 'dark' || (themeSource === 'system' && nativeTheme.shouldUseDarkColors);
+
   const saved = readWindowMemory(storage);
   const workAreas = screen.getAllDisplays().map((d) => d.workArea);
   const normalBounds = resolveRestoreBounds(saved?.bounds ?? null, workAreas);
@@ -70,7 +76,8 @@ function createWindow(): BrowserWindow {
     minHeight,
     resizable: memory.profile !== 'compact', // 精简浮窗固定尺寸
     title: 'QY Player',
-    darkTheme: true,
+    backgroundColor: startDark ? '#14161a' : '#f5f5f7',
+    darkTheme: startDark,
     show: false,
     // 无边框（QYP3-042）：标题栏与缩放热区由渲染层自绘，见
     // components/TitleBar；最小化/最大化/关闭走 WINDOW.* IPC
@@ -346,6 +353,15 @@ app.whenReady().then(() => {
   });
 
   const window = createWindow();
+
+  // 系统外观主题变化推送（QYP4-001b）
+  nativeTheme.on('updated', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.THEME.ON_SYSTEM_CHANGE, {
+        shouldUseDarkColors: nativeTheme.shouldUseDarkColors,
+      });
+    }
+  });
 
   // Create system tray
   createTray(window);

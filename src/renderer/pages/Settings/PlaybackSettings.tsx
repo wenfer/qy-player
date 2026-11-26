@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useToastStore } from '../../stores/toast-store';
 import { readSetting } from '../../utils/read-setting';
 import { normalizeVersionPreference, type VersionPreference } from '../../../shared/media-version';
+import ThemeSettings from './ThemeSettings';
 
 /**
  * 播放偏好：自动连播（QYP2-035）+ 剧集跳过片头/片尾 + 硬件加速解码（QYP3-070）+ 多版本选源策略（QYP4-001）。
@@ -120,6 +121,7 @@ export default function PlaybackSettings() {
     <div className="mt-8">
       <h2 className="text-base font-semibold mb-3">播放</h2>
       <div className="flex flex-col gap-3">
+        <ThemeSettings />
         <div className="flex flex-col gap-2 bg-card border border-border rounded-xl p-4">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>

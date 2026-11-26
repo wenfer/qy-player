@@ -110,7 +110,7 @@ export default function Navigation() {
               } rounded-lg text-xs font-medium transition-colors duration-150 focus-ring ${
                 isActive
                   ? 'bg-primary/10 text-primary border border-primary/20 shadow-xs font-semibold'
-                  : 'text-neutral-600 hover:text-foreground hover:bg-black/[0.04] border border-transparent'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-accent border border-transparent'
               }`}
               aria-current={isActive ? 'page' : undefined}
               // 图标轨没有可见文字，必须给无障碍名称（title 兜住鼠标提示）
@@ -131,7 +131,7 @@ export default function Navigation() {
           onClick={() => handleModeChange(mode === 'video' ? 'music' : 'video')}
           className={`w-full flex items-center ${
             rail ? 'justify-center px-0 py-2' : 'gap-2 px-2.5 py-1.5'
-          } rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-black/[0.05] transition-colors focus-ring border border-black/[0.06]`}
+          } rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-accent transition-colors focus-ring border border-border`}
           aria-label={mode === 'video' ? '音乐模式' : '返回影视'}
           title={mode === 'video' ? '音乐模式' : '返回影视'}
         >
@@ -141,7 +141,7 @@ export default function Navigation() {
       </div>
 
       {/* Footer */}
-      <div className={`${rail ? 'px-1 text-center' : 'px-3'} py-2 border-t border-black/[0.06]`}>
+      <div className={`${rail ? 'px-1 text-center' : 'px-3'} py-2 border-t border-border`}>
         <p className="text-[10px] text-muted-foreground/70">{appVersion ? `v${appVersion}` : ''}</p>
       </div>
     </nav>
