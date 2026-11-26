@@ -15,6 +15,13 @@ import { resolveServerApiKey, type SecretStore, type StreamHeaderCache } from '.
 import type { StreamRouteCache } from '../security/stream-route-cache';
 import { buildStreamUrl } from '../playback-engine/stream-protocol';
 import type { createStorage } from '../storage/db';
+import { decodeConfigValue } from '../storage/config-value';
+import {
+  normalizeVersionPreference,
+  selectBestMediaVersion,
+  type VersionPreference,
+  type VersionSelectOptions,
+} from '../playback-state/version-selector';
 import type { createClient } from '../online-connector';
 
 /**
@@ -99,26 +106,37 @@ export function isSingleLayerDolbyVision(source: {
 export function selectOptimalMediaSource<T extends {
   Id: string;
   Name?: string;
+  Size?: number;
   Path?: string;
   Bitrate?: number;
+  Container?: string;
   MediaStreams?: Array<{
     Type?: string;
     Codec?: string;
     Width?: number;
     Height?: number;
+    Channels?: number;
+    BitRate?: number;
     VideoRange?: string;
     VideoRangeType?: string;
     ExtendedVideoType?: string;
     ColorTransfer?: string | null;
     ColorPrimaries?: string | null;
+    AudioSpatialFormat?: string;
+    DisplayTitle?: string;
+    Language?: string;
   }>;
-}>(sources: T[], preferredId?: string): T | undefined {
+}>(sources: T[], preferredId?: string, options?: VersionSelectOptions): T | undefined {
   if (!sources || sources.length === 0) return undefined;
   if (preferredId) {
     const pinned = sources.find((s) => s.Id === preferredId);
     if (pinned) return pinned;
   }
   if (sources.length === 1) return sources[0];
+
+  if (options && (options.preference !== undefined || options.hwdec !== undefined)) {
+    return selectBestMediaVersion(sources, { ...options, preferredId });
+  }
 
   const compatible = sources.filter((s) => !isSingleLayerDolbyVision(s));
   if (compatible.length > 0) {
@@ -332,7 +350,8 @@ type OnlineClient = ReturnType<typeof createClient>;
 async function resolvePlayableChild(
   client: OnlineClient,
   containerId: string,
-  preferredMediaSourceId?: string
+  preferredMediaSourceId?: string,
+  versionOptions?: VersionSelectOptions
 ): Promise<PlayableOnlineTarget> {
   // Prefer the first episode with stable season/episode ordering.
   const episodes = (await client.getItems(containerId, {
@@ -346,7 +365,7 @@ async function resolvePlayableChild(
   if (first) {
     const details = await client.getItemDetails(first.Id);
     const ms = details.MediaSources ?? [];
-    const chosen = selectOptimalMediaSource(ms, preferredMediaSourceId);
+    const chosen = selectOptimalMediaSource(ms, preferredMediaSourceId, versionOptions);
     if (chosen) {
       return {
         playId: first.Id,
@@ -665,14 +684,22 @@ export async function resolvePlayback(
     throw new ResolverError('ITEM_NOT_FOUND', '条目不存在');
   }
 
+  const getCfg = typeof deps.storage.getConfig === 'function' ? deps.storage.getConfig.bind(deps.storage) : undefined;
+  const versionPreference: VersionPreference = normalizeVersionPreference(
+    getCfg ? decodeConfigValue(getCfg('playback.versionPreference')) : undefined
+  );
+  const rawHwdec = getCfg ? decodeConfigValue(getCfg('playback.hwdec')) : undefined;
+  const hwdec = typeof rawHwdec === 'string' ? rawHwdec : 'no';
+  const versionOptions: VersionSelectOptions = { preference: versionPreference, hwdec };
+
   let target: PlayableOnlineTarget;
   // Series/Season containers always resolve to a playable child: a
   // container-level MediaSources entry is never a real episode to play.
   if (details.Type === 'Series' || details.Type === 'Season') {
-    target = await resolvePlayableChild(client, ref.itemId, input.mediaSourceId);
+    target = await resolvePlayableChild(client, ref.itemId, input.mediaSourceId, versionOptions);
   } else {
     const mediaSources = details.MediaSources ?? [];
-    const direct = selectOptimalMediaSource(mediaSources, input.mediaSourceId);
+    const direct = selectOptimalMediaSource(mediaSources, input.mediaSourceId, versionOptions);
     if (direct) {
       target = {
         playId: ref.itemId,
@@ -683,7 +710,7 @@ export async function resolvePlayback(
         mediaSourceId: direct.Id,
       };
     } else {
-      target = await resolvePlayableChild(client, ref.itemId, input.mediaSourceId);
+      target = await resolvePlayableChild(client, ref.itemId, input.mediaSourceId, versionOptions);
     }
   }
 

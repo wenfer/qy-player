@@ -76,14 +76,34 @@ export interface JellyfinItem {
   BackdropImageTags?: string[];
   MediaSources?: Array<{
     Id: string;
+    Name?: string;
+    Size?: number;
+    Bitrate?: number;
+    Container?: string;
     Protocol?: string;
     Path?: string;
     Type?: string;
     /**
-     * QYP3-037：音频条目的编解码信息（`Type === 'Audio'` 那一条的 `Codec`
-     * 决定能否走渲染层 Web Audio 引擎）。仅 getItemDetails 请求该 Field。
+     * QYP3-037 / QYP4-001：音视频流规格字段（分辨率/编码/HDR/声道）。
      */
-    MediaStreams?: Array<{ Type?: string; Codec?: string }>;
+    MediaStreams?: Array<{
+      Type?: string;
+      Codec?: string;
+      Width?: number;
+      Height?: number;
+      Channels?: number;
+      BitRate?: number;
+      VideoRange?: string;
+      VideoRangeType?: string;
+      ExtendedVideoType?: string;
+      ColorTransfer?: string | null;
+      ColorPrimaries?: string | null;
+      AudioSpatialFormat?: string;
+      DisplayTitle?: string;
+      Language?: string;
+      Index?: number;
+      IsDefault?: boolean;
+    }>;
   }>;
   RunTimeTicks?: number;
   /** Server watch state (§12.1: server UserData preferred). */

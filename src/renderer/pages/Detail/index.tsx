@@ -1,6 +1,13 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Play, Star, Calendar, Clock, ChevronLeft, Film, Users, Clapperboard, Tv, Heart, Loader2 } from 'lucide-react';
+import {
+  normalizeVersionPreference,
+  rankMediaVersions,
+  type MediaSourceLike,
+  type VersionPreference,
+} from '../../../shared/media-version';
+import { readSetting } from '../../utils/read-setting';
 import SeriesResumeButton from './SeriesResumeButton';
 import EpisodeSwitchButtons from './EpisodeSwitchButtons';
 import EpisodeGrid from './EpisodeGrid';
@@ -38,8 +45,8 @@ interface ItemDetails {
   PrimaryImageItemId?: string;
   PrimaryImageTag?: string;
   BackdropImageTags?: string[];
-  MediaSources?: Array<{ Id: string; Size?: number }>;
-  People?: Array<{ Name: string; Type: string; Role?: string }>;
+  MediaSources?: MediaSourceLike[];
+  People?: Array<{ Id?: string; Name: string; Type: string; Role?: string; PrimaryImageTag?: string }>;
 }
 
 interface Season {
@@ -101,9 +108,59 @@ export default function Detail() {
   const [probeOutcome, setProbeOutcome] = useState<MediaProbeOutcome | null>(null);
   const [isFavorite, setIsFavorite] = useState(false);
   const [favLoading, setFavLoading] = useState(false);
+  const [versionPref, setVersionPref] = useState<VersionPreference>('auto');
+  const [hwdec, setHwdec] = useState<string>('no');
+  const [selectedMediaSourceId, setSelectedMediaSourceId] = useState<string | undefined>(undefined);
   // Latest request for staleness checks: an old probe resolving after the
   // item changed must never paint its outcome on the new item.
   const probeRequestRef = useRef<ProbeItemInput | null>(null);
+
+  useEffect(() => {
+    if (typeof window.electronAPI?.getSettings !== 'function') return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [pref, hw] = await Promise.all([
+          readSetting<unknown>('playback.versionPreference'),
+          readSetting<unknown>('playback.hwdec'),
+        ]);
+        if (cancelled) return;
+        setVersionPref(normalizeVersionPreference(pref));
+        setHwdec(typeof hw === 'string' ? hw : 'no');
+      } catch {
+        // 保持默认策略
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const versionRanking = useMemo(() => {
+    const sources = details?.MediaSources ?? [];
+    if (sources.length <= 1) return null;
+    return rankMediaVersions(sources, { preference: versionPref, hwdec });
+  }, [details?.MediaSources, versionPref, hwdec]);
+
+  useEffect(() => {
+    if (!versionRanking) {
+      setSelectedMediaSourceId(undefined);
+      return;
+    }
+    setSelectedMediaSourceId((prev) =>
+      prev && versionRanking.ranked.some((r) => r.spec.id === prev)
+        ? prev
+        : versionRanking.recommendedId
+    );
+  }, [details?.Id, versionRanking]);
+
+  const selectedVersion = useMemo(
+    () =>
+      versionRanking?.ranked.find((r) => r.spec.id === selectedMediaSourceId) ??
+      versionRanking?.ranked[0] ??
+      null,
+    [versionRanking, selectedMediaSourceId]
+  );
 
   const serverType = type || 'jellyfin';
   const serverId = Number(serverIdParam);
@@ -564,6 +621,40 @@ export default function Detail() {
               )}
             </div>
 
+            {details.Type !== 'Series' && versionRanking && versionRanking.ranked.length > 1 && (
+              <div className="mt-4 bg-card border border-border rounded-lg p-2.5" data-testid="version-selector">
+                <div className="flex items-center justify-between gap-1 mb-1.5">
+                  <label htmlFor="detail-version-select" className="text-[11px] font-medium text-muted-foreground">
+                    片源版本 ({versionRanking.ranked.length})
+                  </label>
+                  {selectedVersion?.badgeLabel && (
+                    <span className="px-1.5 py-0.5 rounded bg-primary/15 text-primary text-[10px] font-medium">
+                      {selectedVersion.badgeLabel}
+                    </span>
+                  )}
+                </div>
+                <select
+                  id="detail-version-select"
+                  aria-label="选择片源版本"
+                  value={selectedVersion?.spec.id ?? ''}
+                  onChange={(e) => setSelectedMediaSourceId(e.target.value)}
+                  className="w-full bg-secondary text-foreground text-xs rounded-md px-2 py-1.5 border border-border focus-ring cursor-pointer"
+                >
+                  {versionRanking.ranked.map((v) => (
+                    <option key={v.spec.id} value={v.spec.id}>
+                      {v.isRecommended ? '[推荐] ' : ''}
+                      {v.spec.name}
+                    </option>
+                  ))}
+                </select>
+                {selectedVersion && (
+                  <p className="text-[10px] text-muted-foreground mt-1.5 leading-relaxed break-words">
+                    {selectedVersion.spec.summary}
+                  </p>
+                )}
+              </div>
+            )}
+
             {details.Type === 'Series' ? (
               <div className="mt-4">
                 <SeriesResumeButton
@@ -584,7 +675,7 @@ export default function Detail() {
               </div>
             ) : (
               <button
-                onClick={() => handlePlay()}
+                onClick={() => handlePlay(undefined, selectedMediaSourceId)}
                 disabled={isStarting}
                 className="w-full mt-4 flex items-center justify-center gap-2 px-5 py-3 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors focus-ring font-medium text-sm shadow-xs disabled:opacity-85 disabled:pointer-events-none"
               >
@@ -604,7 +695,7 @@ export default function Detail() {
             <button
               onClick={() => {
                 const s = usePlayerStore.getState();
-                handlePlay(undefined, undefined, 'transcode', s.isPlaying && s.currentTime > 5 ? Math.floor(s.currentTime) : undefined);
+                handlePlay(undefined, selectedMediaSourceId, 'transcode', s.isPlaying && s.currentTime > 5 ? Math.floor(s.currentTime) : undefined);
               }}
               disabled={isStarting}
               className="w-full mt-2 flex items-center justify-center gap-1.5 px-3 py-2 bg-card text-foreground font-medium border border-border shadow-xs rounded-lg hover:bg-accent hover:border-border/80 transition-colors text-xs focus-ring disabled:opacity-75 disabled:pointer-events-none"

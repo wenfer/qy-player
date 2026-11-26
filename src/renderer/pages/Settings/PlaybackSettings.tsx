@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useToastStore } from '../../stores/toast-store';
 import { readSetting } from '../../utils/read-setting';
+import { normalizeVersionPreference, type VersionPreference } from '../../../shared/media-version';
 
 /**
- * 播放偏好：自动连播（QYP2-035）+ 剧集跳过片头/片尾 + 硬件加速解码（QYP3-070）。
+ * 播放偏好：自动连播（QYP2-035）+ 剧集跳过片头/片尾 + 硬件加速解码（QYP3-070）+ 多版本选源策略（QYP4-001）。
  * 开关实时读取（main 侧每次命中/EOF 重新取值，改完即生效）。
  */
 export default function PlaybackSettings() {
@@ -12,6 +13,7 @@ export default function PlaybackSettings() {
   const [skipIntro, setSkipIntro] = useState<boolean | null>(null);
   const [skipOutro, setSkipOutro] = useState<boolean | null>(null);
   const [hwdec, setHwdec] = useState<string>('no');
+  const [versionPref, setVersionPref] = useState<VersionPreference>('auto');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -38,6 +40,12 @@ export default function PlaybackSettings() {
         setHwdec(typeof savedHwdec === 'string' ? savedHwdec : 'no');
       } catch {
         setHwdec('no');
+      }
+      try {
+        const savedVersionPref = await readSetting<VersionPreference>('playback.versionPreference');
+        setVersionPref(normalizeVersionPreference(savedVersionPref));
+      } catch {
+        setVersionPref('auto');
       }
     })();
   }, []);
@@ -91,7 +99,20 @@ export default function PlaybackSettings() {
     } finally {
       setSaving(false);
     }
-  }, []);
+  }, [addToast]);
+
+  const updateVersionPref = useCallback(async (value: VersionPreference): Promise<void> => {
+    setSaving(true);
+    try {
+      await window.electronAPI.setSettings('playback.versionPreference', value);
+      setVersionPref(value);
+      addToast('已更新片源版本优选策略', 'success');
+    } catch {
+      addToast('设置保存失败，请重试', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }, [addToast]);
 
   if (autoNext === null && skipIntro === null && skipOutro === null) return null;
 
@@ -99,6 +120,42 @@ export default function PlaybackSettings() {
     <div className="mt-8">
       <h2 className="text-base font-semibold mb-3">播放</h2>
       <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2 bg-card border border-border rounded-xl p-4">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div>
+              <span className="text-sm font-medium">默认片源版本策略</span>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                影片存在多个版本时自动选源；软解模式下智能均衡优先 1080P H.264 避免卡顿。
+              </p>
+            </div>
+            <div role="radiogroup" aria-label="默认片源版本策略" className="flex flex-wrap gap-1.5">
+              {([
+                { value: 'auto', label: '智能均衡' },
+                { value: 'quality', label: '画质优先' },
+                { value: 'low-latency', label: '流畅优先' },
+              ] as const).map((opt) => {
+                const active = versionPref === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={saving}
+                    onClick={() => void updateVersionPref(opt.value)}
+                    className={`px-2.5 py-1 text-xs rounded-lg border transition-colors focus-ring ${
+                      active
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-secondary text-foreground border-border hover:bg-accent'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
         <div className="flex flex-col gap-2 bg-card border border-border rounded-xl p-4">
           <div className="flex items-center justify-between">
             <div>
