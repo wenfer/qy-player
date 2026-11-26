@@ -185,6 +185,22 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.SUBTITLES.REMOVE_ONLINE_LOCAL, serverType, serverId, itemId, subId),
   setSubtitleStyle: (style: Record<string, unknown>) =>
     ipcRenderer.invoke(IPC_CHANNELS.SUBTITLES.SET_STYLE, style),
+  // Bookmarks (QYP4-012)
+  listBookmarks: (mediaType: string, mediaId: string, serverId?: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BOOKMARKS.LIST, mediaType, mediaId, serverId),
+  addBookmark: (input: {
+    mediaType: string;
+    mediaId: string;
+    serverId?: number;
+    positionSec: number;
+    label?: string;
+  }) => ipcRenderer.invoke(IPC_CHANNELS.BOOKMARKS.ADD, input),
+  renameBookmark: (id: number, label: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BOOKMARKS.RENAME, id, label),
+  removeBookmark: (id: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BOOKMARKS.REMOVE, id),
+  jumpBookmark: (input: { mediaType: string; mediaId: string; positionSec: number }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BOOKMARKS.JUMP, input),
   // Metadata editor (QYP2-023)
   getMetadataFields: (itemId: number) => ipcRenderer.invoke(IPC_CHANNELS.METADATA.GET, itemId),
   saveMetadataEdits: (itemId: number, patches: unknown) =>

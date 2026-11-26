@@ -14,6 +14,7 @@ import EpisodeSwitchButtons from './EpisodeSwitchButtons';
 import EpisodeGrid from './EpisodeGrid';
 import ActorFilmographyDialog, { type ActorSummary } from './ActorFilmographyDialog';
 import OnlineSubtitlePanel from './OnlineSubtitlePanel';
+import BookmarkPanel from './BookmarkPanel';
 import PosterCard from '../../components/PosterCard';
 import type { ResumeEpisodeInput, ResumeTarget } from '../../../shared/types/playback';
 import { useAutoNextStore, type NextEpisodeChoice } from '../../stores/auto-next-store';
@@ -899,11 +900,19 @@ export default function Detail() {
               )}
 
             {(details.Type === 'Movie' || details.Type === 'Episode') && (
-              <OnlineSubtitlePanel
-                serverType={serverType}
-                serverId={serverId}
-                itemId={details.Id}
-              />
+              <>
+                <OnlineSubtitlePanel
+                  serverType={serverType}
+                  serverId={serverId}
+                  itemId={details.Id}
+                />
+                <BookmarkPanel
+                  mediaType={serverType}
+                  mediaId={details.Id}
+                  serverId={serverId}
+                  onPlayAt={(pos) => void handlePlay(details.Id, selectedMediaSourceId, undefined, pos)}
+                />
+              </>
             )}
 
             {/* Cast */}

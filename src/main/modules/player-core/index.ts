@@ -505,9 +505,12 @@ export class PlayerCore extends EventEmitter {
     await this.ipc.setProperty('window-scale', scale);
   }
 
-  async setProperty(name: string, value: string | number | boolean): Promise<void> {
+  async setProperty(
+    name: string,
+    value: string | number | boolean | Record<string, unknown> | unknown[]
+  ): Promise<unknown> {
     if (!this.ipc) throw new Error('Player not started');
-    await this.ipc.setProperty(name, value);
+    return this.ipc.setProperty(name, value);
   }
 
   async cycleSubtitle(): Promise<void> {

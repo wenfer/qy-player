@@ -22,6 +22,12 @@ import {
   switchVideoQualitySession,
   type ActiveVideoSession,
 } from '../modules/playback-state/quality-controller';
+import {
+  buildBookmarksUoscMenu,
+  createBookmarkStore,
+  formatBookmarkTime,
+  injectServerChaptersIfMissing,
+} from '../modules/playback-state/bookmarks';
 import { getQualityPreset } from '../../shared/quality-presets';
 import { normalizeSubtitleStyle, toMpvSubtitleProperties } from '../../shared/subtitle-style';
 import {
@@ -96,6 +102,7 @@ import type {
 import { isMediaRef } from '../../shared/types';
 import {
   bindServerById,
+  findCatalogItemId,
   injectAttachedSubtitles,
   parseWebDavMediaId,
   resolvePlayback,
@@ -1687,11 +1694,114 @@ export function registerIpcHandlers(
         await player.sendUoscMenu(buildQualityUoscMenu(curPreset));
       } else if (cmd === 'qy-set-quality' && args[1]) {
         await runQualitySwitch(args[1]);
+      } else if (cmd === 'qy-add-bookmark') {
+        const snap = playbackStateManager?.getMediaSnapshot();
+        if (snap && !isMpvMusicActive()) {
+          const key = resolveBookmarkKey(snap);
+          const rawPos = await player.getProperty('time-pos');
+          const posSec =
+            typeof rawPos === 'number' && Number.isFinite(rawPos) ? rawPos : player.getState().currentTime;
+          const created = bookmarkStore.add({ ...key, positionSec: posSec });
+          await player.showText(`已添加书签: ${created.label} (${formatBookmarkTime(created.positionSec)})`, 1800);
+        }
+      } else if (cmd === 'qy-open-bookmarks-menu') {
+        const snap = playbackStateManager?.getMediaSnapshot();
+        if (snap && !isMpvMusicActive()) {
+          const key = resolveBookmarkKey(snap);
+          const list = bookmarkStore.list(key.mediaType, key.mediaId, key.serverId);
+          await player.sendUoscMenu(buildBookmarksUoscMenu(list));
+        }
+      } else if (cmd === 'qy-jump-bookmark' && args[1]) {
+        const targetSec = Number.parseFloat(args[1]);
+        if (Number.isFinite(targetSec) && targetSec >= 0) {
+          await player.seek(targetSec, 'absolute');
+          await player.showText(`已跳转至书签 ${formatBookmarkTime(targetSec)}`, 1500);
+        }
       }
     } catch {
       // client-message 容错
     }
   });
+
+  const bookmarkStore = createBookmarkStore(db);
+  const resolveBookmarkKey = (snap: { mediaType: string; mediaId: string; serverId?: number | null }) => {
+    if (snap.mediaType === 'jellyfin' || snap.mediaType === 'emby') {
+      return { mediaType: snap.mediaType, mediaId: snap.mediaId, serverId: snap.serverId ?? 0 };
+    }
+    const catId = findCatalogItemId(catalogRepo, snap.mediaType, snap.mediaId);
+    if (catId !== null) {
+      return { mediaType: 'catalog', mediaId: String(catId), serverId: 0 };
+    }
+    return { mediaType: snap.mediaType, mediaId: snap.mediaId, serverId: 0 };
+  };
+
+  ipcMain.handle(
+    IPC_CHANNELS.BOOKMARKS.LIST,
+    (_event, mediaType: string, mediaId: string, serverId = 0) => {
+      if (!mediaType || !mediaId) return ok([]);
+      return ok(bookmarkStore.list(mediaType, mediaId, serverId || 0));
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.BOOKMARKS.ADD,
+    async (
+      _event,
+      input: { mediaType: string; mediaId: string; serverId?: number; positionSec: number; label?: string }
+    ) => {
+      if (!input?.mediaType || !input?.mediaId) {
+        return err('VALIDATION_FAILED', '书签参数不合法');
+      }
+      let posSec = input.positionSec;
+      if (!Number.isFinite(posSec) || posSec < 0) {
+        const snap = playbackStateManager?.getMediaSnapshot();
+        const key = snap && !isMpvMusicActive() ? resolveBookmarkKey(snap) : null;
+        if (!key || key.mediaType !== input.mediaType || key.mediaId !== input.mediaId) {
+          return err('UNAVAILABLE', '当前未在播放该视频，请在 MPV 窗口内按 B 键打点');
+        }
+        const rawPos = await player.getProperty('time-pos');
+        posSec = typeof rawPos === 'number' && Number.isFinite(rawPos) ? rawPos : player.getState().currentTime;
+      }
+      return ok(
+        bookmarkStore.add({
+          mediaType: input.mediaType,
+          mediaId: input.mediaId,
+          serverId: input.serverId ?? 0,
+          positionSec: posSec,
+          label: input.label,
+        })
+      );
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.BOOKMARKS.RENAME, (_event, id: number, label: string) => {
+    if (!Number.isInteger(id) || id <= 0 || !label?.trim()) {
+      return err('VALIDATION_FAILED', '书签名称不能为空');
+    }
+    return ok(bookmarkStore.rename(id, label));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.BOOKMARKS.REMOVE, (_event, id: number) => {
+    if (!Number.isInteger(id) || id <= 0) return err('VALIDATION_FAILED', '无效书签 ID');
+    return ok(bookmarkStore.remove(id));
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.BOOKMARKS.JUMP,
+    async (_event, input: { mediaType: string; mediaId: string; positionSec: number }) => {
+      if (!input?.mediaType || !input?.mediaId || !Number.isFinite(input.positionSec)) {
+        return err('VALIDATION_FAILED', '跳转参数不合法');
+      }
+      const snap = playbackStateManager?.getMediaSnapshot();
+      const key = snap && !isMpvMusicActive() ? resolveBookmarkKey(snap) : null;
+      if (player.isReady() && key && key.mediaType === input.mediaType && key.mediaId === input.mediaId) {
+        await player.seek(Math.max(0, input.positionSec), 'absolute').catch(() => {});
+        await player.showText(`已跳转至书签 ${formatBookmarkTime(input.positionSec)}`, 1500).catch(() => {});
+        return ok({ seeked: true });
+      }
+      return ok({ seeked: false });
+    }
+  );
 
   ipcMain.handle(IPC_CHANNELS.PLAYER.LOAD_FILE, async (
     _event,
@@ -1967,6 +2077,24 @@ export function registerIpcHandlers(
               mediaContext?.serverId,
               mediaId
             ).catch(() => {});
+            if (!audioChain && mediaContext?.serverId) {
+              try {
+                const srv = storage.getServers().find((s) => s.id === mediaContext.serverId && s.user_id);
+                const apiKey = srv ? resolveServerApiKey(srv, secretStore) : undefined;
+                if (srv && apiKey && srv.user_id) {
+                  const srvClient = createClient({
+                    type: srv.type as 'jellyfin' | 'emby',
+                    baseUrl: srv.base_url,
+                    apiKey,
+                    userId: srv.user_id,
+                  });
+                  const itemDetails = await srvClient.getItemDetails(mediaId);
+                  await injectServerChaptersIfMissing(player, itemDetails.Chapters);
+                }
+              } catch {
+                // 章节注入失败不阻塞播放
+              }
+            }
           }
           if (!audioChain) {
             suppressTrackRecordUntil = Date.now() + 1200;

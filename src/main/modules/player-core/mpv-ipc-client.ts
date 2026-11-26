@@ -3,7 +3,7 @@ import { EventEmitter } from 'events';
 
 interface MpvCommand {
   request_id: number;
-  command: (string | number | boolean | Record<string, unknown>)[];
+  command: (string | number | boolean | Record<string, unknown> | unknown[])[];
 }
 
 interface MpvResponse {
@@ -89,7 +89,7 @@ export class MpvIpcClient extends EventEmitter {
     });
   }
 
-  async command(...args: (string | number | boolean | Record<string, unknown>)[]): Promise<unknown> {
+  async command(...args: (string | number | boolean | Record<string, unknown> | unknown[])[]): Promise<unknown> {
     if (!this.socket || !this.connected) {
       throw new Error('MPV IPC not connected');
     }
@@ -121,7 +121,10 @@ export class MpvIpcClient extends EventEmitter {
     });
   }
 
-  async setProperty(name: string, value: string | number | boolean | Record<string, unknown>): Promise<unknown> {
+  async setProperty(
+    name: string,
+    value: string | number | boolean | Record<string, unknown> | unknown[]
+  ): Promise<unknown> {
     return this.command('set_property', name, value);
   }
 

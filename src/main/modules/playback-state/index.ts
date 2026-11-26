@@ -145,6 +145,7 @@ export class PlaybackStateManager {
   getMediaSnapshot(): {
     mediaType: string;
     mediaId: string;
+    serverId: number | null;
     title: string | null;
     seriesName: string | null;
     seasonNumber: number | null;
@@ -155,6 +156,7 @@ export class PlaybackStateManager {
     return {
       mediaType: this.currentMediaType,
       mediaId: this.currentMediaId,
+      serverId: this.currentServerId,
       title: this.currentTitle,
       seriesName: this.currentSeriesName,
       seasonNumber: this.currentSeasonNumber,

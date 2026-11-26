@@ -265,4 +265,12 @@ export const IPC_CHANNELS = {
     GET_SYSTEM: 'theme:get-system',
     ON_SYSTEM_CHANGE: 'theme:on-system-change',
   },
+  /** 视频高光书签（QYP4-012）。 */
+  BOOKMARKS: {
+    LIST: 'bookmarks:list',
+    ADD: 'bookmarks:add',
+    RENAME: 'bookmarks:rename',
+    REMOVE: 'bookmarks:remove',
+    JUMP: 'bookmarks:jump',
+  },
 } as const;

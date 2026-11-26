@@ -110,6 +110,7 @@ export const MPV_FIXED_SHORTCUTS: Array<{ keys: string; label: string }> = [
   { keys: 'c', label: '主字幕菜单' },
   { keys: 'S', label: '双语副字幕与延迟菜单' },
   { keys: 'Q', label: '清晰度档位菜单' },
+  { keys: 'b / B', label: '当前时间点添加书签 / 打开书签菜单' },
   { keys: 'Ctrl + 1~5', label: '画面比例预设（自动/16:9/4:3/2.35:1/1:1）' },
   { keys: 'Ctrl + r', label: '循环切换画面比例' },
 ];

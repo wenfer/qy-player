@@ -499,6 +499,20 @@ const MIGRATIONS = [
     updated_at INTEGER NOT NULL DEFAULT (unixepoch())
   );
   `,
+  // Migration 018: QYP4-012 视频高光时间点书签表
+  `
+  CREATE TABLE IF NOT EXISTS media_bookmarks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    media_type TEXT NOT NULL,
+    media_id TEXT NOT NULL,
+    server_id INTEGER NOT NULL DEFAULT 0,
+    position_sec REAL NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL DEFAULT (unixepoch())
+  );
+  CREATE INDEX IF NOT EXISTS idx_media_bookmarks_media
+    ON media_bookmarks(media_type, media_id, server_id, position_sec);
+  `,
 ];
 
 

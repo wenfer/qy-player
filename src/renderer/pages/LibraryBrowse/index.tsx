@@ -50,6 +50,7 @@ interface RawItem {
 // Renderer consumes the shared resolution contract (QYP2-015/016).
 import type { PlaybackResolution } from '../../../shared/types/catalog';
 import SubtitleManager from '../Detail/SubtitleManager';
+import BookmarkPanel from '../Detail/BookmarkPanel';
 import MetadataEditor from '../Detail/MetadataEditor';
 import MediaActions from '../Detail/MediaActions';
 
@@ -328,7 +329,14 @@ function CatalogItemDetailView({
           injection happens main-side after loadFile. Containers (series/
           season) carry no media file, so subtitles make no sense there. */}
       {(item.kind === 'movie' || item.kind === 'episode') && (
-        <SubtitleManager itemId={Number(item.ref.itemId)} />
+        <>
+          <SubtitleManager itemId={Number(item.ref.itemId)} />
+          <BookmarkPanel
+            mediaType="catalog"
+            mediaId={String(item.ref.itemId)}
+            onPlayAt={(pos) => void playItem(Number(item.ref.itemId), pos)}
+          />
+        </>
       )}
 
       {seriesItem && seasons.length > 0 && (() => {

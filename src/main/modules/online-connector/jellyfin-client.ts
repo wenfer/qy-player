@@ -106,6 +106,7 @@ export interface JellyfinItem {
     }>;
   }>;
   RunTimeTicks?: number;
+  Chapters?: Array<{ StartPositionTicks?: number; Name?: string }>;
   /** Server watch state (§12.1: server UserData preferred). */
   UserData?: { PlaybackPositionTicks?: number; Played?: boolean; LastPlayedDate?: string };
   DateCreated?: string;
@@ -299,7 +300,7 @@ export class JellyfinClient {
     const response = await this.client.get(`${this.apiPrefix}/Users/${this.userId}/Items/${itemId}`, {
       params: {
         // MediaStreams：音频条目要靠 Codec 判定能否走内置引擎（QYP3-037）
-        Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Path,MediaSources,MediaStreams,DateCreated,ProductionYear,CommunityRating,Overview,Genres,People',
+        Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Path,MediaSources,MediaStreams,Chapters,DateCreated,ProductionYear,CommunityRating,Overview,Genres,People',
       },
     });
     this.detailsCache.set(itemId, { time: now, data: response.data });
