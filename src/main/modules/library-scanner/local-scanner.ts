@@ -1,8 +1,11 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import type { SourceAdapter, SourceEntry, ScanDriver } from '../library-sources/types';
-import type { CatalogFileRow, CatalogRepository } from '../catalog/repository';
+import type { CatalogFileRow, CatalogItemRow, CatalogRepository } from '../catalog/repository';
 import { classifyPath, normalizeNameKey, type Classification } from './classifier';
 import { parseAudioTagsFromBuffer, AUDIO_DURATION_PARSER_VERSION, type ParsedAudioTags } from './tag-parser';
-import { saveCoverFromTags, saveLyricsFromTags } from './cover-service';
+import { saveCoverFromTags, saveLyricsFromTags, saveVideoPoster } from './cover-service';
+import { parseImageCandidate, selectPosterCandidate } from './poster-probe';
 import { parseCue } from './cue-parser';
 import { decodeNfoBuffer, parseNfoXml, NfoParseError } from '../metadata/nfo-parser';
 import { applyNfoMetadata } from '../metadata/metadata-merger';
@@ -220,22 +223,29 @@ export function createLocalScanDriver(deps: {
   purpose?: 'music' | 'video';
   /**
    * 上次扫描时的**时长解析能力版本**（QYP3-052）。
-   *
-   * 指纹没变的文件本来一律跳过（连标签都不读），所以解析器升级后存量行的
-   * 空时长永远补不上。低于 `AUDIO_DURATION_PARSER_VERSION` 时，对"指纹没变
-   * 但仍缺时长"的曲目强制重解析一次，收尾时经 `onDurationScanVersion` 写回
-   * ——只补这一轮，之后恢复正常增量跳过。
    */
   durationScanVersion?: number;
   /** 本轮扫描收尾时回调（写回新的时长解析能力版本）。 */
   onDurationScanVersion?: (version: number) => void;
+  /** QYP4-005：是否启用 NFO 解析（关闭后仅按文件名解析，默认 true）。 */
+  enableNfo?: boolean;
+  /** QYP4-005：是否优先使用 NFO 指定的海报封面（默认 true）。 */
+  preferNfoPoster?: boolean;
+  /** QYP4-005：受目录边界保护的本地/WebDAV 海报图片读取钩子。 */
+  readImage?: (relativePath: string, signal: AbortSignal) => Promise<Buffer | null>;
 }): LocalScanDriver {
   const { repo, sourceId } = deps;
   const purpose = deps.purpose ?? 'video';
+  const enableNfo = deps.enableNfo ?? true;
+  const preferNfoPoster = deps.preferNfoPoster ?? true;
   // Existing files snapshot: cheap in-driver change detection without extra
   // repository queries per entry.
-  const filesIndex = new Map<string, Pick<CatalogFileRow, 'fingerprint'>>(
-    repo.listFilesBySource(sourceId).map((f) => [f.relative_path, { fingerprint: f.fingerprint }])
+  const allFileRows = repo.listFilesBySource(sourceId);
+  const filesIndex = new Map<string, Pick<CatalogFileRow, 'fingerprint' | 'item_id'>>(
+    allFileRows.map((f) => [f.relative_path, { fingerprint: f.fingerprint, item_id: f.item_id }])
+  );
+  const existingItemsById = new Map<number, CatalogItemRow>(
+    repo.listItemsBySource(sourceId).map((it) => [it.id, it])
   );
   // 音频指纹基线（QYP3-003）：music_tracks 自持，与视频 catalog_files 分离。
   const musicIndex = new Map<string, { fingerprint: string; duration: number | null }>(
@@ -244,26 +254,66 @@ export function createLocalScanDriver(deps: {
   // 时长解析能力升级过（QYP3-052）：这一轮要把存量行的空时长补上
   const refillDuration = (deps.durationScanVersion ?? 0) < AUDIO_DURATION_PARSER_VERSION;
   const seen = new Set<string>();
-  // NFO enrichment state (per run): "<dir>:<stem>" → itemId (dir-qualified:
-  // same-named videos in different directories must never cross-match);
-  // dir-keyed payloads for movie.nfo / tvshow.nfo / season.nfo; dir → item
-  // registrations so late-arriving NFOs (DFS sort order) still find their
-  // series/season items.
   const cueFiles: SourceEntry[] = [];
   const stemItem = new Map<string, number>();
   const seriesIdByKey = new Map<string, number>();
   const seasonIdByKey = new Map<string, number>();
   const seriesItemByDir = new Map<string, number>();
   const seasonItemByDir = new Map<string, number>();
-  const dirMovieNfo = new Map<string, NfoMetadata>();
-  const dirShowNfo = new Map<string, NfoMetadata>();
-  const dirSeasonNfo = new Map<string, NfoMetadata>();
-  // Stem-keyed NFOs whose video item does not exist yet (movie groups flush
-  // on directory change, so "intro.nfo" can precede "intro.mkv"'s item).
-  const pendingStemNfo = new Map<string, NfoMetadata>();
+  const dirMovieNfo = new Map<string, { dir: string; meta: NfoMetadata }>();
+  const dirShowNfo = new Map<string, { dir: string; meta: NfoMetadata }>();
+  const dirSeasonNfo = new Map<string, { dir: string; meta: NfoMetadata }>();
+  const pendingStemNfo = new Map<string, { dir: string; meta: NfoMetadata }>();
+  // QYP4-005: 海报候选索引与目录图库
+  const imagesByLowerPath = new Map<string, string>();
+  const imagesByDir = new Map<string, Map<string, string>>();
+  const nfoThumbsByItem = new Map<number, { nfoDir: string; thumbs: string[] }>();
+  const posterTargets = new Map<
+    number,
+    {
+      itemId: number;
+      kind: 'movie' | 'series' | 'season' | 'episode' | 'video';
+      dir: string;
+      stems: Set<string>;
+      seasonNumber?: number;
+      seriesDir?: string;
+    }
+  >();
+
+  function registerPosterTarget(
+    itemId: number,
+    kind: 'movie' | 'series' | 'season' | 'episode' | 'video',
+    dir: string,
+    stem?: string,
+    seasonNumber?: number,
+    seriesDir?: string
+  ): void {
+    let slot = posterTargets.get(itemId);
+    if (!slot) {
+      slot = {
+        itemId,
+        kind,
+        dir,
+        stems: new Set<string>(),
+        ...(seasonNumber !== undefined ? { seasonNumber } : {}),
+        ...(seriesDir !== undefined ? { seriesDir } : {}),
+      };
+      posterTargets.set(itemId, slot);
+    }
+    if (stem) slot.stems.add(stem);
+    if (seasonNumber !== undefined && slot.seasonNumber === undefined) slot.seasonNumber = seasonNumber;
+    if (seriesDir !== undefined && slot.seriesDir === undefined) slot.seriesDir = seriesDir;
+  }
+
+  function applyNfoForTarget(targetId: number, nfoDir: string, meta: NfoMetadata): void {
+    persistNfoMetadata(repo, targetId, meta);
+    if (meta.thumbs.length > 0) {
+      nfoThumbsByItem.set(targetId, { nfoDir, thumbs: meta.thumbs });
+    }
+  }
 
   async function enrichFromNfo(relativePath: string, signal: AbortSignal): Promise<void> {
-    if (!deps.readNfo) return;
+    if (!enableNfo || !deps.readNfo) return;
     const fileName = relativePath.split('/').pop() ?? relativePath;
     const dir = relativePath.includes('/') ? relativePath.slice(0, relativePath.lastIndexOf('/')) : '';
     const stem = fileName.replace(/\.nfo$/i, '').toLowerCase();
@@ -272,18 +322,17 @@ export function createLocalScanDriver(deps: {
       let target: number | undefined;
       if (meta.kind === 'tvshow') {
         target = seriesItemByDir.get(dir);
-        if (target === undefined) dirShowNfo.set(dir, meta);
+        if (target === undefined) dirShowNfo.set(dir, { dir, meta });
       } else if (meta.kind === 'season') {
         target = seasonItemByDir.get(dir);
-        if (target === undefined) dirSeasonNfo.set(dir, meta);
+        if (target === undefined) dirSeasonNfo.set(dir, { dir, meta });
       } else if (stem === 'movie') {
-        // Applied to the movie group at flush time (same dir).
-        dirMovieNfo.set(dir, meta);
+        dirMovieNfo.set(dir, { dir, meta });
       } else {
         target = stemItem.get(`${dir}:${stem}`);
-        if (target === undefined) pendingStemNfo.set(`${dir}:${stem}`, meta);
+        if (target === undefined) pendingStemNfo.set(`${dir}:${stem}`, { dir, meta });
       }
-      if (target !== undefined) persistNfoMetadata(repo, target, meta);
+      if (target !== undefined) applyNfoForTarget(target, dir, meta);
     } catch (err) {
       // Plan §9.2: a bad NFO never erases metadata; record and continue.
       console.error(
@@ -308,9 +357,22 @@ export function createLocalScanDriver(deps: {
       if (entry.isDirectory) return;
       const parsed = classifyPath(entry.relativePath);
       if (parsed.fileClass === 'nfo') {
-        // NFO 跟视频域走（QYP3-039）：仅音乐来源不读 NFO
-        if (purpose === 'music') return;
+        // NFO 跟视频域走（QYP3-039）：仅音乐来源不读 NFO；受 scraper.enableNfo 开关控制
+        if (purpose === 'music' || !enableNfo) return;
         await enrichFromNfo(entry.relativePath, signal);
+        return;
+      }
+      if (parsed.fileClass === 'sidecar' && purpose !== 'music') {
+        const img = parseImageCandidate(entry.relativePath);
+        if (img) {
+          imagesByLowerPath.set(entry.relativePath.toLowerCase(), entry.relativePath);
+          let dirMap = imagesByDir.get(img.dir);
+          if (!dirMap) {
+            dirMap = new Map<string, string>();
+            imagesByDir.set(img.dir, dirMap);
+          }
+          dirMap.set(img.fileNameLower, entry.relativePath);
+        }
         return;
       }
       // Other sidecar/ignored files are recognized but not indexed; image
@@ -409,8 +471,39 @@ export function createLocalScanDriver(deps: {
       const fingerprint = fingerprintFor(entry);
       const existing = filesIndex.get(entry.relativePath);
       // Incremental skip: identical size+mtime means nothing changed, so no
-      // re-upsert and (later) no re-enrichment for this file.
-      if (existing && fingerprint && existing.fingerprint === fingerprint) return;
+      // re-upsert and (later) no re-enrichment for this file. Still register
+      // poster targets so sidecar/NFO posters can be backfilled when missing.
+      if (existing && fingerprint && existing.fingerprint === fingerprint) {
+        const existingItem = existingItemsById.get(existing.item_id);
+        if (existingItem) {
+          const itemDir = dirOf(entry.relativePath);
+          const itemKind = existingItem.kind as 'movie' | 'series' | 'season' | 'episode' | 'video';
+          registerPosterTarget(existingItem.id, itemKind, itemDir, stemOf(entry.relativePath));
+          if (itemKind === 'episode' && existingItem.parent_id !== null) {
+            const seasonRow = existingItemsById.get(existingItem.parent_id);
+            if (seasonRow) {
+              const sDir = seriesDirOf(itemDir);
+              seasonItemByDir.set(itemDir, seasonRow.id);
+              registerPosterTarget(
+                seasonRow.id,
+                'season',
+                itemDir,
+                undefined,
+                seasonRow.season_number ?? undefined,
+                sDir
+              );
+              if (seasonRow.parent_id !== null) {
+                const seriesRow = existingItemsById.get(seasonRow.parent_id);
+                if (seriesRow) {
+                  seriesItemByDir.set(sDir, seriesRow.id);
+                  registerPosterTarget(seriesRow.id, 'series', sDir);
+                }
+              }
+            }
+          }
+        }
+        return;
+      }
 
       if (parsed.episode) {
         const e = parsed.episode;
@@ -430,10 +523,11 @@ export function createLocalScanDriver(deps: {
         const episodeDir = dirOf(entry.relativePath);
         const seriesDir = seriesDirOf(episodeDir);
         seriesItemByDir.set(seriesDir, seriesId);
+        registerPosterTarget(seriesId, 'series', seriesDir);
         const pendingShow = dirShowNfo.get(seriesDir);
         if (pendingShow) {
           dirShowNfo.delete(seriesDir);
-          persistNfoMetadata(repo, seriesId, pendingShow);
+          applyNfoForTarget(seriesId, pendingShow.dir, pendingShow.meta);
         }
         const seasonKey = `${seriesKey}:s${e.season}`;
         let seasonId = seasonIdByKey.get(seasonKey);
@@ -449,10 +543,11 @@ export function createLocalScanDriver(deps: {
           seasonIdByKey.set(seasonKey, seasonId);
         }
         seasonItemByDir.set(episodeDir, seasonId);
+        registerPosterTarget(seasonId, 'season', episodeDir, undefined, e.season, seriesDir);
         const pendingSeason = dirSeasonNfo.get(episodeDir);
         if (pendingSeason) {
           dirSeasonNfo.delete(episodeDir);
-          persistNfoMetadata(repo, seasonId, pendingSeason);
+          applyNfoForTarget(seasonId, pendingSeason.dir, pendingSeason.meta);
         }
         const episodeId = repo.upsertItem({
           sourceId,
@@ -463,7 +558,9 @@ export function createLocalScanDriver(deps: {
           episodeNumber: e.episode,
           ...(e.episodeTitle ? { title: e.episodeTitle } : {}),
         });
-        stemItem.set(`${dirOf(entry.relativePath)}:${stemOf(entry.relativePath)}`, episodeId);
+        const epStem = stemOf(entry.relativePath);
+        stemItem.set(`${dirOf(entry.relativePath)}:${epStem}`, episodeId);
+        registerPosterTarget(episodeId, 'episode', episodeDir, epStem);
         repo.upsertFile({
           sourceId,
           itemId: episodeId,
@@ -485,23 +582,99 @@ export function createLocalScanDriver(deps: {
         }
         buffer.push({ entry, parsed });
       }
-      filesIndex.set(entry.relativePath, { fingerprint: fingerprint ?? null });
+      filesIndex.set(entry.relativePath, { fingerprint: fingerprint ?? null, item_id: existing?.item_id ?? 0 });
     },
 
-    // The controller's enrich phase provides the end-of-indexing hook for
-    // the trailing movie group; the idempotent guard keeps the per-entry
-    // call pattern cheap (first call finalizes, the rest are no-ops).
-    // When NFO enrichment lands (QYP2-010) this grows into the real
-    // enrichment pass; unchanged files still skip it thanks to the
-    // fingerprint gate in `index`.
-    async enrich() {
-      finalizeGroups();
+    async enrich(_entry, signal) {
+      if (!enrichPromise) {
+        enrichPromise = runFinalEnrichment(signal);
+      }
+      await enrichPromise;
     },
   };
 
   let bufferedDir: string | null = null;
   let buffer: BufferedCandidate[] = [];
   let finalized = false;
+  let enrichPromise: Promise<void> | null = null;
+
+  async function runFinalEnrichment(signal: AbortSignal): Promise<void> {
+    finalizeGroups();
+    if (purpose === 'music' || !deps.coversDir || !deps.readImage || posterTargets.size === 0) {
+      return;
+    }
+    if (imagesByLowerPath.size === 0) return;
+
+    for (const target of posterTargets.values()) {
+      if (signal.aborted) break;
+      try {
+        const metaRows = repo.listMetadataSources(target.itemId);
+        if (metaRows.some((r) => r.field === 'poster' && r.provider === 'manual')) {
+          continue;
+        }
+        let nfoInfo = nfoThumbsByItem.get(target.itemId);
+        if (!nfoInfo && enableNfo) {
+          const nfoThumbsRow = metaRows.find((r) => r.field === 'thumbs' && r.provider === 'nfo');
+          if (nfoThumbsRow?.value) {
+            try {
+              const parsed = JSON.parse(nfoThumbsRow.value);
+              if (Array.isArray(parsed)) {
+                const thumbs = parsed.filter((t): t is string => typeof t === 'string');
+                if (thumbs.length > 0) nfoInfo = { nfoDir: target.dir, thumbs };
+              }
+            } catch {
+              // ignore malformed cached thumbs JSON
+            }
+          }
+        }
+        const chosen = selectPosterCandidate({
+          dirImages: imagesByDir.get(target.dir),
+          seriesDirImages: target.seriesDir !== undefined ? imagesByDir.get(target.seriesDir) : undefined,
+          itemStems: [...target.stems],
+          seasonNumber: target.seasonNumber,
+          kind: target.kind,
+          nfoDir: nfoInfo?.nfoDir ?? target.dir,
+          nfoThumbs: nfoInfo?.thumbs ?? [],
+          imagesByLowerPath,
+          enableNfo,
+          preferNfoPoster,
+        });
+        if (!chosen) continue;
+
+        const expectedProvider = chosen.source === 'nfo' ? 'nfo' : 'scraper';
+        const existingSlot = metaRows.find((r) => r.field === 'poster' && r.provider === expectedProvider);
+        const staleNfoSlot =
+          expectedProvider === 'scraper'
+            ? metaRows.find((r) => r.field === 'poster' && r.provider === 'nfo')
+            : undefined;
+        if (existingSlot?.value && !staleNfoSlot) {
+          try {
+            const url = JSON.parse(existingSlot.value) as unknown;
+            if (typeof url === 'string' && url.startsWith('qy-file://covers/')) {
+              const fileName = url.slice('qy-file://covers/'.length);
+              if (fileName && existsSync(join(deps.coversDir, fileName))) {
+                continue;
+              }
+            }
+          } catch {
+            // re-generate on malformed JSON
+          }
+        }
+
+        const buf = await deps.readImage(chosen.relativePath, signal);
+        if (!buf || buf.length === 0) continue;
+        const ext = chosen.relativePath.split('.').pop()?.toLowerCase() ?? 'jpg';
+        const saved = await saveVideoPoster(target.itemId, buf, ext, deps.coversDir);
+        if (!saved) continue;
+        repo.upsertMetadataSource(target.itemId, 'poster', expectedProvider, saved.url);
+        if (expectedProvider === 'scraper') {
+          repo.deleteMetadataSource(target.itemId, 'poster', 'nfo');
+        }
+      } catch {
+        // 单条海报读取或落盘失败不阻塞扫描流程
+      }
+    }
+  }
 
   /** End-of-scan finalize: idempotent, runs at most once. */
   function finalizeGroups(): void {
@@ -637,7 +810,7 @@ export function createLocalScanDriver(deps: {
       const pending = pendingStemNfo.get(key);
       if (pending) {
         pendingStemNfo.delete(key);
-        persistNfoMetadata(repo, targetItem, pending);
+        applyNfoForTarget(targetItem, pending.dir, pending.meta);
       }
     };
 
@@ -651,6 +824,9 @@ export function createLocalScanDriver(deps: {
         year,
       });
       for (const c of [...candidates, ...extras]) attach(c, primaryItem);
+      for (const c of candidates) {
+        registerPosterTarget(primaryItem, 'movie', groupDir ?? '', stemOf(c.entry.relativePath));
+      }
     } else {
       // Low-confidence content keeps per-file path-based identity; it can
       // be reclassified manually later (plan §6.2). Extras are dropped.
@@ -663,6 +839,7 @@ export function createLocalScanDriver(deps: {
       for (const c of candidates) {
         if (c === main) {
           attach(c, primaryItem);
+          registerPosterTarget(primaryItem, 'video', dirOf(c.entry.relativePath), stemOf(c.entry.relativePath));
           continue;
         }
         const own = repo.upsertItem({
@@ -672,12 +849,13 @@ export function createLocalScanDriver(deps: {
           title: c.parsed.videoTitle ?? stemOf(c.entry.relativePath),
         });
         attach(c, own);
+        registerPosterTarget(own, 'video', dirOf(c.entry.relativePath), stemOf(c.entry.relativePath));
       }
     }
     const movieNfo = dirMovieNfo.get(groupDir ?? '');
     if (movieNfo) {
       dirMovieNfo.delete(groupDir ?? '');
-      persistNfoMetadata(repo, primaryItem, movieNfo);
+      applyNfoForTarget(primaryItem, movieNfo.dir, movieNfo.meta);
     }
   }
 

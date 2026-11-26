@@ -15,6 +15,8 @@ export default function PlaybackSettings() {
   const [skipOutro, setSkipOutro] = useState<boolean | null>(null);
   const [hwdec, setHwdec] = useState<string>('no');
   const [versionPref, setVersionPref] = useState<VersionPreference>('auto');
+  const [enableNfo, setEnableNfo] = useState<boolean>(true);
+  const [preferNfoPoster, setPreferNfoPoster] = useState<boolean>(true);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -47,6 +49,18 @@ export default function PlaybackSettings() {
         setVersionPref(normalizeVersionPreference(savedVersionPref));
       } catch {
         setVersionPref('auto');
+      }
+      try {
+        const savedEnableNfo = await readSetting<unknown>('scraper.enableNfo');
+        setEnableNfo(savedEnableNfo === false ? false : true);
+      } catch {
+        setEnableNfo(true);
+      }
+      try {
+        const savedPreferNfoPoster = await readSetting<unknown>('scraper.preferNfoPoster');
+        setPreferNfoPoster(savedPreferNfoPoster === false ? false : true);
+      } catch {
+        setPreferNfoPoster(true);
       }
     })();
   }, []);
@@ -114,6 +128,25 @@ export default function PlaybackSettings() {
       setSaving(false);
     }
   }, [addToast]);
+
+  const toggleScraperSetting = useCallback(
+    async (key: 'scraper.enableNfo' | 'scraper.preferNfoPoster'): Promise<void> => {
+      const current = key === 'scraper.enableNfo' ? enableNfo : preferNfoPoster;
+      const next = !current;
+      setSaving(true);
+      try {
+        await window.electronAPI.setSettings(key, next);
+        if (key === 'scraper.enableNfo') setEnableNfo(next);
+        else setPreferNfoPoster(next);
+        addToast(next ? '已开启' : '已关闭', 'success');
+      } catch {
+        addToast('设置保存失败，请重试', 'error');
+      } finally {
+        setSaving(false);
+      }
+    },
+    [enableNfo, preferNfoPoster, addToast]
+  );
 
   if (autoNext === null && skipIntro === null && skipOutro === null) return null;
 
@@ -218,6 +251,42 @@ export default function PlaybackSettings() {
             跳到片尾段结束时将触发自动连播倒数（若已开启）。
           </span>
         </label>
+        <div className="bg-card border border-border rounded-xl p-4 flex flex-col gap-3">
+          <div>
+            <span className="text-sm font-medium">本地刮削与 NFO 元数据</span>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              控制扫描本地目录与 WebDAV 时是否解析同目录 NFO 及海报封面优先级。
+            </p>
+          </div>
+          <label className="flex flex-wrap items-center gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={enableNfo}
+              onChange={() => void toggleScraperSetting('scraper.enableNfo')}
+              disabled={saving}
+              className="w-4 h-4 accent-primary"
+            />
+            <span className="text-sm">启用 NFO 元数据解析</span>
+            <span className="text-xs text-muted-foreground w-full">
+              关闭后仅按文件名解析标题、年份与季集号，但仍读取同目录海报图片。
+            </span>
+          </label>
+          <label
+            className={`flex flex-wrap items-center gap-3 ${enableNfo ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}
+          >
+            <input
+              type="checkbox"
+              checked={preferNfoPoster}
+              onChange={() => void toggleScraperSetting('scraper.preferNfoPoster')}
+              disabled={saving || !enableNfo}
+              className="w-4 h-4 accent-primary"
+            />
+            <span className="text-sm">优先使用 NFO 指定的海报封面</span>
+            <span className="text-xs text-muted-foreground w-full">
+              开启时优先使用 NFO 内指定的本地缩略图；关闭后优先使用同目录 poster/folder 图片。
+            </span>
+          </label>
+        </div>
       </div>
     </div>
   );

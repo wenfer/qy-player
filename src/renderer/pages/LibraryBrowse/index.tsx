@@ -235,8 +235,12 @@ function CatalogItemDetailView({
       </button>
 
       <div className="flex gap-6">
-        <div className="flex-shrink-0 w-32 aspect-[2/3] rounded-xl bg-card border border-border flex items-center justify-center">
-          <Film size={36} className="text-muted-foreground/30" />
+        <div className="flex-shrink-0 w-32 aspect-[2/3] rounded-xl bg-card border border-border overflow-hidden flex items-center justify-center">
+          {item.posterUrl ? (
+            <img src={item.posterUrl} alt={item.title} className="w-full h-full object-cover" />
+          ) : (
+            <Film size={36} className="text-muted-foreground/30" />
+          )}
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-2">
@@ -924,7 +928,7 @@ export default function LibraryBrowse() {
         const mapped: MediaItem[] = summaries.map((s) => ({
           id: s.ref.itemId,
           name: s.title,
-          imageUrl: undefined,
+          imageUrl: s.posterUrl,
           year: s.year,
           rating: s.rating,
           type: s.kind === 'series' ? 'Series' : s.kind === 'movie' ? 'Movie' : 'Video',
@@ -966,7 +970,7 @@ export default function LibraryBrowse() {
           summaries.map((s) => ({
             id: s.ref.itemId,
             name: s.title,
-            imageUrl: undefined,
+            imageUrl: s.posterUrl,
             year: s.year,
             rating: s.rating,
             type: s.kind === 'series' ? 'Series' : s.kind === 'movie' ? 'Movie' : 'Video',

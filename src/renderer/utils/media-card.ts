@@ -56,8 +56,9 @@ export function unifiedToMediaItem(
     card.ref.provider === 'catalog' || card.ref.provider === 'music'
       ? card.ref.sourceId
       : card.ref.serverId;
-  const imageUrl =
-    !isCatalog && card.poster?.tag
+  const imageUrl = isCatalog
+    ? card.poster?.url
+    : card.poster?.tag
       ? buildImageUrl(serverMap, serverId, provider, card.poster?.itemId || card.ref.itemId, 'Primary', card.poster.tag)
       : undefined;
   return {

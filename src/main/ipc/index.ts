@@ -2626,6 +2626,8 @@ function registerCatalogHandlers(
     };
     // 用途过滤（QYP3-039/041）：来源按域扫描，音乐源只索引音频，视频源只索引视频
     const purpose = repo.getSource(sourceId)?.purpose ?? 'video';
+    const enableNfo = decodeConfigValue(storage.getConfig('scraper.enableNfo')) !== false;
+    const preferNfoPoster = decodeConfigValue(storage.getConfig('scraper.preferNfoPoster')) !== false;
     const driver =
       adapter.kind === 'webdav'
         ? createWebDavScanDriver({
@@ -2633,6 +2635,8 @@ function registerCatalogHandlers(
             sourceId,
             adapter,
             purpose,
+            enableNfo,
+            preferNfoPoster,
             // QYP3-060：WebDAV 音频与本地同待遇——头部标签解析（bounded GET，
             // Range 0-524287）、封面/歌词落盘、时长解析版本闸门
             coversDir: join(app.getPath('userData'), 'covers'),
@@ -2650,12 +2654,27 @@ function registerCatalogHandlers(
             repo,
             sourceId,
             purpose,
+            enableNfo,
+            preferNfoPoster,
             coversDir: join(app.getPath('userData'), 'covers'), // QYP3-005
             lyricsDir, // QYP3-019
             // NFO contents are read through the adapter's containment check,
             // so a stored relative path can never escape the source root.
             readNfo: async (relativePath) =>
               readFile((adapter as LocalSourceAdapter).resolveInside(relativePath)),
+            readImage: async (relativePath) => {
+              const targetPath = (adapter as LocalSourceAdapter).resolveInside(relativePath);
+              const fh = (await openFile(targetPath, 'r')) as import('node:fs/promises').FileHandle;
+              try {
+                const st = await fh.stat();
+                if (st.size <= 0 || st.size > 8 * 1024 * 1024) return null;
+                const buf = Buffer.alloc(st.size);
+                await fh.read(buf, 0, st.size, 0);
+                return buf;
+              } finally {
+                await fh.close();
+              }
+            },
             // QYP3-004：本地音频读标签。只读头部 512 KiB（ID3v2/APIC/FLAC
             // 元数据块都在头部）。时长（QYP3-052）在扫描期尽力解析（mp3 的
             // Xing/TLEN、APE 的 MAC 头），解析不出来的由播放期回填

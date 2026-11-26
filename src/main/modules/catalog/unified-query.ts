@@ -29,7 +29,7 @@ export interface UnifiedCard {
   duration?: number;
   isFinished?: boolean;
   /** 归一化的展示字段；renderer 不做 provider 特化拼接。 */
-  poster?: { serverId?: number; tag?: string; itemId?: string } | null;
+  poster?: { serverId?: number; tag?: string; itemId?: string; url?: string } | null;
   updatedAt?: number;
   /**
    * 剧集条目（kind = episode/Episode）才有的信息。「继续观看」回到的是**某一集**，
@@ -97,6 +97,7 @@ export interface CatalogContinueRow {
   kind: string;
   year: number | null;
   rating_json: string | null;
+  poster_json?: string | null;
   position: number;
   duration: number | null;
   updated_at: number | null;
@@ -104,6 +105,16 @@ export interface CatalogContinueRow {
   season_number?: number | null;
   episode_number?: number | null;
   series_title?: string | null;
+}
+
+function parsePosterUrlJson(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return typeof parsed === 'string' && parsed.length > 0 ? parsed : undefined;
+  } catch {
+    return typeof raw === 'string' && raw.length > 0 ? raw : undefined;
+  }
 }
 
 /**
@@ -122,6 +133,7 @@ export function cardFromCatalogContinue(row: CatalogContinueRow): UnifiedCard {
   } catch {
     // rating 缺失/格式异常：跳过，绝不影响卡片
   }
+  const posterUrl = parsePosterUrlJson(row.poster_json);
   const isEpisode = row.kind === 'episode';
   return {
     ref: { provider: 'catalog', sourceId: row.source_id, itemId: String(row.item_id) },
@@ -129,6 +141,7 @@ export function cardFromCatalogContinue(row: CatalogContinueRow): UnifiedCard {
     kind: row.kind,
     ...(row.year != null ? { year: row.year } : {}),
     ...(rating !== undefined ? { rating } : {}),
+    ...(posterUrl ? { poster: { url: posterUrl } } : {}),
     position: row.position,
     ...(row.duration != null ? { duration: row.duration } : {}),
     updatedAt: (row.updated_at ?? 0) * 1000,
@@ -213,7 +226,18 @@ export function createUnifiedQueryService(deps: UnifiedQueryDeps) {
                    JOIN catalog_items series ON series.id = season.parent_id
                   WHERE season.id = ci.parent_id AND series.kind = 'series') AS series_title,
                 us.position, us.duration, us.is_finished, us.updated_at,
-                (SELECT ms.value FROM catalog_metadata_sources ms WHERE ms.item_id = ci.id AND ms.field = 'rating' LIMIT 1) AS rating_json
+                (SELECT ms.value FROM catalog_metadata_sources ms WHERE ms.item_id = ci.id AND ms.field = 'rating' LIMIT 1) AS rating_json,
+                COALESCE(
+                  (SELECT ms.value FROM catalog_metadata_sources ms
+                    WHERE ms.item_id = ci.id AND ms.field = 'poster'
+                    ORDER BY CASE ms.provider WHEN 'manual' THEN 0 WHEN 'nfo' THEN 1 WHEN 'scraper' THEN 2 WHEN 'filename' THEN 3 ELSE 9 END
+                    LIMIT 1),
+                  (SELECT ms.value FROM catalog_items season
+                    JOIN catalog_metadata_sources ms ON ms.item_id = season.parent_id
+                    WHERE season.id = ci.parent_id AND ms.field = 'poster'
+                    ORDER BY CASE ms.provider WHEN 'manual' THEN 0 WHEN 'nfo' THEN 1 WHEN 'scraper' THEN 2 WHEN 'filename' THEN 3 ELSE 9 END
+                    LIMIT 1)
+                ) AS poster_json
          FROM catalog_items ci
          JOIN catalog_user_state us ON us.item_id = ci.id
          JOIN library_sources ls ON ls.id = ci.source_id
@@ -228,21 +252,37 @@ export function createUnifiedQueryService(deps: UnifiedQueryDeps) {
   const catalogRecent = (limit: number): UnifiedCard[] => {
     const rows = db
       .prepare(
-        `SELECT ci.id AS item_id, ci.source_id, ci.title, ci.kind, ci.year, ci.created_at
+        `SELECT ci.id AS item_id, ci.source_id, ci.title, ci.kind, ci.year, ci.created_at,
+                (SELECT ms.value FROM catalog_metadata_sources ms
+                  WHERE ms.item_id = ci.id AND ms.field = 'poster'
+                  ORDER BY CASE ms.provider WHEN 'manual' THEN 0 WHEN 'nfo' THEN 1 WHEN 'scraper' THEN 2 WHEN 'filename' THEN 3 ELSE 9 END
+                  LIMIT 1) AS poster_json
          FROM catalog_items ci
          JOIN library_sources ls ON ls.id = ci.source_id
          WHERE ci.kind IN ('movie', 'series') AND ci.availability = 'online' AND ls.enabled = 1
          ORDER BY ci.created_at DESC
          LIMIT ?`
       )
-      .all(limit) as Array<{ item_id: number; source_id: number; title: string | null; kind: string; year: number | null; created_at: number | null }>;
-    return rows.map((row) => ({
-      ref: { provider: 'catalog' as const, sourceId: row.source_id, itemId: String(row.item_id) },
-      title: row.title ?? '未知',
-      kind: row.kind,
-      ...(row.year != null ? { year: row.year } : {}),
-      updatedAt: (row.created_at ?? 0) * 1000,
-    }));
+      .all(limit) as Array<{
+      item_id: number;
+      source_id: number;
+      title: string | null;
+      kind: string;
+      year: number | null;
+      created_at: number | null;
+      poster_json: string | null;
+    }>;
+    return rows.map((row) => {
+      const posterUrl = parsePosterUrlJson(row.poster_json);
+      return {
+        ref: { provider: 'catalog' as const, sourceId: row.source_id, itemId: String(row.item_id) },
+        title: row.title ?? '未知',
+        kind: row.kind,
+        ...(row.year != null ? { year: row.year } : {}),
+        ...(posterUrl ? { poster: { url: posterUrl } } : {}),
+        updatedAt: (row.created_at ?? 0) * 1000,
+      };
+    });
   };
 
   const catalogSearch = (query: string, limit: number): UnifiedCard[] => {
@@ -251,7 +291,11 @@ export function createUnifiedQueryService(deps: UnifiedQueryDeps) {
     const rows = db
       .prepare(
         `SELECT ci.id AS item_id, ci.source_id, ci.title, ci.kind, ci.year,
-                (SELECT ms.value FROM catalog_metadata_sources ms WHERE ms.item_id = ci.id AND ms.field = 'rating' LIMIT 1) AS rating_json
+                (SELECT ms.value FROM catalog_metadata_sources ms WHERE ms.item_id = ci.id AND ms.field = 'rating' LIMIT 1) AS rating_json,
+                (SELECT ms.value FROM catalog_metadata_sources ms
+                  WHERE ms.item_id = ci.id AND ms.field = 'poster'
+                  ORDER BY CASE ms.provider WHEN 'manual' THEN 0 WHEN 'nfo' THEN 1 WHEN 'scraper' THEN 2 WHEN 'filename' THEN 3 ELSE 9 END
+                  LIMIT 1) AS poster_json
          FROM catalog_items ci
          JOIN library_sources ls ON ls.id = ci.source_id
          WHERE ci.kind IN ('movie', 'series', 'video')
@@ -261,7 +305,15 @@ export function createUnifiedQueryService(deps: UnifiedQueryDeps) {
          ORDER BY ci.title
          LIMIT ?`
       )
-      .all(escaped, limit) as Array<{ item_id: number; source_id: number; title: string | null; kind: string; year: number | null; rating_json: string | null }>;
+      .all(escaped, limit) as Array<{
+      item_id: number;
+      source_id: number;
+      title: string | null;
+      kind: string;
+      year: number | null;
+      rating_json: string | null;
+      poster_json: string | null;
+    }>;
     return rows.map((row) => {
       let rating: number | undefined;
       try {
@@ -270,12 +322,14 @@ export function createUnifiedQueryService(deps: UnifiedQueryDeps) {
       } catch {
         // ignore
       }
+      const posterUrl = parsePosterUrlJson(row.poster_json);
       return {
         ref: { provider: 'catalog' as const, sourceId: row.source_id, itemId: String(row.item_id) },
         title: row.title ?? '未知',
         kind: row.kind,
         ...(row.year != null ? { year: row.year } : {}),
         ...(rating !== undefined ? { rating } : {}),
+        ...(posterUrl ? { poster: { url: posterUrl } } : {}),
       };
     });
   };

@@ -26,7 +26,7 @@ export const CUE_EXTENSIONS: ReadonlySet<string> = new Set(['.cue']);
 
 const NFO_EXTENSIONS: ReadonlySet<string> = new Set(['.nfo']);
 const SIDECAR_EXTENSIONS: ReadonlySet<string> = new Set([
-  '.jpg', '.jpeg', '.png', '.tbn', // artwork
+  '.jpg', '.jpeg', '.png', '.webp', '.tbn', // artwork
   '.srt', '.ass', '.ssa', '.sub', '.smi', // subtitles
 ]);
 

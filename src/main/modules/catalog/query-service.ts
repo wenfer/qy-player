@@ -98,6 +98,13 @@ function overlaySummaries(
         summary.rating = value;
       }
     }
+    const posterWinner = winnerOfField(own, 'poster');
+    if (posterWinner) {
+      const value = decodeValue(posterWinner.value);
+      if (typeof value === 'string' && value.length > 0) {
+        summary.posterUrl = value;
+      }
+    }
     const state = statesByItem.get(row.id);
     if (state) {
       summary.progress = {
@@ -237,9 +244,10 @@ export function createCatalogQueryService(db: Database.Database): CatalogQuerySe
       apply('originalTitle', (v) => typeof v === 'string', (v) => { metadata.originalTitle = v as string; });
       apply('sortTitle', (v) => typeof v === 'string', (v) => { metadata.sortTitle = v as string; });
       apply('set', (v) => typeof v === 'string', (v) => { metadata.set = v as string; });
-      // Title/year winners also matter for display consistency.
+      // Title/year/poster winners also matter for display consistency.
       apply('title', (v) => typeof v === 'string' && v.length > 0, (v) => { item.title = v as string; });
       apply('year', (v) => typeof v === 'number', (v) => { item.year = v as number; });
+      apply('poster', (v) => typeof v === 'string' && v.length > 0, (v) => { item.posterUrl = v as string; });
       const ratingWinner = winnerOfField(metaRows, 'rating');
       if (ratingWinner) {
         const value = decodeValue(ratingWinner.value);

@@ -110,6 +110,10 @@ export function createWebDavScanDriver(deps: {
   /** QYP3-060：时长解析能力版本闸门（QYP3-052），语义同本地驱动。 */
   durationScanVersion?: number;
   onDurationScanVersion?: (version: number) => void;
+  /** QYP4-005：是否启用 NFO 解析（关闭后仅按文件名解析）。 */
+  enableNfo?: boolean;
+  /** QYP4-005：是否优先使用 NFO 指定的海报封面（否则优先目录 sidecar）。 */
+  preferNfoPoster?: boolean;
 }): LocalScanDriver {
   if (deps.adapter.kind !== 'webdav') {
     throw new Error('createWebDavScanDriver 需要 WebDAV adapter');
@@ -124,9 +128,15 @@ export function createWebDavScanDriver(deps: {
     lyricsDir: deps.lyricsDir,
     durationScanVersion: deps.durationScanVersion,
     onDurationScanVersion: deps.onDurationScanVersion,
+    enableNfo: deps.enableNfo,
+    preferNfoPoster: deps.preferNfoPoster,
     readNfo: async (relativePath, signal) => {
       const resource = await adapter.open({ sourceId: deps.sourceId, relativePath }, signal);
       return collectBounded(resource.stream, 2 * 1024 * 1024, signal);
+    },
+    readImage: async (relativePath, signal) => {
+      const resource = await adapter.open({ sourceId: deps.sourceId, relativePath }, signal);
+      return collectBounded(resource.stream, 8 * 1024 * 1024, signal, '海报');
     },
     // QYP3-060：音频头部走 bounded GET——Range 0-524287 与播放解析的 range
     // 探针同款，窗口与本地驱动一致（512 KiB，ID3v2/APIC/FLAC 元数据块都在

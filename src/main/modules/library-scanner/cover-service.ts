@@ -215,8 +215,39 @@ export async function readLyricsCache(trackId: number, lyricsDir: string): Promi
   }
 }
 
-/** 封面落盘可能出现的扩展名（`extOf` 只产出这两种，按常见度排序）。 */
-export const COVER_FILE_EXTS = ['jpg', 'png'] as const;
+/** 封面落盘可能出现的扩展名（音频 APIC + 视频海报探测，按常见度排序）。 */
+export const COVER_FILE_EXTS = ['jpg', 'png', 'webp'] as const;
+
+export interface SavedVideoPoster extends ExtractedCover {
+  url: string;
+}
+
+/**
+ * 将本地/WebDAV 探测到的视频海报字节写入受管封面缓存目录（`<coversDir>/video-<itemId>.<ext>`），
+ * 返回可直接交给渲染层通过 `qy-file://covers/<file>` 加载的安全引用。
+ */
+export async function saveVideoPoster(
+  itemId: number,
+  data: Buffer,
+  rawExt: string,
+  coversDir: string
+): Promise<SavedVideoPoster | null> {
+  if (!data || data.length === 0) return null;
+  const lower = rawExt.toLowerCase().replace(/^\./, '');
+  const ext = lower === 'png' ? 'png' : lower === 'webp' ? 'webp' : 'jpg';
+  const file = `video-${itemId}.${ext}`;
+  try {
+    await mkdir(coversDir, { recursive: true });
+    await writeFile(join(coversDir, file), data);
+    return {
+      file,
+      bytes: data.length,
+      url: `qy-file://covers/${file}`,
+    };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * 封面请求名 → 实际存在的文件名（QYP3-028）。
