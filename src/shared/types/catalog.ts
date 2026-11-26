@@ -332,6 +332,7 @@ export type ResolveMode = 'direct' | 'transcode';
 export interface ResolvePlaybackInput {
   ref: MediaRef;
   mode?: ResolveMode;
+  qualityPreset?: string;
   mediaSourceId?: string;
   /** 强制引擎（ADR-0007 回退路径：direct 解码失败 → mpv 重试）。 */
   engineForce?: 'mpv';

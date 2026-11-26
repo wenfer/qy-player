@@ -15,6 +15,9 @@ export const IPC_CHANNELS = {
     SET_SECONDARY_SUB: 'player:set-secondary-sub',
     /** 唤起 uosc 双语副字幕与延迟菜单。 */
     OPEN_DUAL_SUB_MENU: 'player:open-dual-sub-menu',
+    /** 动态切换播放清晰度档位（6 档）与状态查询。 */
+    SET_QUALITY: 'player:set-quality',
+    GET_QUALITY: 'player:get-quality',
   },
   LIBRARY: {
     OPEN_FILE: 'library:open-file',

@@ -62,6 +62,10 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.PLAYER.SET_SECONDARY_SUB, id),
   openDualSubMenu: () =>
     ipcRenderer.invoke(IPC_CHANNELS.PLAYER.OPEN_DUAL_SUB_MENU),
+  setPlaybackQuality: (presetId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PLAYER.SET_QUALITY, presetId),
+  getPlaybackQuality: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.PLAYER.GET_QUALITY),
   onPlayerStateChange: (callback: (state: unknown) => void) => {
     const handler = (_event: unknown, state: unknown) => callback(state);
     ipcRenderer.on(IPC_CHANNELS.PLAYER.ON_STATE_CHANGE, handler);

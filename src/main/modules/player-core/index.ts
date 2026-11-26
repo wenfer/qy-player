@@ -194,8 +194,13 @@ export class PlayerCore extends EventEmitter {
       this.emit('track-change', { kind: 'sub-delay', value: data });
     });
 
-    this.ipc.on('event', (msg: { event?: string; args?: string[] }) => {
-      if (msg.event === 'client-message' && Array.isArray(msg.args)) {
+    this.ipc.on('event', (msg: { event?: string; args?: string[]; reason?: string; file_error?: string }) => {
+      if (msg.event === 'end-file') {
+        this.emit('end-file', {
+          reason: msg.reason ?? 'unknown',
+          ...(msg.file_error ? { fileError: msg.file_error } : {}),
+        });
+      } else if (msg.event === 'client-message' && Array.isArray(msg.args)) {
         if (msg.args[0] === 'qy-prev-episode') {
           this.emit('prev-episode');
         } else if (msg.args[0] === 'qy-next-episode') {

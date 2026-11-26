@@ -7,6 +7,7 @@ import {
   type MediaSourceLike,
   type VersionPreference,
 } from '../../../shared/media-version';
+import { QUALITY_PRESETS, type QualityPresetId } from '../../../shared/quality-presets';
 import { readSetting } from '../../utils/read-setting';
 import SeriesResumeButton from './SeriesResumeButton';
 import EpisodeSwitchButtons from './EpisodeSwitchButtons';
@@ -131,6 +132,7 @@ export default function Detail() {
   const [versionPref, setVersionPref] = useState<VersionPreference>('auto');
   const [hwdec, setHwdec] = useState<string>('no');
   const [selectedMediaSourceId, setSelectedMediaSourceId] = useState<string | undefined>(undefined);
+  const [qualityPreset, setQualityPreset] = useState<QualityPresetId>('direct');
   // Latest request for staleness checks: an old probe resolving after the
   // item changed must never paint its outcome on the new item.
   const probeRequestRef = useRef<ProbeItemInput | null>(null);
@@ -350,9 +352,18 @@ export default function Detail() {
   // Playback goes through the unified resolver (QYP2-015): one MediaRef
   // in, one ready-to-load payload out. Series/Season containers resolve to
   // their first playable episode main-side.
-  const handlePlay = useCallback(async (itemId?: string, mediaSourceId?: string, mode?: 'direct' | 'transcode', startPosition?: number) => {
+  const handlePlay = useCallback(async (
+    itemId?: string,
+    mediaSourceId?: string,
+    mode?: 'direct' | 'transcode',
+    startPosition?: number,
+    presetOverride?: QualityPresetId
+  ) => {
     const targetId = itemId || id;
-    const playMode = mode || 'direct';
+    const activePreset =
+      presetOverride ??
+      (mode === 'transcode' ? (qualityPreset === 'direct' ? '1080p-6m' : qualityPreset) : qualityPreset);
+    const playMode = mode ?? (activePreset === 'direct' ? 'direct' : 'transcode');
     if (!targetId || !Number.isInteger(serverId)) {
       addToast('无法确定媒体来源的服务器', 'error');
       return;
@@ -362,7 +373,11 @@ export default function Detail() {
     try {
       const result = (await window.electronAPI.resolvePlayback(
         { provider: serverType, serverId, itemId: targetId },
-        { mode: playMode, ...(mediaSourceId ? { mediaSourceId } : {}) }
+        {
+          mode: playMode,
+          ...(activePreset !== 'direct' ? { qualityPreset: activePreset } : {}),
+          ...(mediaSourceId ? { mediaSourceId } : {}),
+        }
       )) as {
         ok: boolean;
         data?: {
@@ -394,6 +409,7 @@ export default function Detail() {
             : undefined;
       const enrichedContext = {
         ...resolved.mediaContext,
+        qualityPreset: activePreset,
         ...(details?.Type === 'Series'
           ? { seriesId: details.Id }
           : details?.SeriesId
@@ -426,7 +442,7 @@ export default function Detail() {
     } finally {
       useStartingPlaybackStore.getState().finish();
     }
-  }, [id, serverId, serverType, details?.Name, addToast]);
+  }, [id, serverId, serverType, details?.Name, details?.Type, details?.Id, details?.SeriesId, qualityPreset, addToast]);
 
   const handleSeasonChange = useCallback((seasonIndex: number, seasonId: string) => {
     setSelectedSeason(seasonIndex);
@@ -709,6 +725,30 @@ export default function Detail() {
                     {selectedVersion.spec.summary}
                   </p>
                 )}
+              </div>
+            )}
+
+            {details.Type !== 'BoxSet' && (
+              <div className="mt-3 bg-card border border-border rounded-lg p-2.5">
+                <label htmlFor="detail-quality-select" className="block text-[11px] font-medium text-muted-foreground mb-1.5">
+                  清晰度 / 转码档位
+                </label>
+                <select
+                  id="detail-quality-select"
+                  aria-label="清晰度档位"
+                  value={qualityPreset}
+                  onChange={(e) => {
+                    const next = e.target.value as QualityPresetId;
+                    setQualityPreset(next);
+                  }}
+                  className="w-full bg-secondary text-foreground text-xs rounded-md px-2 py-1.5 border border-border focus-ring cursor-pointer"
+                >
+                  {QUALITY_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
 

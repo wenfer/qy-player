@@ -411,7 +411,8 @@ export class JellyfinClient {
     itemId: string,
     mediaSourceId: string,
     mode: 'direct' | 'transcode' = 'direct',
-    playSessionId?: string
+    playSessionId?: string,
+    maxBitrate?: number
   ): string {
     if (mode === 'transcode') {
       // Server-side transcode to HLS (see emby-client for the auth note)
@@ -419,7 +420,7 @@ export class JellyfinClient {
         MediaSourceId: mediaSourceId,
         api_key: this.accessToken || '',
         PlaySessionId: playSessionId || '',
-        MaxStreamingBitrate: '8000000',
+        MaxStreamingBitrate: String(maxBitrate && maxBitrate > 0 ? Math.floor(maxBitrate) : 8000000),
         SegmentContainer: 'ts',
         VideoCodec: 'h264',
         AudioCodec: 'aac',

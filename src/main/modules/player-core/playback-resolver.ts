@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
 import { selectAudioEngine } from '../playback-engine/engine-selector';
 import { getAdapterForSource } from '../catalog/source-service';
+import { getQualityPreset } from '../../../shared/quality-presets';
 import type {
   PlaybackResolution,
   ResolveMode,
@@ -403,7 +404,6 @@ export async function resolvePlayback(
   deps: ResolverDeps,
   input: ResolvePlaybackInput
 ): Promise<PlaybackResolution> {
-  const mode: ResolveMode = input.mode === 'transcode' ? 'transcode' : 'direct';
   const ref = input.ref;
 
   // -- 音乐（三期 QYP3-011/014）：music_tracks 按 id 解析 -------------------
@@ -725,7 +725,10 @@ export async function resolvePlayback(
     chosenSource?.MediaStreams?.find((s) => s.Type === 'Audio')?.Codec ?? null;
   const newId = deps.newSessionId ?? randomUUID;
   const playSessionId = newId();
-  const transcode = mode === 'transcode';
+  const preset = input.qualityPreset ? getQualityPreset(input.qualityPreset) : null;
+  const effectiveMode: ResolveMode = preset ? preset.mode : (input.mode ?? 'direct');
+  const transcode = effectiveMode === 'transcode';
+  const effectiveMaxBitrate = preset?.mode === 'transcode' ? preset.maxBitrate : undefined;
   const engine =
     input.engineForce === 'mpv'
       ? ({ engine: 'mpv', reason: 'compat-first' } as const)
@@ -739,7 +742,7 @@ export async function resolvePlayback(
             preference: deps.getEnginePreference?.() ?? 'spectrum-first',
           });
 
-  if (details.Type === 'Audio' && mode === 'direct' && engine.engine === 'webaudio') {
+  if (details.Type === 'Audio' && effectiveMode === 'direct' && engine.engine === 'webaudio') {
     // 认证头留在主进程路由里（X-Emby-Token），渲染层只见不透明 id——
     // 顺带修掉了 api_key 拼在直链 query 里进渲染层的问题。
     const upstream = client.getStreamingUrl(target.playId, target.mediaSourceId, 'direct', playSessionId);
@@ -764,9 +767,15 @@ export async function resolvePlayback(
     };
   }
 
-  const url = client.getStreamingUrl(target.playId, target.mediaSourceId, mode, playSessionId);
+  const url = client.getStreamingUrl(
+    target.playId,
+    target.mediaSourceId,
+    effectiveMode,
+    playSessionId,
+    effectiveMaxBitrate
+  );
   let streamSessionId: string | undefined;
-  if (mode === 'transcode') {
+  if (effectiveMode === 'transcode') {
     // Transcode segments carry no api_key — the token is stashed main-side
     // as an mpv http header and handed back as an opaque session id.
     streamSessionId = newId();
@@ -789,7 +798,7 @@ export async function resolvePlayback(
       .catch(() => {}); // 无分段 = 不跳过，永不阻塞播放
   }
   return {
-    kind: mode === 'transcode' ? 'online-transcode' : 'online-direct',
+    kind: effectiveMode === 'transcode' ? 'online-transcode' : 'online-direct',
     url,
     ...(streamSessionId ? { streamSessionId } : {}),
     seekable: true,

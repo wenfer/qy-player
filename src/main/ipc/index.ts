@@ -16,6 +16,13 @@ import {
   createTrackPreferenceStore,
   type MpvTrackInfo,
 } from '../modules/playback-state/track-preferences';
+import {
+  buildQualityUoscMenu,
+  shouldAutoFallbackToTranscode,
+  switchVideoQualitySession,
+  type ActiveVideoSession,
+} from '../modules/playback-state/quality-controller';
+import { getQualityPreset } from '../../shared/quality-presets';
 import { createClient } from '../modules/online-connector';
 import type { JellyfinLibrary } from '../modules/online-connector/jellyfin-client';
 import { lyricsToLrc } from '../modules/online-connector/lyrics';
@@ -1391,6 +1398,109 @@ export function registerIpcHandlers(
   const trackPrefStore = createTrackPreferenceStore(db);
   let activePreferenceScope: string | null = null;
   let suppressTrackRecordUntil = 0;
+  let activeVideoSession: ActiveVideoSession | null = null;
+
+  const runQualitySwitch = async (targetPresetId: string, isFallback = false): Promise<string | null> => {
+    const session = activeVideoSession;
+    if (!session || (session.mediaType !== 'jellyfin' && session.mediaType !== 'emby') || !session.serverId) {
+      await player.showText('当前媒体不支持切换转码清晰度', 1800);
+      return null;
+    }
+    return switchVideoQualitySession(
+      session,
+      targetPresetId,
+      {
+        getCurrentTime: async () => {
+          const prop = await player.getProperty('time-pos');
+          return typeof prop === 'number' && Number.isFinite(prop)
+            ? prop
+            : player.getState().currentTime;
+        },
+        stopRemoteSession: async (cur, posSec) => {
+          if (!cur.serverId || !cur.playSessionId) return;
+          const binding = bindServerById(storage, secretStore, cur.serverId);
+          const client = createClient({
+            type: binding.type,
+            baseUrl: binding.baseUrl,
+            apiKey: binding.apiKey,
+            userId: binding.userId,
+          });
+          const curPreset = getQualityPreset(cur.qualityPreset);
+          await client.reportProgress(
+            cur.mediaId,
+            cur.mediaSourceId || cur.mediaId,
+            Math.floor(posSec * 10000000),
+            true,
+            false,
+            curPreset.mode === 'transcode' ? 'Transcode' : 'DirectPlay',
+            cur.playSessionId
+          );
+        },
+        resolveNewStream: async (cur, presetId) => {
+          const resolution = await resolvePlayback(
+            {
+              db,
+              storage,
+              secretStore,
+              streamHeaders,
+              streamRoutes,
+              getResumePosition: () => 0,
+              createOnlineClient: createClient,
+            },
+            {
+              ref: {
+                provider: cur.mediaType as 'jellyfin' | 'emby',
+                serverId: cur.serverId!,
+                itemId: cur.mediaId,
+              },
+              qualityPreset: presetId,
+              mediaSourceId: cur.mediaSourceId,
+            }
+          );
+          const httpHeaders = resolution.streamSessionId
+            ? streamHeaders.take(resolution.streamSessionId)
+            : undefined;
+          let playSessionId: string | null = null;
+          try {
+            const parsed = new URL(resolution.url);
+            playSessionId = parsed.searchParams.get('PlaySessionId');
+          } catch {
+            // ignore URL parse error
+          }
+          return {
+            url: resolution.url,
+            httpHeaders,
+            playSessionId: playSessionId ?? randomUUID(),
+            mediaSourceId: resolution.mediaContext.mediaSourceId,
+          };
+        },
+        reloadAtPosition: async (url, posSec, httpHeaders, updated) => {
+          playbackStateManager?.setCurrentMedia(
+            updated.mediaType,
+            updated.mediaId,
+            updated.mediaContext.title,
+            updated.mediaContext.seriesName,
+            undefined,
+            updated.mediaContext.seasonNumber,
+            updated.mediaContext.episodeNumber,
+            updated.mediaSourceId,
+            updated.playSessionId ?? undefined,
+            updated.serverId
+          );
+          const mediaTitle = formatMediaTitle(updated.mediaContext, url);
+          await player.loadFile(url, posSec, httpHeaders, mediaTitle);
+        },
+        showOsd: (text) => player.showText(text, 2200),
+      },
+      { isFallback }
+    );
+  };
+
+  player.on('end-file', (evt: { reason?: string }) => {
+    if (shouldAutoFallbackToTranscode(activeVideoSession, evt)) {
+      void runQualitySwitch('1080p-6m', true).catch(() => {});
+    }
+  });
 
   player.on('track-change', async (evt: { kind: 'aid' | 'sid' | 'secondary-sid' | 'sub-delay'; value: unknown }) => {
     if (!activePreferenceScope || Date.now() < suppressTrackRecordUntil) return;
@@ -1488,6 +1598,11 @@ export function registerIpcHandlers(
         if (activePreferenceScope) {
           trackPrefStore.upsert(activePreferenceScope, { subDelay: nextDelay });
         }
+      } else if (cmd === 'qy-open-quality-menu') {
+        const curPreset = activeVideoSession?.qualityPreset ?? 'direct';
+        await player.sendUoscMenu(buildQualityUoscMenu(curPreset));
+      } else if (cmd === 'qy-set-quality' && args[1]) {
+        await runQualitySwitch(args[1]);
       }
     } catch {
       // client-message 容错
@@ -1508,6 +1623,7 @@ export function registerIpcHandlers(
       seasonNumber?: number;
       episodeNumber?: number;
       mediaSourceId?: string;
+      qualityPreset?: string;
       serverId?: number;
     },
     streamSessionId?: string,
@@ -1614,6 +1730,7 @@ export function registerIpcHandlers(
         hasNext: (mediaContext as any)?.hasNext,
       };
       const mediaTitle = formatMediaTitle(mediaContext, path);
+      activeVideoSession = null;
       await player.loadFile(path, finalPosition, effectiveHeaders, mediaTitle, episodeNav);
       // Auto-next dedupe anchor only after the load actually succeeded
       // (a failed loadfile must not re-point the eof gate).
@@ -1697,6 +1814,24 @@ export function registerIpcHandlers(
         hasNext: (mediaContext as any)?.hasNext,
       };
       const mediaTitle = formatMediaTitle(mediaContext, path);
+      if (!audioChain && (mediaType === 'jellyfin' || mediaType === 'emby')) {
+        const inferredPreset = getQualityPreset(
+          mediaContext?.qualityPreset ?? (effectiveHeaders || path.includes('master.m3u8') ? '1080p-6m' : 'direct')
+        ).id;
+        activeVideoSession = {
+          mediaType,
+          mediaId,
+          serverId: mediaContext?.serverId,
+          mediaSourceId: mediaContext?.mediaSourceId,
+          playSessionId,
+          qualityPreset: inferredPreset,
+          mediaContext: mediaContext ?? { mediaType, mediaId },
+          fallbackTried: activeVideoSession?.mediaId === mediaId ? activeVideoSession.fallbackTried : false,
+          switching: false,
+        };
+      } else {
+        activeVideoSession = null;
+      }
       await player.loadFile(path, finalPosition, effectiveHeaders, mediaTitle, episodeNav);
       // Auto-next anchor after successful load (same rule as local).
       autoNext.markLoaded({
@@ -1775,6 +1910,7 @@ export function registerIpcHandlers(
       ref: unknown,
       options: {
         mode?: 'direct' | 'transcode';
+        qualityPreset?: string;
         mediaSourceId?: string;
         /** 渲染层 direct 解码失败后的 mpv 兜底（ADR-0007），必须透传。 */
         engineForce?: 'mpv';
@@ -1784,6 +1920,10 @@ export function registerIpcHandlers(
         return err('VALIDATION_FAILED', '播放引用不合法');
       }
       const mode = options?.mode === 'transcode' ? 'transcode' : 'direct';
+      const qualityPreset =
+        typeof options?.qualityPreset === 'string' && options.qualityPreset.length <= 32
+          ? options.qualityPreset
+          : undefined;
       const mediaSourceId =
         typeof options?.mediaSourceId === 'string' && options.mediaSourceId.length <= 128
           ? options.mediaSourceId
@@ -1829,6 +1969,7 @@ export function registerIpcHandlers(
           {
             ref,
             mode,
+            ...(qualityPreset ? { qualityPreset } : {}),
             ...(mediaSourceId ? { mediaSourceId } : {}),
             ...(options?.engineForce === 'mpv' ? { engineForce: 'mpv' as const } : {}),
           }
@@ -2021,6 +2162,19 @@ export function registerIpcHandlers(
       })
     );
     return ok(true);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PLAYER.SET_QUALITY, async (_event, presetId: string) => {
+    const applied = await runQualitySwitch(presetId);
+    if (!applied) return err('UNAVAILABLE', '当前会话不支持动态切换清晰度');
+    return ok({ presetId: applied });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PLAYER.GET_QUALITY, () => {
+    return ok({
+      presetId: activeVideoSession?.qualityPreset ?? 'direct',
+      active: Boolean(activeVideoSession),
+    });
   });
 
   ipcMain.handle(IPC_CHANNELS.PLAYER.GET_TRACKS, async () => {

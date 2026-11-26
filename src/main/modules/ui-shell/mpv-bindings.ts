@@ -18,6 +18,7 @@ const FIXED_CONF_LINES = [
   'a script-binding uosc/audio',
   'c script-binding uosc/subtitles',
   'S script-message qy-open-dual-sub-menu',
+  'Q script-message qy-open-quality-menu',
   '# Media stats / codec info toggle',
   'i script-binding stats/display-stats-toggle',
   'I script-binding stats/display-stats-toggle',
