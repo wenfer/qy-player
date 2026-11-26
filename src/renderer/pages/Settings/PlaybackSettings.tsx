@@ -20,6 +20,7 @@ export default function PlaybackSettings() {
   const [versionPref, setVersionPref] = useState<VersionPreference>('auto');
   const [preferredAudioLang, setPreferredAudioLang] = useState<string>('');
   const [preferredSubLang, setPreferredSubLang] = useState<string>('');
+  const [externalPlayerPath, setExternalPlayerPath] = useState<string>('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -54,15 +55,18 @@ export default function PlaybackSettings() {
         setVersionPref('auto');
       }
       try {
-        const [aLang, sLang] = await Promise.all([
+        const [aLang, sLang, extPath] = await Promise.all([
           readSetting<unknown>('playback.preferredAudioLang'),
           readSetting<unknown>('playback.preferredSubLang'),
+          readSetting<unknown>('playback.externalPlayerPath'),
         ]);
         setPreferredAudioLang(typeof aLang === 'string' ? aLang : '');
         setPreferredSubLang(typeof sLang === 'string' ? sLang : '');
+        setExternalPlayerPath(typeof extPath === 'string' ? extPath : '');
       } catch {
         setPreferredAudioLang('');
         setPreferredSubLang('');
+        setExternalPlayerPath('');
       }
     })();
   }, []);
@@ -320,6 +324,45 @@ export default function PlaybackSettings() {
                 );
               })}
             </div>
+          </div>
+        </div>
+        <div className="bg-card border border-border rounded-xl p-4 flex flex-col gap-2">
+          <div>
+            <span className="text-sm font-medium">自定义外部播放器路径（可选）</span>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              自动探测未能找到已安装的播放器时，可指定 VLC / IINA / PotPlayer / MPV 等可执行文件路径。
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={externalPlayerPath}
+              onChange={(e) => setExternalPlayerPath(e.target.value)}
+              placeholder="例如 /usr/bin/vlc 或 C:\\Program Files\\VideoLAN\\VLC\\vlc.exe"
+              aria-label="自定义外部播放器路径"
+              className="flex-1 min-w-0 bg-secondary text-foreground text-xs rounded-lg px-2.5 py-1.5 border border-border focus-ring"
+            />
+            <button
+              type="button"
+              disabled={saving}
+              onClick={async () => {
+                setSaving(true);
+                try {
+                  const res = (await window.electronAPI.setSettings(
+                    'playback.externalPlayerPath',
+                    externalPlayerPath.trim()
+                  )) as { ok: boolean };
+                  addToast(res.ok ? '已保存外部播放器路径' : '保存失败，请重试', res.ok ? 'success' : 'error');
+                } catch {
+                  addToast('保存失败，请重试', 'error');
+                } finally {
+                  setSaving(false);
+                }
+              }}
+              className="px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 focus-ring disabled:opacity-50"
+            >
+              保存
+            </button>
           </div>
         </div>
       </div>

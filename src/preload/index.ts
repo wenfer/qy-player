@@ -508,6 +508,26 @@ const electronAPI = {
   applyMpvShortcuts: (overrides: Record<string, string>) =>
     ipcRenderer.invoke(IPC_CHANNELS.SHORTCUTS.APPLY_MPV, overrides),
 
+  // 外部播放器与 DLNA 投屏（QYP4-019）
+  listExternalPlayers: () => ipcRenderer.invoke(IPC_CHANNELS.EXTERNAL_PLAYER.LIST),
+  launchExternalPlayer: (input: {
+    playerId: string;
+    customPath?: string;
+    url: string;
+    startPosition?: number;
+    title?: string;
+    streamSessionId?: string;
+  }) => ipcRenderer.invoke(IPC_CHANNELS.EXTERNAL_PLAYER.LAUNCH, input),
+  discoverDlnaDevices: (timeoutMs?: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DLNA.DISCOVER, timeoutMs),
+  castToDlna: (input: {
+    controlUrl: string;
+    url: string;
+    title?: string;
+    streamSessionId?: string;
+  }) => ipcRenderer.invoke(IPC_CHANNELS.DLNA.CAST, input),
+  stopDlnaCast: (controlUrl?: string) => ipcRenderer.invoke(IPC_CHANNELS.DLNA.STOP, controlUrl),
+
   // 外观主题（QYP4-001b）
   getSystemTheme: (): Promise<ActionResult<{ shouldUseDarkColors: boolean }>> =>
     ipcRenderer.invoke(IPC_CHANNELS.THEME.GET_SYSTEM),

@@ -30,6 +30,7 @@ import {
   type LibraryViewMode,
 } from '../../../shared/library-filter';
 import LibraryToolbar from './LibraryToolbar';
+import ExternalCastActions from '../../components/ExternalCastActions';
 
 const PAGE_SIZE = 60;
 
@@ -322,6 +323,14 @@ function CatalogItemDetailView({
           sourceId={sourceId}
           itemId={Number(item.ref.itemId)}
           onDeleted={handleDeleted}
+        />
+      )}
+
+      {(item.kind === 'movie' || item.kind === 'video' || item.kind === 'episode') && item.availability !== 'missing' && (
+        <ExternalCastActions
+          mediaRef={{ provider: 'catalog', sourceId, itemId: String(item.ref.itemId) }}
+          title={item.title}
+          startPosition={progress && !progress.isFinished && progress.position > 30 ? progress.position : undefined}
         />
       )}
 

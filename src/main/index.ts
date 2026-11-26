@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, Menu, nativeTheme, protocol, screen } from
 import { resolve } from 'path';
 import { existsSync } from 'fs';
 import { PlayerCore } from './modules/player-core';
-import { registerIpcHandlers, playbackStateManager, cancelMusicSpectrum } from './ipc';
+import { registerIpcHandlers, playbackStateManager, cancelMusicSpectrum, stopDlnaRelay } from './ipc';
 import { closeDatabase, getDatabase, createStorage } from './modules/storage/db';
 import { decodeConfigValue } from './modules/storage/config-value';
 import { createTray, destroyTray } from './modules/ui-shell/tray';
@@ -444,6 +444,7 @@ app.on('will-quit', async () => {
   // 离线频谱（QYP3-050）：同步杀掉正在跑的 ffmpeg 解码（will-quit 不 await，
   // 所以这里必须是同步的 SIGKILL，不能等 Promise）
   cancelMusicSpectrum();
+  stopDlnaRelay();
   // 窗口记忆兜底（QYP3-051）：'close' 里已经落过盘，这里再同步补一次
   flushWindowMemory();
   // Final progress save before exit

@@ -29,6 +29,7 @@ import { useToastStore } from '../../stores/toast-store';
 import { getServerMap, resolveItemPrimaryImage } from '../../utils/server-images';
 import { usePlayerStore } from '../../stores/player-store';
 import { useStartingPlaybackStore } from '../../stores/starting-playback-store';
+import ExternalCastActions from '../../components/ExternalCastActions';
 
 interface ItemDetails {
   Id: string;
@@ -815,6 +816,17 @@ export default function Detail() {
             {/* 剧集自定义片头/片尾：弹窗配置，不占详情页版面 */}
             {details.Type === 'Series' && Number.isInteger(serverId) && (
               <SkipOverrideTrigger onClick={() => setSkipDialogOpen(true)} returnFocusRef={skipTriggerRef} />
+            )}
+            {Number.isInteger(serverId) && (
+              <ExternalCastActions
+                mediaRef={{
+                  provider: serverType === 'jellyfin' ? 'jellyfin' : 'emby',
+                  serverId,
+                  itemId: details.Id,
+                }}
+                title={details.Name}
+                mediaSourceId={selectedMediaSourceId}
+              />
             )}
           </div>
 

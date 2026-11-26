@@ -300,4 +300,15 @@ export const IPC_CHANNELS = {
     CLEAR: 'danmaku:clear',
     GET_STATUS: 'danmaku:get-status',
   },
+  /** 系统外部播放器拉起（QYP4-019）。 */
+  EXTERNAL_PLAYER: {
+    LIST: 'external-player:list',
+    LAUNCH: 'external-player:launch',
+  },
+  /** DLNA 局域网投屏（QYP4-019）。 */
+  DLNA: {
+    DISCOVER: 'dlna:discover',
+    CAST: 'dlna:cast',
+    STOP: 'dlna:stop',
+  },
 } as const;

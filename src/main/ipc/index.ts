@@ -72,6 +72,17 @@ import {
 } from '../modules/danmaku/parser';
 import { compileDanmakuAssEvents, serializeDanmakuTsv } from '../modules/danmaku/ass-compiler';
 import {
+  detectExternalPlayers,
+  launchExternalPlayer,
+  type ExternalPlayerId,
+} from '../modules/platform/external-players';
+import {
+  castToDlnaDevice,
+  discoverDlnaDevices,
+  DlnaMediaRelay,
+  stopDlnaDevice,
+} from '../modules/dlna/ssdp-soap';
+import {
   attachOnlineLocalSubtitle,
   injectOnlineLocalSubtitles,
   listOnlineLocalSubtitles,
@@ -249,6 +260,26 @@ export let musicSpectrum: MusicSpectrumService | null = null;
 
 export function cancelMusicSpectrum(): void {
   musicSpectrum?.cancelAll();
+}
+
+const dlnaMediaRelay = new DlnaMediaRelay();
+let activeDlnaControlUrl: string | null = null;
+
+export function stopDlnaRelay(): void {
+  activeDlnaControlUrl = null;
+  void dlnaMediaRelay.stop();
+}
+
+function headerLinesToRecord(lines?: string[]): Record<string, string> | undefined {
+  if (!lines || lines.length === 0) return undefined;
+  const out: Record<string, string> = {};
+  for (const line of lines) {
+    const idx = line.indexOf(':');
+    if (idx > 0) {
+      out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /** 歌单条目引用校验（QYP3-015 契约）：music:<sourceId>:<trackId>。 */
@@ -3757,6 +3788,107 @@ export function registerIpcHandlers(
   // Cleanup on app quit
   ipcMain.handle('app:quit', () => {
     closeDatabase();
+  });
+
+  // ---- QYP4-019: 外部播放器与局域网 DLNA 投屏 ----
+  ipcMain.handle(IPC_CHANNELS.EXTERNAL_PLAYER.LIST, () => {
+    try {
+      const savedCustom = decodeConfigValue(storage.getConfig('playback.externalPlayerPath'));
+      const customPath = typeof savedCustom === 'string' ? savedCustom : undefined;
+      return ok(detectExternalPlayers({ customPath }));
+    } catch (e) {
+      return err('INTERNAL', e instanceof Error ? e.message : '探测外部播放器失败');
+    }
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.EXTERNAL_PLAYER.LAUNCH,
+    (
+      _event,
+      input: {
+        playerId?: ExternalPlayerId;
+        customPath?: string;
+        url?: string;
+        startPosition?: number;
+        title?: string;
+        streamSessionId?: string;
+      }
+    ) => {
+      if (!input?.playerId || typeof input.url !== 'string') {
+        return err('VALIDATION_FAILED', '缺少外部播放器参数');
+      }
+      const savedCustom = decodeConfigValue(storage.getConfig('playback.externalPlayerPath'));
+      const customPath =
+        input.customPath ?? (typeof savedCustom === 'string' && savedCustom.trim() ? savedCustom : undefined);
+      const stashedHeaders = input.streamSessionId ? streamHeaders.take(input.streamSessionId) : undefined;
+      const result = launchExternalPlayer({
+        playerId: input.playerId,
+        customPath,
+        url: input.url,
+        startPosition: input.startPosition,
+        title: input.title,
+        headers: stashedHeaders ? stashedHeaders.split(/\r?\n/).filter(Boolean) : undefined,
+      });
+      if (!result.ok) {
+        return err(result.code, result.message);
+      }
+      return ok({ path: result.path, pid: result.pid });
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.DLNA.DISCOVER, async (_event, timeoutMs?: number) => {
+    try {
+      const devices = await discoverDlnaDevices({
+        timeoutMs: typeof timeoutMs === 'number' ? timeoutMs : 2400,
+      });
+      return ok(devices);
+    } catch (e) {
+      return err('NETWORK_ERROR', e instanceof Error ? e.message : 'DLNA 设备发现失败');
+    }
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.DLNA.CAST,
+    async (
+      _event,
+      input: { controlUrl?: string; url?: string; title?: string; streamSessionId?: string }
+    ) => {
+      if (!input?.controlUrl || typeof input.url !== 'string' || !input.url.trim()) {
+        return err('VALIDATION_FAILED', '缺少 DLNA 设备或媒体地址');
+      }
+      try {
+        const stashedHeaders = input.streamSessionId ? streamHeaders.take(input.streamSessionId) : undefined;
+        const headersRecord = headerLinesToRecord(
+          stashedHeaders ? stashedHeaders.split(/\r?\n/).filter(Boolean) : undefined
+        );
+        const mediaUrl = await dlnaMediaRelay.expose({ url: input.url.trim(), headers: headersRecord });
+        await castToDlnaDevice({
+          controlUrl: input.controlUrl,
+          mediaUrl,
+          title: input.title,
+        });
+        activeDlnaControlUrl = input.controlUrl;
+        return ok({ mediaUrl, controlUrl: input.controlUrl });
+      } catch (e) {
+        return err('NETWORK_ERROR', e instanceof Error ? e.message : 'DLNA 推送起播失败');
+      }
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.DLNA.STOP, async (_event, controlUrl?: string) => {
+    const targetControlUrl = controlUrl ?? activeDlnaControlUrl;
+    try {
+      if (targetControlUrl) {
+        await stopDlnaDevice({ controlUrl: targetControlUrl });
+      }
+      await dlnaMediaRelay.stop();
+      activeDlnaControlUrl = null;
+      return ok({ stopped: true });
+    } catch (e) {
+      await dlnaMediaRelay.stop();
+      activeDlnaControlUrl = null;
+      return err('NETWORK_ERROR', e instanceof Error ? e.message : '停止 DLNA 投屏失败');
+    }
   });
 
   registerCatalogHandlers(db, secretStore, catalogRepo);
