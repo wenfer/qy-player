@@ -6,6 +6,7 @@ import { app, nativeTheme } from 'electron';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
 import { PlayerCore, formatMediaTitle } from '../modules/player-core';
 import { getDatabase, createStorage, closeDatabase } from '../modules/storage/db';
+import { createVideoPlaylistService } from '../modules/storage/video-playlists';
 import { decodeConfigValue, encodeConfigValue } from '../modules/storage/config-value';
 import { PlaybackStateManager, extractTitleFromPath } from '../modules/playback-state';
 import { createClient } from '../modules/online-connector';
@@ -65,6 +66,7 @@ import type {
   ScanProgressEvent,
   SourceCapabilities,
   SourceListEntry,
+  VideoPlaylistItemInput,
 } from '../../shared/types';
 import { isMediaRef } from '../../shared/types';
 import {
@@ -1437,7 +1439,8 @@ export function registerIpcHandlers(
         mediaContext?.seasonNumber,
         mediaContext?.episodeNumber,
         mediaContext?.mediaSourceId,
-        playSessionId
+        playSessionId,
+        mediaContext?.serverId
       );
       // fire-and-forget：报告失败只损失服务端进度展示，绝不阻塞播放。
       // 服务器路由：mediaContext.serverId（解析时确定）精确匹配；
@@ -1834,6 +1837,25 @@ export function registerIpcHandlers(
     storage.deleteWatchHistory(mediaType, mediaId);
   });
 
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY.CLEAR_ITEM_PROGRESS,
+    (_event, args: { provider: string; itemId: string; sourceId?: number }) => {
+      try {
+        if (args.provider === 'catalog') {
+          const itemIdNum = Number(args.itemId);
+          if (Number.isInteger(itemIdNum) && itemIdNum > 0) {
+            catalogRepo.upsertUserState({ itemId: itemIdNum, position: 0, isFinished: false });
+          }
+          return ok({ cleared: true });
+        }
+        storage.deleteWatchHistory(args.provider, args.itemId);
+        return ok({ cleared: true });
+      } catch (e) {
+        return err('INTERNAL', e instanceof Error ? e.message : '清除进度失败');
+      }
+    }
+  );
+
   // Progress handlers
   ipcMain.handle(IPC_CHANNELS.PROGRESS.GET, (_event, mediaType: string, mediaId: string) => {
     return storage.getProgress(mediaType, mediaId);
@@ -2109,6 +2131,133 @@ export function registerIpcHandlers(
         console.error('[GET-PLAYLIST-ITEMS] 服务器歌单获取失败:', e instanceof Error ? e.message : e);
         return [];
       }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.ONLINE.MARK_PLAYED,
+    async (_event, args: { serverId?: number; itemId: string; provider?: string }) => {
+      try {
+        if (args.provider === 'catalog') {
+          const idNum = Number(args.itemId);
+          if (!Number.isInteger(idNum) || idNum <= 0) return err('VALIDATION_FAILED', '无效条目 ID');
+          const cur = catalogRepo.getUserState(idNum);
+          catalogRepo.upsertUserState({
+            itemId: idNum,
+            position: cur?.position ?? 0,
+            duration: cur?.duration ?? undefined,
+            isFinished: true,
+          });
+          return ok({ played: true });
+        }
+        if (!Number.isInteger(args.serverId) || (args.serverId as number) <= 0) {
+          return err('VALIDATION_FAILED', '无效服务器 ID');
+        }
+        const binding = bindServerById(storage, secretStore, args.serverId as number);
+        const client = createClient({
+          type: binding.type,
+          baseUrl: binding.baseUrl,
+          apiKey: binding.apiKey,
+          userId: binding.userId,
+        });
+        await client.markPlayed(args.itemId);
+        storage.saveProgress({
+          mediaType: binding.type,
+          mediaId: args.itemId,
+          serverRefId: binding.id,
+          position: 0,
+          isFinished: true,
+        });
+        return ok({ played: true });
+      } catch (e) {
+        return err('UNAVAILABLE', e instanceof Error ? e.message : '标记已看失败');
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.ONLINE.MARK_UNPLAYED,
+    async (_event, args: { serverId?: number; itemId: string; provider?: string }) => {
+      try {
+        if (args.provider === 'catalog') {
+          const idNum = Number(args.itemId);
+          if (!Number.isInteger(idNum) || idNum <= 0) return err('VALIDATION_FAILED', '无效条目 ID');
+          catalogRepo.upsertUserState({ itemId: idNum, position: 0, isFinished: false });
+          return ok({ played: false });
+        }
+        if (!Number.isInteger(args.serverId) || (args.serverId as number) <= 0) {
+          return err('VALIDATION_FAILED', '无效服务器 ID');
+        }
+        const binding = bindServerById(storage, secretStore, args.serverId as number);
+        const client = createClient({
+          type: binding.type,
+          baseUrl: binding.baseUrl,
+          apiKey: binding.apiKey,
+          userId: binding.userId,
+        });
+        await client.markUnplayed(args.itemId);
+        storage.saveProgress({
+          mediaType: binding.type,
+          mediaId: args.itemId,
+          serverRefId: binding.id,
+          position: 0,
+          isFinished: false,
+        });
+        return ok({ played: false });
+      } catch (e) {
+        return err('UNAVAILABLE', e instanceof Error ? e.message : '标记未看失败');
+      }
+    }
+  );
+
+  // 影视自定义片单（QYP4-003，与音乐歌单 playlists 表物理隔离）
+  const videoPlaylists = createVideoPlaylistService(db);
+  ipcMain.handle(IPC_CHANNELS.VIDEO_PLAYLIST.LIST, () => ok(videoPlaylists.list()));
+  ipcMain.handle(IPC_CHANNELS.VIDEO_PLAYLIST.CREATE, (_event, args: { name: string }) => {
+    try {
+      return ok(videoPlaylists.create(args?.name ?? ''));
+    } catch (e) {
+      return err('VALIDATION_FAILED', e instanceof Error ? e.message : '创建片单失败');
+    }
+  });
+  ipcMain.handle(IPC_CHANNELS.VIDEO_PLAYLIST.RENAME, (_event, args: { id: number; name: string }) => {
+    try {
+      videoPlaylists.rename(args.id, args?.name ?? '');
+      return ok({ renamed: true });
+    } catch (e) {
+      return err('VALIDATION_FAILED', e instanceof Error ? e.message : '重命名失败');
+    }
+  });
+  ipcMain.handle(IPC_CHANNELS.VIDEO_PLAYLIST.DELETE, (_event, args: { id: number }) => {
+    videoPlaylists.delete(args.id);
+    return ok({ deleted: true });
+  });
+  ipcMain.handle(IPC_CHANNELS.VIDEO_PLAYLIST.GET_ITEMS, (_event, args: { id: number }) =>
+    ok(videoPlaylists.getItems(args.id))
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.VIDEO_PLAYLIST.ADD_ITEMS,
+    (_event, args: { id: number; items: VideoPlaylistItemInput[] }) => {
+      try {
+        const added = videoPlaylists.addItems(args.id, args.items ?? []);
+        return ok({ added });
+      } catch (e) {
+        return err('INTERNAL', e instanceof Error ? e.message : '加入片单失败');
+      }
+    }
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.VIDEO_PLAYLIST.REMOVE_ITEM,
+    (_event, args: { id: number; position: number }) => {
+      videoPlaylists.removeItem(args.id, args.position);
+      return ok({ removed: true });
+    }
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.VIDEO_PLAYLIST.REORDER,
+    (_event, args: { id: number; from: number; to: number }) => {
+      videoPlaylists.reorder(args.id, args.from, args.to);
+      return ok({ reordered: true });
     }
   );
 

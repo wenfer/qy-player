@@ -36,3 +36,4 @@ export * from './actions';
 export * from './playback';
 export * from './diagnostics';
 export * from './favorites';
+export * from './video-playlist';

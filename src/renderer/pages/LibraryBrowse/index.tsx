@@ -1,13 +1,17 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Loader2, Film, AlertCircle, Play, Search, Star, Tv, Clapperboard } from 'lucide-react';
+import { ChevronLeft, Loader2, Film, AlertCircle, Play, Search, Star, Tv, Clapperboard, CheckSquare } from 'lucide-react';
 import PosterCard from '../../components/PosterCard';
 import PosterSkeleton from '../../components/Skeleton/PosterSkeleton';
+import CardContextMenu from '../../components/CardContextMenu';
+import BatchBar from './BatchBar';
 import { getServerMap, buildItemImageUrl } from '../../utils/server-images';
 import { useToastStore } from '../../stores/toast-store';
 import { usePlayItem } from '../../hooks/use-play-item';
 import type { MediaItem } from '../../components/HorizontalRow';
 import type { CatalogItemSummary, CatalogItemDetail } from '../../../shared/types/catalog';
+import { makeFavoriteTargetId } from '../../../shared/types';
+import type { VideoPlaylistSummary, VideoPlaylistItemInput } from '../../../shared/types/video-playlist';
 import { getCachedLibraryItems, setCachedLibraryItems } from '../../utils/media-cache';
 import { formatDuration } from '../../utils/format';
 import { readSetting } from '../../utils/read-setting';
@@ -40,6 +44,7 @@ interface RawItem {
   PrimaryImageTag?: string;
   BackdropImageTags?: string[];
   MediaSources?: MediaSourceLike[];
+  UserData?: { Played?: boolean; PlaybackPositionTicks?: number };
 }
 
 // Renderer consumes the shared resolution contract (QYP2-015/016).
@@ -367,6 +372,11 @@ function episodesOfFirstSeason(detail: CatalogItemDetail): CatalogItemSummary[] 
   return detail.children.filter((c) => c.kind === 'episode' && c.seasonNumber === firstSeason.seasonNumber);
 }
 
+function itemSourceIdOf(item: MediaItem): number | undefined {
+  if (item.catalogRef && 'sourceId' in item.catalogRef) return item.catalogRef.sourceId;
+  return item.serverId;
+}
+
 const GRID_CLASSES: Record<'poster' | 'backdrop', Record<LibraryGridDensity, string>> = {
   poster: {
     compact: 'grid-cols-4 sm:grid-cols-6 md:grid-cols-7 lg:grid-cols-8 xl:grid-cols-10 gap-2.5',
@@ -415,6 +425,14 @@ export default function LibraryBrowse() {
   const [showYear, setShowYear] = useState(true);
   const [filters, setFilters] = useState<LibraryFilterState>(DEFAULT_LIBRARY_FILTERS);
   const [genres, setGenres] = useState<string[]>(['动作', '科幻', '剧情', '动画', '悬疑', '冒险', '喜剧', '惊悚', '奇幻']);
+  const [playedMap, setPlayedMap] = useState<Record<string, boolean>>({});
+  const [favSet, setFavSet] = useState<Set<string>>(new Set());
+  const [playlists, setPlaylists] = useState<VideoPlaylistSummary[]>([]);
+  const [contextMenu, setContextMenu] = useState<{ item: MediaItem; x: number; y: number } | null>(null);
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const lastSelectedIndexRef = useRef<number | null>(null);
 
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -510,6 +528,267 @@ export default function LibraryBrowse() {
     filters.sortOrder === DEFAULT_LIBRARY_FILTERS.sortOrder &&
     activeFilterCount === 0;
 
+  useEffect(() => {
+    if (typeof window.electronAPI?.listFavorites === 'function') {
+      void window.electronAPI
+        .listFavorites()
+        .then((res) => {
+          if (res?.ok) setFavSet(new Set(res.data.map((f) => f.targetId)));
+        })
+        .catch(() => {
+          // ignore
+        });
+    }
+    if (typeof window.electronAPI?.listVideoPlaylists === 'function') {
+      void Promise.resolve(window.electronAPI.listVideoPlaylists())
+        .then((res) => {
+          const typed = res as { ok?: boolean; data?: VideoPlaylistSummary[] } | undefined;
+          if (typed?.ok && Array.isArray(typed.data)) setPlaylists(typed.data);
+        })
+        .catch(() => {
+          // ignore
+        });
+    }
+  }, []);
+
+  const toTargetId = useCallback(
+    (item: MediaItem): string =>
+      item.catalogRef
+        ? makeFavoriteTargetId('catalog', itemSourceIdOf(item), item.catalogRef.itemId)
+        : makeFavoriteTargetId(item.serverType || 'jellyfin', item.serverId ?? 0, item.id),
+    []
+  );
+
+  const toPlaylistInput = useCallback(
+    (item: MediaItem): VideoPlaylistItemInput => ({
+      targetId: toTargetId(item),
+      provider: item.catalogRef ? 'catalog' : item.serverType || 'jellyfin',
+      serverId: itemSourceIdOf(item) ?? null,
+      itemId: item.catalogRef ? String(item.catalogRef.itemId) : item.id,
+      title: item.name,
+      imageUrl: item.imageUrl ?? null,
+      itemType: item.type,
+      year: item.year ?? null,
+      rating: item.rating ?? null,
+      seriesName: item.seriesName ?? null,
+      seasonNumber: item.seasonNumber ?? null,
+      episodeNumber: item.episodeNumber ?? null,
+    }),
+    [toTargetId]
+  );
+
+  const handleTogglePlayed = useCallback(
+    async (item: MediaItem, nextPlayed: boolean): Promise<void> => {
+      const prevPlayed = playedMap[item.id] ?? false;
+      setPlayedMap((m) => ({ ...m, [item.id]: nextPlayed }));
+      try {
+        const res = (nextPlayed
+          ? await window.electronAPI.markItemPlayed({
+              serverId: item.serverId,
+              itemId: item.catalogRef ? String(item.catalogRef.itemId) : item.id,
+              provider: item.catalogRef ? 'catalog' : item.serverType,
+            })
+          : await window.electronAPI.markItemUnplayed({
+              serverId: item.serverId,
+              itemId: item.catalogRef ? String(item.catalogRef.itemId) : item.id,
+              provider: item.catalogRef ? 'catalog' : item.serverType,
+            })) as { ok: boolean; error?: { message: string } };
+        if (!res.ok) throw new Error(res.error?.message ?? '操作失败');
+        addToast(nextPlayed ? '已标记为已看' : '已标记为未看', 'success');
+      } catch (e) {
+        setPlayedMap((m) => ({ ...m, [item.id]: prevPlayed }));
+        addToast(`操作失败: ${e instanceof Error ? e.message : '未知错误'}`, 'error');
+      }
+    },
+    [playedMap, addToast]
+  );
+
+  const handleToggleCardFavorite = useCallback(
+    async (item: MediaItem): Promise<void> => {
+      const tid = toTargetId(item);
+      const wasFav = favSet.has(tid);
+      const nextSet = new Set(favSet);
+      if (wasFav) nextSet.delete(tid);
+      else nextSet.add(tid);
+      setFavSet(nextSet);
+      try {
+        const res = await window.electronAPI.toggleFavorite({
+          targetId: tid,
+          provider: item.catalogRef ? 'catalog' : item.serverType || 'jellyfin',
+          serverId: itemSourceIdOf(item),
+          itemId: item.catalogRef ? String(item.catalogRef.itemId) : item.id,
+          title: item.name,
+          imageUrl: item.imageUrl,
+          itemType: item.type,
+          year: item.year,
+          rating: item.rating,
+        });
+        if (!res.ok) throw new Error(res.error.message);
+        addToast(res.data.isFavorite ? '已加入收藏' : '已取消收藏', 'success');
+      } catch (e) {
+        setFavSet(favSet);
+        addToast(`收藏失败: ${e instanceof Error ? e.message : '未知错误'}`, 'error');
+      }
+    },
+    [favSet, toTargetId, addToast]
+  );
+
+  const handleClearItemProgress = useCallback(
+    async (item: MediaItem): Promise<void> => {
+      try {
+        const res = (await window.electronAPI.clearItemProgress({
+          provider: item.catalogRef ? 'catalog' : item.serverType || 'jellyfin',
+          itemId: item.catalogRef ? String(item.catalogRef.itemId) : item.id,
+          sourceId: itemSourceIdOf(item),
+        })) as { ok: boolean; error?: { message: string } };
+        if (!res.ok) throw new Error(res.error?.message ?? '清除失败');
+        setItems((prev) =>
+          prev.map((it) => (it.id === item.id ? { ...it, progress: undefined, catalogProgress: undefined } : it))
+        );
+        setPlayedMap((m) => ({ ...m, [item.id]: false }));
+        addToast('已清除播放进度', 'success');
+      } catch (e) {
+        addToast(`清除失败: ${e instanceof Error ? e.message : '未知错误'}`, 'error');
+      }
+    },
+    [addToast]
+  );
+
+  const handleAddItemsToPlaylist = useCallback(
+    async (playlistId: number, targetItems: MediaItem[]): Promise<void> => {
+      try {
+        const res = (await window.electronAPI.addToVideoPlaylist(
+          playlistId,
+          targetItems.map(toPlaylistInput)
+        )) as { ok: boolean; data?: { added: number }; error?: { message: string } };
+        if (!res.ok) throw new Error(res.error?.message ?? '加入片单失败');
+        const added = res.data?.added ?? 0;
+        setPlaylists((prev) =>
+          prev.map((p) => (p.id === playlistId ? { ...p, itemCount: p.itemCount + added } : p))
+        );
+        addToast(added > 0 ? `已加入 ${added} 项到片单` : '片单中已包含所选内容', 'success');
+      } catch (e) {
+        addToast(`加入片单失败: ${e instanceof Error ? e.message : '未知错误'}`, 'error');
+      }
+    },
+    [toPlaylistInput, addToast]
+  );
+
+  const handleCreatePlaylistAndAdd = useCallback(
+    async (name: string, targetItems: MediaItem[]): Promise<void> => {
+      try {
+        const created = (await window.electronAPI.createVideoPlaylist(name)) as {
+          ok: boolean;
+          data?: VideoPlaylistSummary;
+          error?: { message: string };
+        };
+        if (!created.ok || !created.data) throw new Error(created.error?.message ?? '创建失败');
+        setPlaylists((prev) => [created.data!, ...prev]);
+        await handleAddItemsToPlaylist(created.data.id, targetItems);
+      } catch (e) {
+        addToast(`创建片单失败: ${e instanceof Error ? e.message : '未知错误'}`, 'error');
+      }
+    },
+    [handleAddItemsToPlaylist, addToast]
+  );
+
+  const handleSelectToggle = useCallback(
+    (idx: number, id: string, shiftKey: boolean) => {
+      const prevAnchor = lastSelectedIndexRef.current;
+      lastSelectedIndexRef.current = idx;
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (shiftKey && prevAnchor !== null) {
+          const start = Math.min(prevAnchor, idx);
+          const end = Math.max(prevAnchor, idx);
+          for (let i = start; i <= end; i++) {
+            if (items[i]) next.add(items[i].id);
+          }
+        } else if (next.has(id)) {
+          next.delete(id);
+        } else {
+          next.add(id);
+        }
+        return next;
+      });
+    },
+    [items]
+  );
+
+  const handleBatchMarkPlayed = useCallback(
+    async (played: boolean) => {
+      const selectedItems = items.filter((it) => selectedIds.has(it.id));
+      if (selectedItems.length === 0) return;
+      const prevMap = { ...playedMap };
+      const optimistic: Record<string, boolean> = { ...playedMap };
+      for (const it of selectedItems) optimistic[it.id] = played;
+      setPlayedMap(optimistic);
+      setBatchBusy(true);
+      try {
+        for (const it of selectedItems) {
+          const res = (played
+            ? await window.electronAPI.markItemPlayed({
+                serverId: it.serverId,
+                itemId: it.catalogRef ? String(it.catalogRef.itemId) : it.id,
+                provider: it.catalogRef ? 'catalog' : it.serverType,
+              })
+            : await window.electronAPI.markItemUnplayed({
+                serverId: it.serverId,
+                itemId: it.catalogRef ? String(it.catalogRef.itemId) : it.id,
+                provider: it.catalogRef ? 'catalog' : it.serverType,
+              })) as { ok: boolean; error?: { message: string } };
+          if (!res.ok) throw new Error(res.error?.message ?? '批量操作失败');
+        }
+        addToast(`已将 ${selectedItems.length} 项标记为${played ? '已看' : '未看'}`, 'success');
+      } catch (e) {
+        setPlayedMap(prevMap);
+        addToast(`批量操作失败，已回滚: ${e instanceof Error ? e.message : '未知错误'}`, 'error');
+      } finally {
+        setBatchBusy(false);
+      }
+    },
+    [items, selectedIds, playedMap, addToast]
+  );
+
+  const handleBatchFavorite = useCallback(async () => {
+    const selectedItems = items.filter((it) => selectedIds.has(it.id));
+    if (selectedItems.length === 0) return;
+    const prevFavs = new Set(favSet);
+    const nextFavs = new Set(favSet);
+    const toAdd: MediaItem[] = [];
+    for (const it of selectedItems) {
+      const tid = toTargetId(it);
+      if (!nextFavs.has(tid)) {
+        nextFavs.add(tid);
+        toAdd.push(it);
+      }
+    }
+    setFavSet(nextFavs);
+    setBatchBusy(true);
+    try {
+      for (const it of toAdd) {
+        const res = await window.electronAPI.toggleFavorite({
+          targetId: toTargetId(it),
+          provider: it.catalogRef ? 'catalog' : it.serverType || 'jellyfin',
+          serverId: it.catalogRef ? itemSourceIdOf(it) : it.serverId,
+          itemId: it.catalogRef ? String(it.catalogRef.itemId) : it.id,
+          title: it.name,
+          imageUrl: it.imageUrl,
+          itemType: it.type,
+          year: it.year,
+          rating: it.rating,
+        });
+        if (!res.ok) throw new Error(res.error.message);
+      }
+      addToast(`已收藏 ${selectedItems.length} 项`, 'success');
+    } catch (e) {
+      setFavSet(prevFavs);
+      addToast(`批量收藏失败，已回滚: ${e instanceof Error ? e.message : '未知错误'}`, 'error');
+    } finally {
+      setBatchBusy(false);
+    }
+  }, [items, selectedIds, favSet, toTargetId, addToast]);
+
   const mapItem = useCallback(
     (item: RawItem): MediaItem => {
       const server = serverMapRef.current.get(Number(serverId));
@@ -592,6 +871,13 @@ export default function LibraryBrowse() {
         )) as RawItem[];
         const filteredRaw = filterOnlineItemsFallback(data, filters);
         const page = filteredRaw.map(mapItem);
+        setPlayedMap((prev) => {
+          const next = replace ? {} : { ...prev };
+          for (const raw of filteredRaw) {
+            if (raw.UserData?.Played !== undefined) next[raw.Id] = raw.UserData.Played;
+          }
+          return next;
+        });
         setItems((prev) => (replace ? page : [...prev, ...page]));
         setHasMore(data.length === PAGE_SIZE);
         startIndexRef.current += data.length;
@@ -723,7 +1009,7 @@ export default function LibraryBrowse() {
   );
 
   const handleCatalogPlay = useCallback(
-    async (item: MediaItem) => {
+    async (item: MediaItem, overrideStartPosition?: number) => {
       if (!item.catalogRef) return;
       try {
         const result = (await window.electronAPI.resolvePlayback(item.catalogRef, {})) as ResolvedPlayback;
@@ -734,7 +1020,12 @@ export default function LibraryBrowse() {
         if (!result.data.seekable) {
           addToast('该来源不支持进度拖动，播放与续播正常', 'warning');
         }
-        const resume = result.data.startPosition > 30 ? result.data.startPosition : 0;
+        const resume =
+          overrideStartPosition !== undefined
+            ? overrideStartPosition
+            : result.data.startPosition > 30
+              ? result.data.startPosition
+              : 0;
         await window.electronAPI.playerLoadFile(
           result.data.url,
           resume,
@@ -762,11 +1053,11 @@ export default function LibraryBrowse() {
   );
 
   const handlePlayClick = useCallback(
-    (item: MediaItem) => {
+    (item: MediaItem, startPosition?: number) => {
       if (item.serverType === 'local') {
-        void handleCatalogPlay(item);
+        void handleCatalogPlay(item, startPosition);
       } else {
-        void handleItemPlay(item);
+        void handleItemPlay(item, 'direct', startPosition);
       }
     },
     [handleCatalogPlay, handleItemPlay]
@@ -801,9 +1092,28 @@ export default function LibraryBrowse() {
             <p className="text-xs text-muted-foreground mt-0.5">已加载 {items.length} 项</p>
           )}
         </div>
+        {items.length > 0 && (
+          <button
+            type="button"
+            aria-pressed={batchMode}
+            onClick={() => {
+              setBatchMode((v) => !v);
+              setSelectedIds(new Set());
+              lastSelectedIndexRef.current = null;
+            }}
+            className={`ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border transition-colors focus-ring ${
+              batchMode
+                ? 'bg-primary text-primary-foreground border-primary'
+                : 'bg-card text-foreground border-border hover:bg-accent'
+            }`}
+          >
+            <CheckSquare size={13} />
+            {batchMode ? '退出批量' : '批量管理'}
+          </button>
+        )}
         {isCatalog && (
           <form
-            className="ml-auto flex items-center gap-2"
+            className={`${items.length > 0 ? '' : 'ml-auto '}flex items-center gap-2`}
             onSubmit={(e) => {
               e.preventDefault();
               if (searchText.trim()) runCatalogSearch(searchText);
@@ -939,7 +1249,7 @@ export default function LibraryBrowse() {
             </div>
           ) : (
             <div className={`grid ${GRID_CLASSES[viewMode][gridDensity]}`} data-testid={`library-${viewMode}-view`}>
-              {items.map((item) => (
+              {items.map((item, idx) => (
                 <div key={item.id} className="min-w-0">
                   <PosterCard
                     id={item.id}
@@ -955,6 +1265,17 @@ export default function LibraryBrowse() {
                     showResolutionBadge={showResolutionBadge}
                     showRatingBadge={showRatingBadge}
                     showYear={showYear}
+                    selectable={batchMode}
+                    selected={selectedIds.has(item.id)}
+                    onSelectToggle={(e) => handleSelectToggle(idx, item.id, e.shiftKey)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setContextMenu({ item, x: e.clientX, y: e.clientY });
+                    }}
+                    onOpenMenu={(anchor) => {
+                      const rect = anchor.getBoundingClientRect();
+                      setContextMenu({ item, x: rect.left, y: rect.bottom + 4 });
+                    }}
                     onClick={() => handleItemClick(item)}
                     onPlay={() => handlePlayClick(item)}
                   />
@@ -964,6 +1285,57 @@ export default function LibraryBrowse() {
                 </div>
               ))}
             </div>
+          )}
+
+          {contextMenu && (
+            <CardContextMenu
+              x={contextMenu.x}
+              y={contextMenu.y}
+              title={contextMenu.item.name}
+              isPlayed={Boolean(playedMap[contextMenu.item.id] ?? contextMenu.item.catalogProgress?.isFinished)}
+              isFavorite={favSet.has(toTargetId(contextMenu.item))}
+              playlists={playlists}
+              onClose={() => setContextMenu(null)}
+              onPlayNow={() => handlePlayClick(contextMenu.item)}
+              onPlayFromStart={() => handlePlayClick(contextMenu.item, 0)}
+              onTogglePlayed={() => {
+                const isPlayed = Boolean(playedMap[contextMenu.item.id] ?? contextMenu.item.catalogProgress?.isFinished);
+                void handleTogglePlayed(contextMenu.item, !isPlayed);
+              }}
+              onToggleFavorite={() => void handleToggleCardFavorite(contextMenu.item)}
+              onAddToPlaylist={(pid) => void handleAddItemsToPlaylist(pid, [contextMenu.item])}
+              onCreatePlaylistAndAdd={(name) => void handleCreatePlaylistAndAdd(name, [contextMenu.item])}
+              onClearProgress={() => void handleClearItemProgress(contextMenu.item)}
+            />
+          )}
+
+          {batchMode && (
+            <BatchBar
+              selectedCount={selectedIds.size}
+              totalCount={items.length}
+              playlists={playlists}
+              busy={batchBusy}
+              onSelectAll={() => setSelectedIds(new Set(items.map((it) => it.id)))}
+              onClearSelection={() => setSelectedIds(new Set())}
+              onMarkPlayed={(played) => void handleBatchMarkPlayed(played)}
+              onBatchFavorite={() => void handleBatchFavorite()}
+              onAddToPlaylist={(pid) =>
+                void handleAddItemsToPlaylist(
+                  pid,
+                  items.filter((it) => selectedIds.has(it.id))
+                )
+              }
+              onCreatePlaylistAndAdd={(name) =>
+                void handleCreatePlaylistAndAdd(
+                  name,
+                  items.filter((it) => selectedIds.has(it.id))
+                )
+              }
+              onExit={() => {
+                setBatchMode(false);
+                setSelectedIds(new Set());
+              }}
+            />
           )}
 
           {hasMore && (

@@ -410,6 +410,14 @@ export class JellyfinClient {
     });
   }
 
+  async markPlayed(itemId: string): Promise<void> {
+    await this.client.post(`${this.apiPrefix}/Users/${this.userId}/PlayedItems/${itemId}`);
+  }
+
+  async markUnplayed(itemId: string): Promise<void> {
+    await this.client.delete(`${this.apiPrefix}/Users/${this.userId}/PlayedItems/${itemId}`);
+  }
+
   async reportProgress(
     itemId: string,
     mediaSourceId: string,

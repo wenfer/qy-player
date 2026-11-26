@@ -17,6 +17,8 @@ interface HistoryRecord {
   series_name?: string;
   season_number?: number;
   episode_number?: number;
+  server_id?: number | null;
+  serverName?: string;
   /** Computed at load time from the owning server - not stored in the DB. */
   imageUrl?: string;
 }
@@ -62,9 +64,14 @@ export default function HistoryPage() {
       // (no tag needed - the server returns its current primary image).
       const mapped = (data as HistoryRecord[]).map((r) => {
         if (r.media_type === 'local') return { ...r, imageUrl: undefined };
-        const server = findServerByType(servers, r.media_type);
+        const byId =
+          typeof r.server_id === 'number' && Number.isInteger(r.server_id) && r.server_id > 0
+            ? serverMap.get(r.server_id)
+            : undefined;
+        const server = byId ?? findServerByType(servers, r.media_type);
         return {
           ...r,
+          serverName: server?.name,
           imageUrl: server
             ? buildImageUrl(serverMap, server.id, r.media_type, r.media_id, 'Primary', undefined, 200)
             : undefined,
@@ -105,14 +112,19 @@ export default function HistoryPage() {
     }
   }, [addToast]);
 
-  // Online history records carry no serverId (phase-1 schema): resolve the
-  // single matching active server; when several exist the record is
-  // ambiguous and we refuse to guess (QYP2-015 exact routing).
-  const resolveHistoryServer = useCallback(async (mediaType: string): Promise<number | null> => {
-    const serverMap = await getServerMap();
-    const matches = Array.from(serverMap.values()).filter((s) => s.is_active && s.type === mediaType);
-    return matches.length === 1 ? matches[0].id : null;
-  }, []);
+  // QYP4-003：优先使用 Migration 015 落库的 server_id 精确路由；
+  // 历史存量记录无 server_id 时再退回同类型单服匹配。
+  const resolveHistoryServer = useCallback(
+    async (mediaType: string, recordServerId?: number | null): Promise<number | null> => {
+      const serverMap = await getServerMap();
+      if (typeof recordServerId === 'number' && Number.isInteger(recordServerId) && recordServerId > 0) {
+        if (serverMap.has(recordServerId)) return recordServerId;
+      }
+      const matches = Array.from(serverMap.values()).filter((s) => s.is_active && s.type === mediaType);
+      return matches.length === 1 ? matches[0].id : null;
+    },
+    []
+  );
 
   const handlePlay = useCallback(async (record: HistoryRecord) => {
     if (record.media_type === 'local' && record.path) {
@@ -131,7 +143,7 @@ export default function HistoryPage() {
 
     // Online media: redirect to detail page
     const serverType = record.media_type === 'emby' ? 'emby' : 'jellyfin';
-    const serverId = await resolveHistoryServer(serverType);
+    const serverId = await resolveHistoryServer(serverType, record.server_id);
     if (serverId === null) {
       addToast('无法确定该记录的服务器，请从媒体库进入播放', 'warning');
       return;
@@ -146,7 +158,7 @@ export default function HistoryPage() {
       return;
     }
     const serverType = record.media_type === 'emby' ? 'emby' : 'jellyfin';
-    const serverId = await resolveHistoryServer(serverType);
+    const serverId = await resolveHistoryServer(serverType, record.server_id);
     if (serverId === null) {
       addToast('无法确定该记录的服务器，请从媒体库进入播放', 'warning');
       return;
@@ -213,7 +225,8 @@ export default function HistoryPage() {
           {records.map((record) => {
             const progress = getProgressPercent(record.position, record.duration);
             const isLocal = record.media_type === 'local';
-            const serverLabel = isLocal ? '本地' : record.media_type === 'emby' ? 'Emby' : 'Jellyfin';
+            const baseLabel = isLocal ? '本地' : record.media_type === 'emby' ? 'Emby' : 'Jellyfin';
+            const serverLabel = record.serverName ? `${baseLabel} · ${record.serverName}` : baseLabel;
 
             return (
               <div

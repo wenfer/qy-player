@@ -15,7 +15,9 @@ import {
   X,
   Loader2,
   Heart,
+  ListVideo,
 } from 'lucide-react';
+import VideoPlaylistsTab from './VideoPlaylistsTab';
 import type { LucideIcon } from 'lucide-react';
 import HorizontalRow from '../../components/HorizontalRow';
 import PosterCard from '../../components/PosterCard';
@@ -179,7 +181,7 @@ export default function Home() {
     }
   });
 
-  const [activeTab, setActiveTab] = useState<'home' | 'favorites'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'favorites' | 'playlists'>('home');
   const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
   const [favLoading, setFavLoading] = useState(false);
 
@@ -568,16 +570,18 @@ export default function Home() {
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3 relative">
         <div className="z-10">
           <h1 className="text-xl font-bold tracking-tight">
-            {activeTab === 'home' ? '首页' : '我的收藏'}
+            {activeTab === 'home' ? '首页' : activeTab === 'favorites' ? '我的收藏' : '影视片单'}
           </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
             {activeTab === 'home'
               ? (servers.length > 0 && `已连接 ${servers.length} 个服务器`)
-              : `共 ${favorites.length} 个收藏项目`}
+              : activeTab === 'favorites'
+                ? `共 ${favorites.length} 个收藏项目`
+                : '自定义影视待看片单'}
           </p>
         </div>
 
-        {/* 顶部居中：Tab 切换 首页与收藏 */}
+        {/* 顶部居中：Tab 切换 首页、收藏与片单 */}
         <div className="flex items-center justify-center sm:absolute sm:left-1/2 sm:-translate-x-1/2 z-20 my-1 sm:my-0">
           <div className="flex items-center p-0.5 bg-muted/60 border border-border rounded-lg">
             <button
@@ -624,6 +628,20 @@ export default function Home() {
                   {favorites.length}
                 </span>
               )}
+            </button>
+            <button
+              type="button"
+              data-testid="tab-playlists"
+              aria-label="片单"
+              onClick={() => setActiveTab('playlists')}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors duration-150 ${
+                activeTab === 'playlists'
+                  ? 'bg-card text-foreground shadow-xs font-semibold'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <ListVideo size={13} />
+              <span>片单</span>
             </button>
           </div>
         </div>
@@ -700,7 +718,9 @@ export default function Home() {
         </div>
       </header>
 
-      {activeTab === 'favorites' ? (
+      {activeTab === 'playlists' ? (
+        <VideoPlaylistsTab />
+      ) : activeTab === 'favorites' ? (
         <section aria-label="我的收藏" className="py-2">
           {favLoading && favorites.length === 0 ? (
             <PosterSkeleton count={8} />

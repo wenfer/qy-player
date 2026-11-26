@@ -37,6 +37,7 @@ export class PlaybackStateManager {
   private currentEpisodeNumber: number | null = null;
   private currentMediaSourceId: string | null = null;
   private currentPlaySessionId: string | null = null;
+  private currentServerId: number | null = null;
   private onProgressSaved?: (payload: ProgressSyncPayload) => void | Promise<void>;
   private catalogProgress?: CatalogProgressSink;
   /**
@@ -121,7 +122,8 @@ export class PlaybackStateManager {
     seasonNumber?: number,
     episodeNumber?: number,
     mediaSourceId?: string,
-    playSessionId?: string
+    playSessionId?: string,
+    serverId?: number
   ): void {
     this.currentMediaType = mediaType;
     this.currentMediaId = mediaId;
@@ -133,6 +135,7 @@ export class PlaybackStateManager {
     this.currentMediaSourceId = mediaSourceId ?? null;
     // 服务端播放会话（Sessions/Playing 系列 API 的 PlaySessionId）。
     this.currentPlaySessionId = playSessionId ?? null;
+    this.currentServerId = serverId ?? null;
   }
 
   /**
@@ -170,6 +173,7 @@ export class PlaybackStateManager {
     this.currentEpisodeNumber = null;
     this.currentMediaSourceId = null;
     this.currentPlaySessionId = null;
+    this.currentServerId = null;
   }
 
   getResumePosition(mediaType: string, mediaId: string): number {
@@ -213,6 +217,7 @@ export class PlaybackStateManager {
         seriesName: this.currentSeriesName ?? undefined,
         seasonNumber: this.currentSeasonNumber ?? undefined,
         episodeNumber: this.currentEpisodeNumber ?? undefined,
+        serverId: this.currentServerId ?? undefined,
       });
 
       // WebDAV progress lives in catalog_user_state (the phase-1 CHECK
@@ -234,6 +239,7 @@ export class PlaybackStateManager {
           mediaType: this.currentMediaType,
           mediaId: this.currentMediaId,
           localMediaId: this.currentLocalMediaId ?? undefined,
+          serverRefId: this.currentServerId ?? undefined,
           position,
           duration,
           isFinished,

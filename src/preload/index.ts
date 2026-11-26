@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
-import type { ActionResult, FavoriteInput, FavoriteItem, MediaContext } from '../shared/types';
+import type { ActionResult, FavoriteInput, FavoriteItem, MediaContext, VideoPlaylistItemInput } from '../shared/types';
 import type { AudioChainPayload } from '../main/modules/playback-engine/audio-fx';
 
 /** 桌面歌词窗口事件（main → 歌词窗口）。 */
@@ -120,6 +120,8 @@ const electronAPI = {
   clearHistory: () => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY.CLEAR_HISTORY),
   deleteHistoryItem: (mediaType: string, mediaId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.LIBRARY.DELETE_HISTORY, mediaType, mediaId),
+  clearItemProgress: (args: { provider: string; itemId: string; sourceId?: number }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LIBRARY.CLEAR_ITEM_PROGRESS, args),
 
   // Online
   getLibraries: (serverId?: number) => ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_LIBRARIES, serverId),
@@ -132,6 +134,23 @@ const electronAPI = {
   /** 服务器歌单条目（P2 只读）：歌单 id 必须配它的 serverId。 */
   getServerPlaylistItems: (playlistId: string, serverId: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_PLAYLIST_ITEMS, playlistId, serverId),
+  markItemPlayed: (args: { serverId?: number; itemId: string; provider?: string }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ONLINE.MARK_PLAYED, args),
+  markItemUnplayed: (args: { serverId?: number; itemId: string; provider?: string }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ONLINE.MARK_UNPLAYED, args),
+  // 影视自定义片单（QYP4-003）
+  listVideoPlaylists: () => ipcRenderer.invoke(IPC_CHANNELS.VIDEO_PLAYLIST.LIST),
+  createVideoPlaylist: (name: string) => ipcRenderer.invoke(IPC_CHANNELS.VIDEO_PLAYLIST.CREATE, { name }),
+  renameVideoPlaylist: (id: number, name: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.VIDEO_PLAYLIST.RENAME, { id, name }),
+  deleteVideoPlaylist: (id: number) => ipcRenderer.invoke(IPC_CHANNELS.VIDEO_PLAYLIST.DELETE, { id }),
+  getVideoPlaylistItems: (id: number) => ipcRenderer.invoke(IPC_CHANNELS.VIDEO_PLAYLIST.GET_ITEMS, { id }),
+  addToVideoPlaylist: (id: number, items: VideoPlaylistItemInput[]) =>
+    ipcRenderer.invoke(IPC_CHANNELS.VIDEO_PLAYLIST.ADD_ITEMS, { id, items }),
+  removeFromVideoPlaylist: (id: number, position: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.VIDEO_PLAYLIST.REMOVE_ITEM, { id, position }),
+  reorderVideoPlaylistItem: (id: number, from: number, to: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.VIDEO_PLAYLIST.REORDER, { id, from, to }),
   // Subtitles (QYP2-020)
   pickSubtitleFile: () => ipcRenderer.invoke(IPC_CHANNELS.SUBTITLES.PICK_FILE),
   importSubtitle: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SUBTITLES.IMPORT, input),

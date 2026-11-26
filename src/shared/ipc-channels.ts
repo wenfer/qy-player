@@ -18,6 +18,7 @@ export const IPC_CHANNELS = {
     GET_RECENTLY_PLAYED: 'library:get-recently-played',
     CLEAR_HISTORY: 'library:clear-history',
     DELETE_HISTORY: 'library:delete-history',
+    CLEAR_ITEM_PROGRESS: 'library:clear-item-progress',
   },
   DIAGNOSTICS: {
     SUMMARY: 'diagnostics:summary',
@@ -118,8 +119,21 @@ export const IPC_CHANNELS = {
     GET_ITEMS: 'online:get-items',
     GET_ITEM_DETAILS: 'online:get-item-details',
     GET_GENRES: 'online:get-genres',
+    MARK_PLAYED: 'online:mark-played',
+    MARK_UNPLAYED: 'online:mark-unplayed',
     /** 服务器歌单条目（P2 只读）：`/Playlists/{id}/Items`。 */
     GET_PLAYLIST_ITEMS: 'online:get-playlist-items',
+  },
+  /** 影视自定义片单（QYP4-003，与音乐歌单 playlists 物理隔离）。 */
+  VIDEO_PLAYLIST: {
+    LIST: 'video-playlist:list',
+    CREATE: 'video-playlist:create',
+    RENAME: 'video-playlist:rename',
+    DELETE: 'video-playlist:delete',
+    GET_ITEMS: 'video-playlist:get-items',
+    ADD_ITEMS: 'video-playlist:add-items',
+    REMOVE_ITEM: 'video-playlist:remove-item',
+    REORDER: 'video-playlist:reorder',
   },
   PROGRESS: {
     GET: 'progress:get',

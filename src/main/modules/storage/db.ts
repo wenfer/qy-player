@@ -447,6 +447,44 @@ const MIGRATIONS = [
   CREATE INDEX IF NOT EXISTS idx_catalog_external_ids_item
     ON catalog_external_ids(item_id);
   `,
+
+  // Migration 015 (QYP4-003): 观看历史与进度记录归属 server_id，解决多台同类型服务器路由歧义
+  `
+  ALTER TABLE watch_history ADD COLUMN server_id INTEGER;
+  ALTER TABLE playback_progress ADD COLUMN server_ref_id INTEGER;
+  `,
+
+  // Migration 016 (QYP4-003): 影视自定义片单表（与音乐歌单 playlists 物理隔离）
+  `
+  CREATE TABLE IF NOT EXISTS video_playlists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    created_at INTEGER DEFAULT (unixepoch()),
+    updated_at INTEGER DEFAULT (unixepoch())
+  );
+
+  CREATE TABLE IF NOT EXISTS video_playlist_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    playlist_id INTEGER NOT NULL REFERENCES video_playlists(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    target_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    server_id INTEGER,
+    item_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    image_url TEXT,
+    item_type TEXT DEFAULT 'Movie',
+    year INTEGER,
+    rating REAL,
+    series_name TEXT,
+    season_number INTEGER,
+    episode_number INTEGER,
+    added_at INTEGER DEFAULT (unixepoch()),
+    UNIQUE(playlist_id, position)
+  );
+  CREATE INDEX IF NOT EXISTS idx_video_playlist_items_pos
+    ON video_playlist_items(playlist_id, position);
+  `,
 ];
 
 
@@ -553,6 +591,7 @@ export interface Storage {
     mediaType: string;
     mediaId: string;
     localMediaId?: number;
+    serverRefId?: number;
     position: number;
     duration?: number;
     isFinished?: boolean;
@@ -579,6 +618,7 @@ export interface Storage {
     seriesName?: string;
     seasonNumber?: number;
     episodeNumber?: number;
+    serverId?: number;
   }): void;
   getWatchHistory(limit?: number, opts?: { localOnly?: boolean }): Array<{
     media_type: string;
@@ -592,6 +632,7 @@ export interface Storage {
     series_name?: string;
     season_number?: number;
     episode_number?: number;
+    server_id?: number | null;
   }>;
   clearWatchHistory(): void;
   deleteWatchHistory(mediaType: string, mediaId: string): void;
@@ -691,17 +732,19 @@ export function createStorage(db: Database.Database): Storage {
             position = ?,
             duration = COALESCE(?, duration),
             is_finished = ?,
+            server_ref_id = COALESCE(?, server_ref_id),
             updated_at = unixepoch()
           WHERE id = ?
-        `).run(progress.position, progress.duration ?? null, progress.isFinished ? 1 : 0, existing.id);
+        `).run(progress.position, progress.duration ?? null, progress.isFinished ? 1 : 0, progress.serverRefId ?? null, existing.id);
       } else {
         db.prepare(`
-          INSERT INTO playback_progress (media_type, local_media_id, server_id, position, duration, is_finished)
-          VALUES (?, ?, ?, ?, ?, ?)
+          INSERT INTO playback_progress (media_type, local_media_id, server_id, server_ref_id, position, duration, is_finished)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
         `).run(
           progress.mediaType,
           progress.localMediaId ?? null,
           progress.mediaType === 'local' ? null : progress.mediaId,
+          progress.serverRefId ?? null,
           progress.position,
           progress.duration ?? null,
           progress.isFinished ? 1 : 0
@@ -751,8 +794,8 @@ export function createStorage(db: Database.Database): Storage {
     addWatchHistory(item) {
       // Upsert: one row per media, update position/time on re-watch
       db.prepare(`
-        INSERT INTO watch_history (media_type, media_id, title, poster_url, path, position, duration, series_name, season_number, episode_number)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO watch_history (media_type, media_id, title, poster_url, path, position, duration, series_name, season_number, episode_number, server_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(media_type, media_id) DO UPDATE SET
           title = excluded.title,
           poster_url = COALESCE(excluded.poster_url, poster_url),
@@ -762,6 +805,7 @@ export function createStorage(db: Database.Database): Storage {
           series_name = COALESCE(excluded.series_name, series_name),
           season_number = COALESCE(excluded.season_number, season_number),
           episode_number = COALESCE(excluded.episode_number, episode_number),
+          server_id = COALESCE(excluded.server_id, server_id),
           watched_at = unixepoch()
       `).run(
         item.mediaType,
@@ -773,7 +817,8 @@ export function createStorage(db: Database.Database): Storage {
         item.duration ?? null,
         item.seriesName ?? null,
         item.seasonNumber ?? null,
-        item.episodeNumber ?? null
+        item.episodeNumber ?? null,
+        item.serverId ?? null
       );
     },
 
@@ -884,7 +929,7 @@ export function createStorage(db: Database.Database): Storage {
     getWatchHistory(limit = 20, opts?: { localOnly?: boolean }) {
       const localFilter = opts?.localOnly ? 'WHERE path IS NOT NULL' : '';
       return db.prepare(`
-        SELECT media_type, media_id, title, poster_url, path, position, duration, watched_at, series_name, season_number, episode_number
+        SELECT media_type, media_id, title, poster_url, path, position, duration, watched_at, series_name, season_number, episode_number, server_id
         FROM watch_history
         ${localFilter}
         ORDER BY watched_at DESC
@@ -901,6 +946,7 @@ export function createStorage(db: Database.Database): Storage {
         series_name?: string;
         season_number?: number;
         episode_number?: number;
+        server_id?: number | null;
       }>;
     },
 

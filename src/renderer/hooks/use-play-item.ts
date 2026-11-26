@@ -30,7 +30,11 @@ interface ResolveResult {
 export function usePlayItem() {
   const addToast = useToastStore((s) => s.addToast);
 
-  const playItem = useCallback(async (item: MediaItem, mode: 'direct' | 'transcode' = 'direct') => {
+  const playItem = useCallback(async (
+    item: MediaItem,
+    mode: 'direct' | 'transcode' = 'direct',
+    overrideStartPosition?: number
+  ) => {
     useStartingPlaybackStore.getState().start({ targetId: item.id, title: item.name, mode });
     try {
       let result: ResolveResult;
@@ -54,9 +58,15 @@ export function usePlayItem() {
         return;
       }
       const resolved = result.data;
+      const startPos =
+        overrideStartPosition !== undefined
+          ? overrideStartPosition
+          : resolved.startPosition > 0
+            ? resolved.startPosition
+            : undefined;
       await window.electronAPI.playerLoadFile(
         resolved.url,
-        resolved.startPosition > 0 ? resolved.startPosition : undefined,
+        startPos,
         undefined,
         resolved.mediaContext,
         resolved.streamSessionId

@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { Play, Star } from 'lucide-react';
+import { Check, MoreHorizontal, Play, Star } from 'lucide-react';
 import { episodeCode } from '../../utils/media-card';
 
 interface PosterCardProps {
@@ -17,6 +17,11 @@ interface PosterCardProps {
   showResolutionBadge?: boolean;
   showRatingBadge?: boolean;
   showYear?: boolean;
+  selectable?: boolean;
+  selected?: boolean;
+  onSelectToggle?: (e: React.MouseEvent | React.KeyboardEvent) => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
+  onOpenMenu?: (anchorEl: HTMLElement) => void;
   /** 剧集条目才有的三项：用来显示 SxxExx 与剧名。 */
   seriesName?: string;
   seasonNumber?: number;
@@ -51,6 +56,11 @@ const PosterCard = memo(function PosterCard({
   showResolutionBadge = true,
   showRatingBadge = true,
   showYear = true,
+  selectable = false,
+  selected = false,
+  onSelectToggle,
+  onContextMenu,
+  onOpenMenu,
   seriesName,
   seasonNumber,
   episodeNumber,
@@ -70,15 +80,29 @@ const PosterCard = memo(function PosterCard({
 
   return (
     <article
-      className="group relative rounded-lg overflow-hidden cursor-pointer bg-card border border-border hover:border-primary/40 transition-colors duration-150"
-      onClick={onClick}
+      className={`group relative rounded-lg overflow-hidden cursor-pointer bg-card border transition-colors duration-150 ${
+        selected ? 'border-primary ring-2 ring-primary/40' : 'border-border hover:border-primary/40'
+      }`}
+      onClick={(e) => {
+        if (selectable && onSelectToggle) {
+          onSelectToggle(e);
+          return;
+        }
+        onClick?.();
+      }}
+      onContextMenu={onContextMenu}
       tabIndex={0}
       role="button"
+      aria-pressed={selectable ? selected : undefined}
       aria-label={`${name}, ${TYPE_LABELS[type] || type}${code ? `, ${code}` : ''}${year ? `, ${year}年` : ''}`}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onClick?.();
+          if (selectable && onSelectToggle) {
+            onSelectToggle(e);
+          } else {
+            onClick?.();
+          }
         }
       }}
     >
@@ -100,8 +124,37 @@ const PosterCard = memo(function PosterCard({
           </div>
         )}
 
+        {/* 批量选择勾选框 */}
+        {selectable && (
+          <span
+            aria-hidden="true"
+            className={`absolute top-1.5 left-1.5 z-20 w-5 h-5 rounded-md border flex items-center justify-center transition-colors ${
+              selected
+                ? 'bg-primary border-primary text-primary-foreground'
+                : 'bg-black/55 border-white/70 text-transparent'
+            }`}
+          >
+            <Check size={12} strokeWidth={3} />
+          </span>
+        )}
+
+        {/* 键盘/悬停可达的更多菜单按钮（放在播放按钮之前，保持播放按钮位于卡片末尾） */}
+        {!selectable && onOpenMenu && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenMenu(e.currentTarget);
+            }}
+            aria-label={`更多操作 ${name}`}
+            className="absolute bottom-1.5 right-1.5 z-20 p-1 rounded-md bg-black/75 text-white opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity focus-ring"
+          >
+            <MoreHorizontal size={13} />
+          </button>
+        )}
+
         {/* Hover overlay with play button */}
-        {onPlay && (
+        {!selectable && onPlay && (
           <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity flex items-center justify-center">
             <button
               onClick={(e) => {
