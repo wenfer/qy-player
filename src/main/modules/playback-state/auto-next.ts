@@ -93,6 +93,14 @@ export function wireAutoNext(
 
 export interface AutoNextOptions {
   countdownMs?: number;
+  /** 动态倒计时毫秒（QYP4-016：3~15s 可配置）；缺省退回 countdownMs。 */
+  getCountdownMs?: () => number;
+  /** 睡眠定时为播完本集停止时返回 true 并阻断连播。 */
+  isBlockedBySleep?: () => boolean;
+  /** 被睡眠定时阻断时的回调（暂停当前项并通知渲染层）。 */
+  onBlockedBySleep?: () => void;
+  /** 倒计时每秒回调（用于同步 MPV OSD 提示）。 */
+  onCountdownTick?: (secondsLeft: number, media: AutoNextMediaSnapshot) => void;
   /** 设置开关（app_config playback.autoNext）；每秒可变，读取实时。 */
   isEnabled: () => boolean;
   /** 事件广播（main → renderer）。 */
@@ -103,27 +111,38 @@ export interface AutoNextOptions {
 }
 
 const DEFAULT_COUNTDOWN_MS = 5000;
+const MIN_COUNTDOWN_MS = 3000;
+const MAX_COUNTDOWN_MS = 15000;
+
+export function clampAutoNextSeconds(raw: unknown): number {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(n)) return 5;
+  return Math.min(15, Math.max(3, Math.round(n)));
+}
 
 export class AutoNextController {
   private readonly options: Required<Pick<AutoNextOptions, 'countdownMs' | 'isEnabled' | 'broadcast'>> &
-    Pick<AutoNextOptions, 'now' | 'setTimer' | 'clearTimer'>;
+    Omit<AutoNextOptions, 'countdownMs' | 'isEnabled' | 'broadcast'>;
   /** 当前去重锚点：同一 media 的重复 eof 被忽略；loadfile 换 media 后重置。 */
   private pendingMediaId: string | null = null;
   private pendingMedia: AutoNextMediaSnapshot | null = null;
   private timerHandle: unknown = null;
+  private tickHandle: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: AutoNextOptions) {
     this.options = {
+      ...options,
       countdownMs: options.countdownMs ?? DEFAULT_COUNTDOWN_MS,
       isEnabled: options.isEnabled,
       broadcast: options.broadcast,
-      now: options.now,
-      setTimer: options.setTimer,
-      clearTimer: options.clearTimer,
     };
   }
 
   private currentMedia: AutoNextMediaSnapshot | null = null;
+
+  isPending(): boolean {
+    return this.timerHandle !== null;
+  }
 
   /**
    * loadfile 成功后调用：新 media 重置去重锚点。倒计时中手动换集时
@@ -143,6 +162,12 @@ export class AutoNextController {
 
   /** 自然 EOF。只有「当前 media 是剧集单集」才可能进入倒计时。 */
   handleEof(): void {
+    if (this.options.isBlockedBySleep?.()) {
+      this.clearPending();
+      this.options.onBlockedBySleep?.();
+      this.options.broadcast({ type: 'cancelled', reason: 'setting' });
+      return;
+    }
     const media = this.currentMedia;
     if (!media) return;
     if (media.seasonNumber == null || media.episodeNumber == null || !media.seriesName) {
@@ -158,16 +183,39 @@ export class AutoNextController {
       this.options.broadcast({ type: 'ignored', reason: 'duplicate' });
       return;
     }
+    const rawMs = this.options.getCountdownMs ? this.options.getCountdownMs() : this.options.countdownMs;
+    const durationMs = this.options.getCountdownMs
+      ? Math.min(MAX_COUNTDOWN_MS, Math.max(MIN_COUNTDOWN_MS, Math.round(rawMs)))
+      : rawMs;
+    let remainingSec = Math.max(1, Math.round(durationMs / 1000));
     this.pendingMediaId = media.mediaId;
     this.pendingMedia = media;
-    this.options.broadcast({ type: 'countdown', seconds: Math.round(this.options.countdownMs / 1000), media });
+    this.options.broadcast({ type: 'countdown', seconds: remainingSec, media });
+    if (this.options.onCountdownTick) {
+      this.options.onCountdownTick(remainingSec, media);
+      this.tickHandle = setInterval(() => {
+        remainingSec = Math.max(0, remainingSec - 1);
+        if (remainingSec > 0 && this.pendingMedia) {
+          this.options.onCountdownTick?.(remainingSec, this.pendingMedia);
+        }
+      }, 1000);
+    }
     const setTimer = this.options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
     this.timerHandle = setTimer(() => {
       this.timerHandle = null;
       const snapshot = this.pendingMedia;
       this.clearPending();
       if (snapshot) this.options.broadcast({ type: 'fire', media: snapshot });
-    }, this.options.countdownMs);
+    }, durationMs);
+  }
+
+  /** 倒计时中立即确认切集（如 MPV 窗内按 Enter）。 */
+  fireNow(): boolean {
+    if (this.timerHandle === null || !this.pendingMedia) return false;
+    const snapshot = this.pendingMedia;
+    this.clearPending();
+    this.options.broadcast({ type: 'fire', media: snapshot });
+    return true;
   }
 
   /** 取消（用户点取消 / renderer 判定无下一集）。 */
@@ -178,6 +226,10 @@ export class AutoNextController {
   }
 
   private clearPending(): void {
+    if (this.tickHandle !== null) {
+      clearInterval(this.tickHandle);
+      this.tickHandle = null;
+    }
     if (this.timerHandle !== null) {
       const clearTimer = this.options.clearTimer ?? ((handle: unknown) => clearTimeout(handle as NodeJS.Timeout));
       clearTimer(this.timerHandle);

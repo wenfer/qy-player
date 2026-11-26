@@ -16,8 +16,9 @@ import ThemeSettings from './ThemeSettings';
  */
 
 /** 睡眠定时档位（分钟）；0 = 关闭。跨页共享的当前档位来自 store。 */
-const SLEEP_OPTIONS: Array<{ minutes: number; label: string }> = [
+const SLEEP_OPTIONS: Array<{ minutes: number | 'end-of-item'; label: string }> = [
   { minutes: 0, label: '关闭' },
+  { minutes: 'end-of-item', label: '播完本曲' },
   { minutes: 15, label: '15 分钟' },
   { minutes: 30, label: '30 分钟' },
   { minutes: 45, label: '45 分钟' },
@@ -57,9 +58,16 @@ export default function MusicSettings() {
   // 睡眠定时（P2）：状态在 store（跨页共享，主进程为权威）
   const sleep = useSleepTimerStore();
   const setSleepMinutes = useCallback(
-    async (minutes: number): Promise<void> => {
+    async (minutes: number | 'end-of-item'): Promise<void> => {
       await useSleepTimerStore.getState().setMinutes(minutes);
-      addToast(minutes > 0 ? `已设置 ${minutes} 分钟后暂停播放` : '已取消睡眠定时', 'success');
+      addToast(
+        minutes === 'end-of-item'
+          ? '已设为播完当前曲目后暂停播放'
+          : minutes > 0
+            ? `已设置 ${minutes} 分钟后暂停播放`
+            : '已取消睡眠定时',
+        'success'
+      );
     },
     [addToast]
   );
@@ -379,23 +387,33 @@ export default function MusicSettings() {
             到点暂停播放，音乐与视频通用（仅本次运行有效）
           </span>
           <div className="flex flex-wrap gap-1.5 ml-auto">
-            {SLEEP_OPTIONS.map((opt) => (
-              <button
-                key={opt.minutes}
-                type="button"
-                onClick={() => void setSleepMinutes(opt.minutes)}
-                aria-pressed={opt.minutes === 0 ? !sleep.active : sleep.active && sleep.minutes === opt.minutes}
-                className={tabButtonClass(
-                  opt.minutes === 0 ? !sleep.active : sleep.active && sleep.minutes === opt.minutes
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
+            {SLEEP_OPTIONS.map((opt) => {
+              const active =
+                opt.minutes === 0
+                  ? !sleep.active
+                  : opt.minutes === 'end-of-item'
+                    ? sleep.active && sleep.mode === 'end-of-item'
+                    : sleep.active && sleep.minutes === opt.minutes;
+              return (
+                <button
+                  key={String(opt.minutes)}
+                  type="button"
+                  onClick={() => void setSleepMinutes(opt.minutes)}
+                  aria-pressed={active}
+                  className={tabButtonClass(active)}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
           {sleep.active && (
             <div className="w-full flex items-center gap-2 pt-2 border-t border-border">
-              <span className="text-xs">剩余 {formatRemaining(sleep.remainingMs)}</span>
+              <span className="text-xs">
+                {sleep.mode === 'end-of-item'
+                  ? '播完本曲后自动暂停'
+                  : `剩余 ${formatRemaining(sleep.remainingMs)}`}
+              </span>
               <button
                 type="button"
                 onClick={() => void setSleepMinutes(0)}

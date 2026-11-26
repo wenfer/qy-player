@@ -45,6 +45,7 @@ describe('sleep timer (P2)', () => {
   it('starts inactive', () => {
     expect(makeTimer().state()).toEqual({
       active: false,
+      mode: null,
       minutes: null,
       expiresAt: null,
       remainingMs: null,
@@ -56,6 +57,7 @@ describe('sleep timer (P2)', () => {
     expect(t.set(30)).toBe(30);
     expect(t.state()).toEqual({
       active: true,
+      mode: 'minutes',
       minutes: 30,
       expiresAt: now + 30 * 60_000,
       remainingMs: 30 * 60_000,
@@ -72,7 +74,7 @@ describe('sleep timer (P2)', () => {
     advance(15 * 60_000);
     expect(onExpire).toHaveBeenCalledTimes(1);
     // 一次性：到点后不再有状态残留，也不会再次触发
-    expect(t.state()).toEqual({ active: false, minutes: null, expiresAt: null, remainingMs: null });
+    expect(t.state()).toEqual({ active: false, mode: null, minutes: null, expiresAt: null, remainingMs: null });
     advance(60 * 60_000);
     expect(onExpire).toHaveBeenCalledTimes(1);
   });

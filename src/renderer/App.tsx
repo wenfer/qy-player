@@ -23,6 +23,7 @@ import StartingPlaybackHUD from './components/StartingPlaybackHUD';
 import WindowProfileHost from './components/WindowProfileHost';
 import EpisodeShortcutHost from './components/EpisodeShortcutHost';
 import GlobalSearchModal from './components/GlobalSearchModal';
+import AudioOnlyBanner from './components/AudioOnlyBanner';
 import { useAppModeStore } from './stores/app-mode-store';
 import NextEpisodeCountdown from './components/NextEpisodeCountdown';
 import { useSleepTimerStore } from './stores/sleep-timer-store';
@@ -181,6 +182,7 @@ function Shell() {
             mode === 'video' ? 'ml-48' : ''
           } ${mode === 'music' && musicSession ? 'pb-40' : ''}`}
         >
+          {mode === 'video' && <AudioOnlyBanner />}
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/detail/:type/:serverId/:id" element={<Detail />} />

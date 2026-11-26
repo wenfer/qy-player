@@ -93,6 +93,7 @@ export class SkipController {
     private opts: {
       isEnabled: SkipEnabledFn;
       onSkip: (action: SkipAction) => void;
+      getDefaultSkipSec?: () => { introSec: number; outroSec: number };
     }
   ) {}
 
@@ -117,13 +118,53 @@ export class SkipController {
   onTime(position: number, duration?: number): SkipAction | null {
     if (this.activeKey === null) return null;
     const segments = this.store.get(this.activeKey);
-    if (!segments) return null;
-    const action = resolveSkipAction(segments, position, duration);
-    if (!action) return null;
-    if (this.fired.has(action.type)) return null;
-    if (!this.opts.isEnabled(action.type)) return null;
-    this.fired.add(action.type);
-    this.opts.onSkip(action);
-    return action;
+    if (segments && segments.length > 0) {
+      const action = resolveSkipAction(segments, position, duration);
+      if (action) {
+        if (!this.fired.has(action.type) && this.opts.isEnabled(action.type)) {
+          this.fired.add(action.type);
+          this.opts.onSkip(action);
+          return action;
+        }
+        return null;
+      }
+    }
+    // 全局默认片头/片尾跳过秒数兜底（仅当服务端/本剧没有显式配置该类型分段时生效）
+    const defaults = this.opts.getDefaultSkipSec?.();
+    if (!defaults) return null;
+    const hasExplicitIntro = Boolean(segments?.some((s) => s.type === 'intro'));
+    const hasExplicitOutro = Boolean(segments?.some((s) => s.type === 'outro'));
+    if (
+      !hasExplicitIntro &&
+      defaults.introSec > 0 &&
+      !this.fired.has('intro') &&
+      this.opts.isEnabled('intro') &&
+      position >= 0 &&
+      position < defaults.introSec - EDGE_MARGIN
+    ) {
+      const action: SkipAction = { type: 'intro', seekTo: defaults.introSec };
+      this.fired.add('intro');
+      this.opts.onSkip(action);
+      return action;
+    }
+    if (
+      !hasExplicitOutro &&
+      defaults.outroSec > 0 &&
+      duration !== undefined &&
+      duration > defaults.outroSec + 10 &&
+      !this.fired.has('outro') &&
+      this.opts.isEnabled('outro') &&
+      position >= duration - defaults.outroSec &&
+      position < duration - EDGE_MARGIN
+    ) {
+      const action: SkipAction = {
+        type: 'outro',
+        seekTo: Math.max(position + 1, duration - 0.8),
+      };
+      this.fired.add('outro');
+      this.opts.onSkip(action);
+      return action;
+    }
+    return null;
   }
 }

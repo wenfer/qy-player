@@ -18,6 +18,10 @@ export const IPC_CHANNELS = {
     /** 动态切换播放清晰度档位（6 档）与状态查询。 */
     SET_QUALITY: 'player:set-quality',
     GET_QUALITY: 'player:get-quality',
+    /** 纯听剧省电模式（QYP4-016：vid=no + force-window=no 动态切换与状态推送）。 */
+    SET_AUDIO_ONLY: 'player:set-audio-only',
+    GET_AUDIO_ONLY: 'player:get-audio-only',
+    ON_AUDIO_ONLY_CHANGE: 'player:on-audio-only-change',
   },
   LIBRARY: {
     OPEN_FILE: 'library:open-file',

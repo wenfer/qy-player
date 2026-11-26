@@ -9,6 +9,7 @@ import { useMusicPlaybackStore } from './music-playback-store';
 
 export interface SleepTimerStoreState {
   active: boolean;
+  mode: 'minutes' | 'end-of-item' | null;
   /** 已设置的分钟数；未启用为 null。 */
   minutes: number | null;
   /** 触发时刻（epoch ms）；未启用为 null。 */
@@ -16,8 +17,8 @@ export interface SleepTimerStoreState {
   /** 剩余毫秒；未启用为 null。 */
   remainingMs: number | null;
   init: () => Promise<void>;
-  /** 设置分钟数；0 = 关闭。 */
-  setMinutes: (minutes: number) => Promise<void>;
+  /** 设置分钟数或 'end-of-item'；0 = 关闭。 */
+  setMinutes: (minutes: number | 'end-of-item') => Promise<void>;
 }
 
 let tickHandle: ReturnType<typeof setInterval> | null = null;
@@ -36,6 +37,7 @@ export function formatRemaining(ms: number | null): string {
 
 export const useSleepTimerStore = create<SleepTimerStoreState>((set, get) => ({
   active: false,
+  mode: null,
   minutes: null,
   expiresAt: null,
   remainingMs: null,
@@ -45,7 +47,13 @@ export const useSleepTimerStore = create<SleepTimerStoreState>((set, get) => ({
     if (!bridgeAttached) {
       bridgeAttached = true;
       window.electronAPI.onSleepTimerExpired(() => {
-        useSleepTimerStore.setState({ active: false, minutes: null, expiresAt: null, remainingMs: null });
+        useSleepTimerStore.setState({
+          active: false,
+          mode: null,
+          minutes: null,
+          expiresAt: null,
+          remainingMs: null,
+        });
         // renderer 引擎的音乐不受 mpv 暂停影响，需要自己停
         const music = useMusicPlaybackStore.getState();
         if (music.engine === 'webaudio') music.pause();
@@ -55,6 +63,7 @@ export const useSleepTimerStore = create<SleepTimerStoreState>((set, get) => ({
     if (res?.data) {
       set({
         active: res.data.active === true,
+        mode: res.data.mode ?? null,
         minutes: res.data.minutes ?? null,
         expiresAt: res.data.expiresAt ?? null,
         remainingMs: res.data.remainingMs ?? null,
@@ -66,6 +75,7 @@ export const useSleepTimerStore = create<SleepTimerStoreState>((set, get) => ({
   setMinutes: async (minutes) => {
     const res = (await window.electronAPI.setSleepTimer(minutes)) as {
       data?: {
+        mode?: 'minutes' | 'end-of-item' | null;
         minutes?: number | null;
         active?: boolean;
         expiresAt?: number | null;
@@ -74,6 +84,7 @@ export const useSleepTimerStore = create<SleepTimerStoreState>((set, get) => ({
     };
     set({
       active: res?.data?.active === true,
+      mode: res?.data?.mode ?? null,
       minutes: res?.data?.minutes ?? null,
       expiresAt: res?.data?.expiresAt ?? null,
       remainingMs: res?.data?.remainingMs ?? null,

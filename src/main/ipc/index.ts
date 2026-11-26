@@ -358,8 +358,25 @@ export function registerIpcHandlers(
   // saver, so the final progress save always runs before the countdown
   // starts (EventEmitter listener order). markLoaded is called from the
   // LOAD_FILE handlers; the renderer owns "is there a next episode".
+  const readCountdownMs = (): number => {
+    const raw = decodeConfigValue(storage.getConfig('playback.autoNextCountdownSec'));
+    const sec = typeof raw === 'number' && Number.isFinite(raw) ? Math.min(15, Math.max(3, Math.round(raw))) : 5;
+    return sec * 1000;
+  };
+
   const autoNext = new AutoNextController({
+    getCountdownMs: readCountdownMs,
     isEnabled: () => storage.getConfig('playback.autoNext') !== 'false',
+    isBlockedBySleep: () => sleepTimer.isEndOfItem(),
+    onBlockedBySleep: () => {
+      sleepTimer.consumeEndOfItem();
+    },
+    onCountdownTick: (secondsLeft) => {
+      void player.showText(
+        `即将播放下一集 (${secondsLeft}s) · Enter 立即切集 · Esc 取消`,
+        1200
+      );
+    },
     broadcast: (event) => {
       const win = getMainWindow?.();
       if (win && !win.isDestroyed()) {
@@ -376,6 +393,20 @@ export function registerIpcHandlers(
       type === 'intro'
         ? storage.getConfig('playback.skipIntro') !== 'false'
         : storage.getConfig('playback.skipOutro') === 'true',
+    getDefaultSkipSec: () => {
+      const rawIntro = decodeConfigValue(storage.getConfig('playback.defaultIntroSec'));
+      const rawOutro = decodeConfigValue(storage.getConfig('playback.defaultOutroSec'));
+      return {
+        introSec:
+          typeof rawIntro === 'number' && Number.isFinite(rawIntro)
+            ? Math.min(300, Math.max(0, rawIntro))
+            : 0,
+        outroSec:
+          typeof rawOutro === 'number' && Number.isFinite(rawOutro)
+            ? Math.min(300, Math.max(0, rawOutro))
+            : 0,
+      };
+    },
     onSkip: ({ type, seekTo }) => {
       void player.seek(seekTo).catch(() => {});
       void player.showText(type === 'intro' ? '已跳过片头' : '已跳过片尾');
@@ -640,9 +671,53 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.SLEEP.GET_STATE, () => ok(sleepTimer.state()));
 
-  ipcMain.handle(IPC_CHANNELS.SLEEP.SET, (_event, args: { minutes?: number }) => {
+  ipcMain.handle(IPC_CHANNELS.SLEEP.SET, (_event, args: { minutes?: number | 'end-of-item' }) => {
     sleepTimer.set(args?.minutes);
     return ok(sleepTimer.state());
+  });
+
+  // 纯听剧省电模式（QYP4-016）：动态切换视频渲染 vid=no/auto，保持音频与 10s 进度同步
+  let audioOnlyVideoMode = false;
+  const setAudioOnlyVideoMode = async (enabled: boolean): Promise<boolean> => {
+    const snap = playbackStateManager?.getMediaSnapshot();
+    if (enabled && (!player.isReady() || isMpvMusicActive() || !snap)) {
+      return false;
+    }
+    audioOnlyVideoMode = Boolean(enabled);
+    if (player.isReady() && !isMpvMusicActive()) {
+      await player.setVideoWindowForMusic(audioOnlyVideoMode);
+      await player.showText(
+        audioOnlyVideoMode ? '已进入纯听剧省电模式（可在主窗口恢复画面）' : '已恢复视频画面播放',
+        1800
+      );
+    }
+    const win = getMainWindow?.();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(IPC_CHANNELS.PLAYER.ON_AUDIO_ONLY_CHANGE, {
+        active: audioOnlyVideoMode,
+        title: snap?.title ?? null,
+      });
+    }
+    return true;
+  };
+
+  ipcMain.handle(IPC_CHANNELS.PLAYER.GET_AUDIO_ONLY, () => {
+    const snap = playbackStateManager?.getMediaSnapshot();
+    const hasActiveVideo = Boolean(player.isReady() && !isMpvMusicActive() && snap);
+    return ok({
+      active: audioOnlyVideoMode && hasActiveVideo,
+      hasActiveVideo,
+      title: snap?.title ?? null,
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PLAYER.SET_AUDIO_ONLY, async (_event, enabled: boolean) => {
+    const snap = playbackStateManager?.getMediaSnapshot();
+    if (enabled && (!player.isReady() || isMpvMusicActive() || !snap)) {
+      return err('UNAVAILABLE', '当前没有正在播放的视频');
+    }
+    await setAudioOnlyVideoMode(Boolean(enabled));
+    return ok({ active: audioOnlyVideoMode });
   });
 
   // 精简模式浮窗（QYP3-035）：主窗口原地缩小/复原（renderer 侧 state 由
@@ -1814,6 +1889,60 @@ export function registerIpcHandlers(
         storage.setConfig('playback.videoPanscan', encodeConfigValue(next));
         await player.setProperty('panscan', next ? 1.0 : 0).catch(() => {});
         await player.showText(next ? '超宽屏裁切: 铺满' : '超宽屏裁切: 原比', 1500);
+      } else if (cmd === 'qy-open-power-sleep-menu') {
+        const curSleep = sleepTimer.state();
+        await player.sendUoscMenu({
+          type: 'qy-power-sleep',
+          title: '睡眠定时与省电模式 (Z)',
+          items: [
+            {
+              title: audioOnlyVideoMode ? '关闭纯听剧模式（恢复视频画面）' : '开启纯听剧省电模式 (vid=no)',
+              hint: audioOnlyVideoMode ? '开启中' : '关闭',
+              active: audioOnlyVideoMode,
+              value: ['script-message', 'qy-toggle-audio-only'],
+            },
+            {
+              title: '睡眠定时：关闭',
+              active: !curSleep.active,
+              value: ['script-message', 'qy-set-sleep', '0'],
+            },
+            {
+              title: '睡眠定时：播完本集自动停播',
+              active: curSleep.active && curSleep.mode === 'end-of-item',
+              value: ['script-message', 'qy-set-sleep', 'end-of-item'],
+            },
+            ...[15, 30, 60].map((min) => ({
+              title: `睡眠定时：${min} 分钟`,
+              active: curSleep.active && curSleep.minutes === min,
+              value: ['script-message', 'qy-set-sleep', String(min)],
+            })),
+          ],
+        });
+      } else if (cmd === 'qy-set-sleep' && args[1] !== undefined) {
+        const raw = args[1] === 'end-of-item' ? 'end-of-item' : Number(args[1]);
+        sleepTimer.set(raw);
+        const st = sleepTimer.state();
+        await player.showText(
+          !st.active
+            ? '已关闭睡眠定时'
+            : st.mode === 'end-of-item'
+              ? '睡眠定时：播完本集后自动停播'
+              : `睡眠定时：${st.minutes} 分钟后暂停`,
+          1800
+        );
+      } else if (cmd === 'qy-toggle-audio-only') {
+        await setAudioOnlyVideoMode(!audioOnlyVideoMode);
+      } else if (cmd === 'qy-mpv-escape') {
+        if (autoNext.isPending()) {
+          autoNext.cancel('user');
+          await player.showText('已取消自动连播', 1500);
+        } else {
+          await player.setProperty('fullscreen', false).catch(() => {});
+        }
+      } else if (cmd === 'qy-mpv-enter') {
+        if (autoNext.isPending()) {
+          autoNext.fireNow();
+        }
       }
     } catch {
       // client-message 容错
@@ -1975,6 +2104,13 @@ export function registerIpcHandlers(
       }
     } else {
       await applyVideoTuningToMpv();
+      if (audioOnlyVideoMode) {
+        audioOnlyVideoMode = false;
+        const win = getMainWindow?.();
+        if (win && !win.isDestroyed()) {
+          win.webContents.send(IPC_CHANNELS.PLAYER.ON_AUDIO_ONLY_CHANGE, { active: false, title: null });
+        }
+      }
       // QYP3-026：非音乐加载即结束音乐会话。否则音乐控制条会一直挂在
       // 视频上，且 renderer 引擎的音乐还在继续出声（两者同时播放）。
       if (isMusicSessionActive()) {
