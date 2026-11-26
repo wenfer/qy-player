@@ -111,6 +111,9 @@ export const MPV_FIXED_SHORTCUTS: Array<{ keys: string; label: string }> = [
   { keys: 'S', label: '双语副字幕与延迟菜单' },
   { keys: 'Q', label: '清晰度档位菜单' },
   { keys: 'b / B', label: '当前时间点添加书签 / 打开书签菜单' },
+  { keys: 'V', label: '画面调色 / 旋转 / 镜像 / 裁切菜单' },
+  { keys: 'l', label: 'A-B 区间复读切换' },
+  { keys: '长按 →', label: '临时 2.0x 倍速（松开恢复）' },
   { keys: 'Ctrl + 1~5', label: '画面比例预设（自动/16:9/4:3/2.35:1/1:1）' },
   { keys: 'Ctrl + r', label: '循环切换画面比例' },
 ];

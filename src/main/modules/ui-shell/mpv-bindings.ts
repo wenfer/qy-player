@@ -21,6 +21,8 @@ const FIXED_CONF_LINES = [
   'Q script-message qy-open-quality-menu',
   'b script-message qy-add-bookmark',
   'B script-message qy-open-bookmarks-menu',
+  'V script-message qy-open-video-enhance-menu',
+  'l ab-loop',
   '# Media stats / codec info toggle',
   'i script-binding stats/display-stats-toggle',
   'I script-binding stats/display-stats-toggle',

@@ -42,6 +42,16 @@ import {
   type VideoPlaybackTuning,
 } from '../../shared/video-playback-prefs';
 import {
+  COLOR_FILTER_PRESETS,
+  buildMpvColorProperties,
+  buildMpvTransformProperties,
+  buildVideoEnhanceUoscMenu,
+  clampPlaybackSpeed,
+  nextVideoRotate,
+  normalizeColorFilterPreset,
+  normalizeVideoRotate,
+} from '../../shared/video-transform-prefs';
+import {
   attachOnlineLocalSubtitle,
   injectOnlineLocalSubtitles,
   listOnlineLocalSubtitles,
@@ -1476,17 +1486,38 @@ export function registerIpcHandlers(
     videoAudioFx: normalizeVideoAudioFx(decodeConfigValue(storage.getConfig('playback.videoAudioFx'))),
   });
 
-  /** 视频会话应用缓冲预设/HDR色调映射/声道/夜间对白增强（与音乐 EQ 严格隔离）。 */
+  /** 视频会话应用缓冲预设/HDR色调映射/声道/夜间对白增强/调色与变换（与音乐 EQ 严格隔离）。 */
   const applyVideoTuningToMpv = async (): Promise<void> => {
     const tuning = readVideoTuning();
     const videoAf = videoAudioFilterFromMode(tuning.videoAudioFx);
     if (musicChainApplied || videoAf) {
       await clearMusicChain(videoAf);
     }
-    for (const [prop, val] of Object.entries(buildMpvVideoTuningProperties(tuning))) {
+    const colorPreset = normalizeColorFilterPreset(decodeConfigValue(storage.getConfig('playback.colorPreset')));
+    const rotate = normalizeVideoRotate(decodeConfigValue(storage.getConfig('playback.videoRotate')));
+    const hflip = decodeConfigValue(storage.getConfig('playback.videoHflip')) === true;
+    const panscan = decodeConfigValue(storage.getConfig('playback.videoPanscan')) === true;
+    const rememberSpeed = decodeConfigValue(storage.getConfig('playback.rememberSpeed')) === true;
+    const speed = rememberSpeed
+      ? clampPlaybackSpeed(decodeConfigValue(storage.getConfig('playback.lastSpeed')))
+      : 1;
+    const props: Record<string, string | number> = {
+      ...buildMpvVideoTuningProperties(tuning),
+      ...buildMpvColorProperties(colorPreset),
+      ...buildMpvTransformProperties({ rotate, hflip, panscan }),
+      speed,
+    };
+    for (const [prop, val] of Object.entries(props)) {
       await player.setProperty(prop, val).catch(() => {});
     }
   };
+
+  player.on('speed-change', (spd: number) => {
+    if (isMpvMusicActive()) return;
+    if (decodeConfigValue(storage.getConfig('playback.rememberSpeed')) === true) {
+      storage.setConfig('playback.lastSpeed', encodeConfigValue(clampPlaybackSpeed(spd)));
+    }
+  });
 
   ipcMain.handle(IPC_CHANNELS.MUSIC.APPLY_AUDIO_CHAIN, (_event, raw: unknown) => {
     // 门禁：af 跨 loadfile 持久，没有这道门就会把音效挂到视频上
@@ -1749,6 +1780,40 @@ export function registerIpcHandlers(
           await player.seek(targetSec, 'absolute');
           await player.showText(`已跳转至书签 ${formatBookmarkTime(targetSec)}`, 1500);
         }
+      } else if (cmd === 'qy-open-video-enhance-menu') {
+        const rawSpeed = await player.getProperty('speed');
+        const speed = clampPlaybackSpeed(rawSpeed);
+        const colorPreset = normalizeColorFilterPreset(decodeConfigValue(storage.getConfig('playback.colorPreset')));
+        const rotate = normalizeVideoRotate(decodeConfigValue(storage.getConfig('playback.videoRotate')));
+        const hflip = decodeConfigValue(storage.getConfig('playback.videoHflip')) === true;
+        const panscan = decodeConfigValue(storage.getConfig('playback.videoPanscan')) === true;
+        await player.sendUoscMenu(
+          buildVideoEnhanceUoscMenu({ colorPreset, rotate, hflip, panscan, speed })
+        );
+      } else if (cmd === 'qy-set-color-preset' && args[1]) {
+        const nextPreset = normalizeColorFilterPreset(args[1]);
+        storage.setConfig('playback.colorPreset', encodeConfigValue(nextPreset));
+        for (const [k, v] of Object.entries(buildMpvColorProperties(nextPreset))) {
+          await player.setProperty(k, v).catch(() => {});
+        }
+        const label = COLOR_FILTER_PRESETS.find((p) => p.id === nextPreset)?.label ?? nextPreset;
+        await player.showText(`调色滤镜: ${label}`, 1500);
+      } else if (cmd === 'qy-rotate-video') {
+        const cur = normalizeVideoRotate(decodeConfigValue(storage.getConfig('playback.videoRotate')));
+        const next = nextVideoRotate(cur);
+        storage.setConfig('playback.videoRotate', encodeConfigValue(next));
+        await player.setProperty('video-rotate', next).catch(() => {});
+        await player.showText(`画面旋转: ${next}°`, 1500);
+      } else if (cmd === 'qy-toggle-hflip') {
+        const next = decodeConfigValue(storage.getConfig('playback.videoHflip')) !== true;
+        storage.setConfig('playback.videoHflip', encodeConfigValue(next));
+        await player.setProperty('vf', next ? 'hflip' : '').catch(() => {});
+        await player.showText(next ? '水平镜像: 开启' : '水平镜像: 关闭', 1500);
+      } else if (cmd === 'qy-toggle-panscan') {
+        const next = decodeConfigValue(storage.getConfig('playback.videoPanscan')) !== true;
+        storage.setConfig('playback.videoPanscan', encodeConfigValue(next));
+        await player.setProperty('panscan', next ? 1.0 : 0).catch(() => {});
+        await player.showText(next ? '超宽屏裁切: 铺满' : '超宽屏裁切: 原比', 1500);
       }
     } catch {
       // client-message 容错
@@ -1895,6 +1960,19 @@ export function registerIpcHandlers(
       setMpvMusicActive(true); // QYP3-026：音乐会话（媒体键/状态转发按音乐走）
       // QYP3-032：音乐经 mpv 解码时压掉 mpv 窗口（含内嵌封面 video 轨）
       void player.setVideoWindowForMusic(true);
+      // 音乐会话复位视频调色/变换/倍速属性
+      for (const [k, v] of Object.entries({
+        speed: 1,
+        'video-rotate': 0,
+        vf: '',
+        panscan: 0,
+        brightness: 0,
+        contrast: 0,
+        saturation: 0,
+        gamma: 0,
+      })) {
+        void player.setProperty(k, v).catch(() => {});
+      }
     } else {
       await applyVideoTuningToMpv();
       // QYP3-026：非音乐加载即结束音乐会话。否则音乐控制条会一直挂在
@@ -2660,11 +2738,22 @@ export function registerIpcHandlers(
         key === 'playback.toneMapping' ||
         key === 'playback.videoAudioChannels' ||
         key === 'playback.audioSpdif' ||
-        key === 'playback.videoAudioFx') &&
+        key === 'playback.videoAudioFx' ||
+        key === 'playback.colorPreset' ||
+        key === 'playback.videoRotate' ||
+        key === 'playback.videoHflip' ||
+        key === 'playback.videoPanscan' ||
+        key === 'playback.rememberSpeed') &&
       player.isReady() &&
       !isMpvMusicActive()
     ) {
-      void applyVideoTuningToMpv();
+      if (key === 'playback.rememberSpeed') {
+        if (value !== true) {
+          void player.setProperty('speed', 1).catch(() => {});
+        }
+      } else {
+        void applyVideoTuningToMpv();
+      }
       if (key === 'playback.videoAudioFx') {
         void player.setProperty('af', videoAudioFilterFromMode(normalizeVideoAudioFx(value))).catch(() => {});
       }

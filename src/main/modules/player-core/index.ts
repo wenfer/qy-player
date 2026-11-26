@@ -138,6 +138,7 @@ export class PlayerCore extends EventEmitter {
     this.ipc.observeProperty('secondary-sid');
     this.ipc.observeProperty('sub-delay');
     this.ipc.observeProperty('paused-for-cache');
+    this.ipc.observeProperty('speed');
 
     this.ipc.on('property-change:time-pos', (data) => {
       // null = no file loaded (initial observe / fired again on unload at
@@ -196,6 +197,11 @@ export class PlayerCore extends EventEmitter {
     });
     this.ipc.on('property-change:paused-for-cache', (data) => {
       this.emit('buffering', data === true);
+    });
+    this.ipc.on('property-change:speed', (data) => {
+      if (typeof data === 'number' && Number.isFinite(data) && data > 0) {
+        this.emit('speed-change', data);
+      }
     });
 
     this.ipc.on('event', (msg: { event?: string; args?: string[]; reason?: string; file_error?: string }) => {

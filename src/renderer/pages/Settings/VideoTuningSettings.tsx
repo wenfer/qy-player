@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Cpu, Volume2 } from 'lucide-react';
+import { AlertTriangle, Cpu, Palette, Volume2 } from 'lucide-react';
 import {
   BUFFER_PRESETS,
   TONE_MAPPING_OPTIONS,
@@ -17,6 +17,13 @@ import {
   type VideoAudioChannelsMode,
   type VideoAudioFxMode,
 } from '../../../shared/video-playback-prefs';
+import {
+  COLOR_FILTER_PRESETS,
+  normalizeColorFilterPreset,
+  normalizeVideoRotate,
+  type ColorFilterPresetId,
+  type VideoRotateDeg,
+} from '../../../shared/video-transform-prefs';
 import { readSetting } from '../../utils/read-setting';
 import { useToastStore } from '../../stores/toast-store';
 
@@ -27,6 +34,11 @@ export default function VideoTuningSettings() {
   const [audioChannels, setAudioChannels] = useState<VideoAudioChannelsMode>('auto-safe');
   const [audioSpdif, setAudioSpdif] = useState<AudioSpdifMode>('');
   const [videoAudioFx, setVideoAudioFx] = useState<VideoAudioFxMode>('none');
+  const [colorPreset, setColorPreset] = useState<ColorFilterPresetId>('standard');
+  const [videoRotate, setVideoRotate] = useState<VideoRotateDeg>(0);
+  const [videoHflip, setVideoHflip] = useState(false);
+  const [videoPanscan, setVideoPanscan] = useState(false);
+  const [rememberSpeed, setRememberSpeed] = useState(false);
   const [lowRam, setLowRam] = useState(false);
 
   useEffect(() => {
@@ -34,12 +46,17 @@ export default function VideoTuningSettings() {
     let cancelled = false;
     (async () => {
       try {
-        const [buf, tm, ch, spdif, fx] = await Promise.all([
+        const [buf, tm, ch, spdif, fx, col, rot, hf, ps, rem] = await Promise.all([
           readSetting<unknown>('playback.bufferPreset'),
           readSetting<unknown>('playback.toneMapping'),
           readSetting<unknown>('playback.videoAudioChannels'),
           readSetting<unknown>('playback.audioSpdif'),
           readSetting<unknown>('playback.videoAudioFx'),
+          readSetting<unknown>('playback.colorPreset'),
+          readSetting<unknown>('playback.videoRotate'),
+          readSetting<unknown>('playback.videoHflip'),
+          readSetting<unknown>('playback.videoPanscan'),
+          readSetting<unknown>('playback.rememberSpeed'),
         ]);
         if (cancelled) return;
         setBufferPreset(normalizeBufferPreset(buf));
@@ -47,6 +64,11 @@ export default function VideoTuningSettings() {
         setAudioChannels(normalizeVideoAudioChannels(ch));
         setAudioSpdif(normalizeAudioSpdif(spdif));
         setVideoAudioFx(normalizeVideoAudioFx(fx));
+        setColorPreset(normalizeColorFilterPreset(col));
+        setVideoRotate(normalizeVideoRotate(rot));
+        setVideoHflip(hf === true);
+        setVideoPanscan(ps === true);
+        setRememberSpeed(rem === true);
       } catch {
         // keep defaults
       }
@@ -146,6 +168,95 @@ export default function VideoTuningSettings() {
               );
             })}
           </div>
+        </div>
+      </div>
+
+      <div className="bg-card border border-border rounded-xl p-4 space-y-3">
+        <div className="flex items-center gap-2">
+          <Palette size={15} className="text-muted-foreground" />
+          <div>
+            <span className="text-sm font-medium">画面调色滤镜、变换与倍速记忆</span>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              可在 MPV 内按 V 键呼出菜单切换，按 l 切换 A-B 复读；长按 → 右键临时 2.0x 倍速，松开精准恢复。
+            </p>
+          </div>
+        </div>
+        <div>
+          <span className="text-xs text-muted-foreground block mb-1.5">画面调色滤镜</span>
+          <div role="radiogroup" aria-label="画面调色滤镜" className="flex flex-wrap gap-1.5">
+            {COLOR_FILTER_PRESETS.map((opt) => {
+              const active = colorPreset === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => void saveKey('playback.colorPreset', opt.id, setColorPreset, `调色滤镜: ${opt.label}`)}
+                  className={`px-2.5 py-1 text-xs rounded-lg border transition-colors focus-ring ${
+                    active
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'bg-secondary text-foreground border-border hover:bg-accent'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div>
+          <span className="text-xs text-muted-foreground block mb-1.5">画面旋转方向</span>
+          <div role="radiogroup" aria-label="画面旋转方向" className="flex flex-wrap gap-1.5">
+            {([0, 90, 180, 270] as const).map((deg) => {
+              const active = videoRotate === deg;
+              return (
+                <button
+                  key={deg}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => void saveKey('playback.videoRotate', deg, setVideoRotate, `画面旋转: ${deg}°`)}
+                  className={`px-2.5 py-1 text-xs rounded-lg border transition-colors focus-ring ${
+                    active
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'bg-secondary text-foreground border-border hover:bg-accent'
+                  }`}
+                >
+                  {deg}°
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-4 pt-1">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={videoHflip}
+              onChange={() => void saveKey('playback.videoHflip', !videoHflip, setVideoHflip, !videoHflip ? '已开启水平镜像' : '已关闭水平镜像')}
+              className="w-4 h-4 accent-primary"
+            />
+            <span className="text-xs">水平镜像翻转 (hflip)</span>
+          </label>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={videoPanscan}
+              onChange={() => void saveKey('playback.videoPanscan', !videoPanscan, setVideoPanscan, !videoPanscan ? '已开启超宽屏裁切' : '已关闭超宽屏裁切')}
+              className="w-4 h-4 accent-primary"
+            />
+            <span className="text-xs">超宽屏裁切去黑边 (panscan)</span>
+          </label>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={rememberSpeed}
+              onChange={() => void saveKey('playback.rememberSpeed', !rememberSpeed, setRememberSpeed, !rememberSpeed ? '已开启记住上次倍速' : '已关闭倍速记忆')}
+              className="w-4 h-4 accent-primary"
+            />
+            <span className="text-xs">记住上次播放倍速</span>
+          </label>
         </div>
       </div>
 
