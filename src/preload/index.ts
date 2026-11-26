@@ -175,6 +175,8 @@ const electronAPI = {
   unifiedRecent: (limit?: number) => ipcRenderer.invoke(IPC_CHANNELS.UNIFIED.RECENT, limit),
   unifiedSearch: (query: string, page?: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.UNIFIED.SEARCH, query, page),
+  unifiedNextUp: (limit?: number) => ipcRenderer.invoke(IPC_CHANNELS.UNIFIED.NEXT_UP, limit),
+  unifiedBoxSets: (limit?: number) => ipcRenderer.invoke(IPC_CHANNELS.UNIFIED.BOX_SETS, limit),
   // Auto-next (QYP2-035): push events + cancel.
   onAutoNextEvent: (callback: (event: unknown) => void) => {
     const handler = (_event: unknown, payload: unknown) => callback(payload);

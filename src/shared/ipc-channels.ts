@@ -113,6 +113,8 @@ export const IPC_CHANNELS = {
     CONTINUE_WATCHING: 'unified:continue-watching',
     RECENT: 'unified:recent',
     SEARCH: 'unified:search',
+    NEXT_UP: 'unified:next-up',
+    BOX_SETS: 'unified:box-sets',
   },
   ONLINE: {
     GET_LIBRARIES: 'online:get-libraries',

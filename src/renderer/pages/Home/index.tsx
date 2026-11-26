@@ -18,6 +18,7 @@ import {
   ListVideo,
 } from 'lucide-react';
 import VideoPlaylistsTab from './VideoPlaylistsTab';
+import { openGlobalSearchModal } from '../../components/GlobalSearchModal';
 import type { LucideIcon } from 'lucide-react';
 import HorizontalRow from '../../components/HorizontalRow';
 import PosterCard from '../../components/PosterCard';
@@ -165,6 +166,8 @@ export default function Home() {
   const [recentlyAdded, setRecentlyAdded] = useState<MediaItem[]>(
     () => cached?.recentAdditions || []
   );
+  const [nextUp, setNextUp] = useState<MediaItem[]>([]);
+  const [boxSets, setBoxSets] = useState<MediaItem[]>([]);
   const hasCache = !!(cached?.libraryRows?.length || cached?.continueWatching?.length);
   const [loading, setLoading] = useState(!hasCache);
   const [error, setError] = useState<string | null>(null);
@@ -258,6 +261,8 @@ export default function Home() {
       // 统一继续观看（QYP2-036）：目录 + 在线合并、MediaRef 去重、
       // 来源局部失败不阻塞（隔离在 main 侧 isolateSource）。
       let cwItems: MediaItem[] = [];
+      let nextUpItems: MediaItem[] = [];
+      let boxSetItems: MediaItem[] = [];
       let recentItems: MediaItem[] = [];
       try {
         const cw = (await window.electronAPI.unifiedContinueWatching(40)) as {
@@ -267,6 +272,35 @@ export default function Home() {
         cwItems = cw.ok ? (cw.data ?? []).map((card) => unifiedToMediaItem(card, serverMap, { includeProgress: true })) : [];
       } catch {
         // 继续观看可选，失败不阻塞首页
+      }
+      if (typeof window.electronAPI?.unifiedNextUp === 'function') {
+        try {
+          const nu = (await window.electronAPI.unifiedNextUp(20)) as {
+            ok: boolean;
+            data?: UnifiedCard[];
+          };
+          const cwKeys = new Set(cwItems.map((it) => `${it.serverType}:${it.serverId ?? 0}:${it.id}`));
+          nextUpItems = nu.ok
+            ? (nu.data ?? [])
+                .map((card) => unifiedToMediaItem(card, serverMap, { includeProgress: false }))
+                .filter((it) => !cwKeys.has(`${it.serverType}:${it.serverId ?? 0}:${it.id}`))
+            : [];
+        } catch {
+          // Next Up 可选
+        }
+      }
+      if (typeof window.electronAPI?.unifiedBoxSets === 'function') {
+        try {
+          const bs = (await window.electronAPI.unifiedBoxSets(20)) as {
+            ok: boolean;
+            data?: UnifiedCard[];
+          };
+          boxSetItems = bs.ok
+            ? (bs.data ?? []).map((card) => unifiedToMediaItem(card, serverMap, { includeProgress: false }))
+            : [];
+        } catch {
+          // 合集可选
+        }
       }
       try {
         const recent = (await window.electronAPI.unifiedRecent(24)) as {
@@ -326,6 +360,8 @@ export default function Home() {
 
       // Replace state in one pass (never append - fixes duplicate keys)
       setContinueWatching(cwItems);
+      setNextUp(nextUpItems);
+      setBoxSets(boxSetItems);
       setLibraryRows(rows);
       setRecentlyAdded(recentItems);
 
@@ -416,6 +452,18 @@ export default function Home() {
     const srvId = Number(selectedServerId);
     return continueWatching.filter((it) => it.serverId === srvId);
   }, [continueWatching, selectedServerId]);
+
+  const displayedNextUp = useMemo(() => {
+    if (selectedServerId === 'all') return nextUp;
+    const srvId = Number(selectedServerId);
+    return nextUp.filter((it) => it.serverId === srvId);
+  }, [nextUp, selectedServerId]);
+
+  const displayedBoxSets = useMemo(() => {
+    if (selectedServerId === 'all') return boxSets;
+    const srvId = Number(selectedServerId);
+    return boxSets.filter((it) => it.serverId === srvId);
+  }, [boxSets, selectedServerId]);
 
   const displayedRecentlyAdded = useMemo(() => {
     if (selectedServerId === 'all') return recentlyAdded;
@@ -562,6 +610,8 @@ export default function Home() {
   // Content state
   const hasContent =
     displayedContinueWatching.length > 0 ||
+    displayedNextUp.length > 0 ||
+    displayedBoxSets.length > 0 ||
     displayedLibraryRows.length > 0 ||
     displayedRecentlyAdded.length > 0;
 
@@ -646,8 +696,19 @@ export default function Home() {
           </div>
         </div>
 
-        {/* 顶部右侧：集成搜索栏（仅支持对指定媒体源进行搜索） + 刷新 */}
+        {/* 顶部右侧：集成搜索栏 + Ctrl+K 跨源搜索入口 + 刷新 */}
         <div className="flex items-center gap-2 z-10">
+          <button
+            type="button"
+            onClick={openGlobalSearchModal}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs bg-secondary/70 border border-border rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors focus-ring"
+            title="全局跨源搜索 (Ctrl+K)"
+            aria-label="全局跨源搜索"
+          >
+            <Search size={12} />
+            <span className="hidden sm:inline">跨源搜索</span>
+            <kbd className="px-1 py-0.5 text-[10px] bg-card border border-border rounded">Ctrl+K</kbd>
+          </button>
           {servers.length > 0 && (
             <div className="relative flex items-center bg-secondary/70 border border-border rounded-lg px-2.5 py-1 focus-within:bg-card focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 transition-colors duration-150">
               <Search size={13} className="text-muted-foreground mr-1.5 flex-shrink-0" />
@@ -912,6 +973,22 @@ export default function Home() {
                 <HorizontalRow
                   title="继续观看"
                   items={displayedContinueWatching}
+                  onItemClick={handleItemClick}
+                  onItemPlay={handleItemPlay}
+                />
+              )}
+              {displayedNextUp.length > 0 && (
+                <HorizontalRow
+                  title="接下来播放"
+                  items={displayedNextUp}
+                  onItemClick={handleItemClick}
+                  onItemPlay={handleItemPlay}
+                />
+              )}
+              {displayedBoxSets.length > 0 && (
+                <HorizontalRow
+                  title="精选合集"
+                  items={displayedBoxSets}
                   onItemClick={handleItemClick}
                   onItemPlay={handleItemPlay}
                 />

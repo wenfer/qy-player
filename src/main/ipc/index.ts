@@ -1227,6 +1227,68 @@ export function registerIpcHandlers(
       });
       return rows;
     },
+    onlineNextUp: async () => {
+      const clients = getActiveServerClients(storage, secretStore);
+      const settled = await Promise.allSettled(
+        clients.map(async ({ config, client }) => {
+          const items = await client.getNextUp(20);
+          return items.map((item): OnlineContinueInput => {
+            const primaryTag = item.ImageTags?.Primary || item.PrimaryImageTag;
+            const imageItemId = !item.ImageTags?.Primary && item.PrimaryImageItemId ? item.PrimaryImageItemId : undefined;
+            return {
+              provider: config.type as 'jellyfin' | 'emby',
+              serverId: config.id,
+              itemId: item.Id,
+              title: item.Name,
+              kind: item.Type,
+              year: item.ProductionYear,
+              rating: item.CommunityRating,
+              primaryTag,
+              ...(imageItemId ? { imageItemId } : {}),
+              seriesName: item.SeriesName,
+              seasonNumber: item.ParentIndexNumber,
+              episodeNumber: item.IndexNumber,
+            };
+          });
+        })
+      );
+      const rows: OnlineContinueInput[] = [];
+      settled.forEach((res, idx) => {
+        if (res.status === 'fulfilled') rows.push(...res.value);
+        else console.error(`[UNIFIED] 服务器 ${clients[idx].config.name} Next Up 失败:`, res.reason instanceof Error ? res.reason.message : res.reason);
+      });
+      return rows;
+    },
+    onlineBoxSets: async () => {
+      const clients = getActiveServerClients(storage, secretStore);
+      const settled = await Promise.allSettled(
+        clients.map(async ({ config, client }) => {
+          const items = await client.getBoxSets(20);
+          return items.map((item): OnlineContinueInput => {
+            const primaryTag = item.ImageTags?.Primary || item.PrimaryImageTag;
+            const imageItemId = !item.ImageTags?.Primary && item.PrimaryImageItemId ? item.PrimaryImageItemId : undefined;
+            return {
+              provider: config.type as 'jellyfin' | 'emby',
+              serverId: config.id,
+              itemId: item.Id,
+              title: item.Name,
+              kind: item.Type || 'BoxSet',
+              year: item.ProductionYear,
+              rating: item.CommunityRating,
+              primaryTag,
+              ...(imageItemId ? { imageItemId } : {}),
+              updatedAt: item.DateCreated ? Date.parse(item.DateCreated) || 0 : 0,
+            };
+          });
+        })
+      );
+      const rows: OnlineContinueInput[] = [];
+      settled.forEach((res, idx) => {
+        if (res.status === 'fulfilled') rows.push(...res.value);
+        else console.error(`[UNIFIED] 服务器 ${clients[idx].config.name} 合集失败:`, res.reason instanceof Error ? res.reason.message : res.reason);
+      });
+      return rows;
+    },
   });
 
   ipcMain.handle(IPC_CHANNELS.UNIFIED.CONTINUE_WATCHING, async (_event, limit: unknown) => {
@@ -1243,6 +1305,16 @@ export function registerIpcHandlers(
     if (typeof query !== 'string') return err('VALIDATION_FAILED', '搜索词不合法');
     const clean = typeof page === 'number' && page >= 1 ? Math.floor(page) : 1;
     return ok(await unified.search(query, clean));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.UNIFIED.NEXT_UP, async (_event, limit: unknown) => {
+    const clean = typeof limit === 'number' && limit > 0 ? Math.floor(limit) : 20;
+    return ok(await unified.nextUp(clean));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.UNIFIED.BOX_SETS, async (_event, limit: unknown) => {
+    const clean = typeof limit === 'number' && limit > 0 ? Math.floor(limit) : 20;
+    return ok(await unified.boxSets(clean));
   });
   // §12.3: 可在设置中关闭（app_config playback.autoNext，默认开）。
   ipcMain.handle(IPC_CHANNELS.AUTO_NEXT.GET_ENABLED, () => {

@@ -11,6 +11,7 @@ export interface MediaItem {
   progress?: number;
   resolution?: string;
   hdr?: string;
+  sourceBadge?: string;
   serverId?: number;
   serverType?: string;
   /** Raw ISO date from the server, used for cross-library "recently added" sorting. */
@@ -54,6 +55,7 @@ export default function HorizontalRow({ title, items, onItemClick, onItemPlay }:
               rating={item.rating}
               type={item.type}
               progress={item.progress}
+              sourceBadge={item.sourceBadge}
               seriesName={item.seriesName}
               seasonNumber={item.seasonNumber}
               episodeNumber={item.episodeNumber}

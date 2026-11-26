@@ -22,6 +22,7 @@ import ToastContainer from './components/Toast';
 import StartingPlaybackHUD from './components/StartingPlaybackHUD';
 import WindowProfileHost from './components/WindowProfileHost';
 import EpisodeShortcutHost from './components/EpisodeShortcutHost';
+import GlobalSearchModal from './components/GlobalSearchModal';
 import { useAppModeStore } from './stores/app-mode-store';
 import NextEpisodeCountdown from './components/NextEpisodeCountdown';
 import { useSleepTimerStore } from './stores/sleep-timer-store';
@@ -201,6 +202,7 @@ function Shell() {
         </main>
       </div>
       <MusicMiniBar />
+      <GlobalSearchModal />
       <ToastContainer />
       <StartingPlaybackHUD />
       <AutoNextHost />

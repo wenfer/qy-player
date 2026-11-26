@@ -17,6 +17,7 @@ interface PosterCardProps {
   showResolutionBadge?: boolean;
   showRatingBadge?: boolean;
   showYear?: boolean;
+  sourceBadge?: string;
   selectable?: boolean;
   selected?: boolean;
   onSelectToggle?: (e: React.MouseEvent | React.KeyboardEvent) => void;
@@ -56,6 +57,7 @@ const PosterCard = memo(function PosterCard({
   showResolutionBadge = true,
   showRatingBadge = true,
   showYear = true,
+  sourceBadge,
   selectable = false,
   selected = false,
   onSelectToggle,
@@ -206,13 +208,20 @@ const PosterCard = memo(function PosterCard({
       {/* Info */}
       <div className="p-2">
         <h3 className="font-medium text-xs leading-snug line-clamp-1">{name}</h3>
-        {metaLine ? (
-          <p className="mt-0.5 text-[11px] text-muted-foreground truncate" title={metaLine}>
-            {metaLine}
-          </p>
-        ) : (
-          showYear && year && <p className="mt-0.5 text-[11px] text-muted-foreground">{year}</p>
-        )}
+        <div className="flex items-center justify-between gap-1 mt-0.5">
+          {metaLine ? (
+            <p className="text-[11px] text-muted-foreground truncate" title={metaLine}>
+              {metaLine}
+            </p>
+          ) : (
+            showYear && year ? <p className="text-[11px] text-muted-foreground">{year}</p> : <span />
+          )}
+          {sourceBadge && (
+            <span className="px-1 py-0.5 rounded bg-secondary text-muted-foreground text-[9px] truncate max-w-[70px]" title={sourceBadge}>
+              {sourceBadge}
+            </span>
+          )}
+        </div>
       </div>
     </article>
   );

@@ -178,6 +178,16 @@ export function cardFromOnlineContinue(input: OnlineContinueInput): UnifiedCard 
   };
 }
 
+export function dedupeNextUpAgainstContinueWatching(
+  nextUp: UnifiedCard[],
+  continueWatching: UnifiedCard[]
+): UnifiedCard[] {
+  if (!nextUp.length) return [];
+  if (!continueWatching.length) return nextUp;
+  const cwKeys = new Set(continueWatching.map((c) => mediaRefKey(c.ref)));
+  return nextUp.filter((c) => !cwKeys.has(mediaRefKey(c.ref)));
+}
+
 export interface UnifiedQueryDeps {
   db: SqliteDatabase;
   /** 各在线服务器的搜索/继续观看（内部独立 try/catch，见 isolateSource）。 */
@@ -185,6 +195,9 @@ export interface UnifiedQueryDeps {
   onlineSearch: (query: string) => Promise<OnlineContinueInput[]>;
   /** 在线「最近添加」：按服务器/视图取 DateCreated 最新的条目。 */
   onlineRecent: () => Promise<OnlineContinueInput[]>;
+  /** 在线 Next Up 与 BoxSet 合集（QYP4-004）。 */
+  onlineNextUp?: () => Promise<OnlineContinueInput[]>;
+  onlineBoxSets?: () => Promise<OnlineContinueInput[]>;
 }
 
 export function createUnifiedQueryService(deps: UnifiedQueryDeps) {
@@ -350,6 +363,26 @@ export function createUnifiedQueryService(deps: UnifiedQueryDeps) {
       const merged = dedupeByMediaRef([...catalogPart, ...musicPart, ...onlinePart]);
       const pageResult = paginate(merged, page, UNIFIED_MAX_PAGE_SIZE);
       return pageResult;
+    },
+
+    /** 接下来播放（Next Up，QYP4-004）：按 MediaRef 自动剔除已在继续观看中的单集。 */
+    async nextUp(limit = 20, existingContinue?: UnifiedCard[]): Promise<UnifiedCard[]> {
+      if (!deps.onlineNextUp) return [];
+      const [rawNext, cw] = await Promise.all([
+        isolateSource(async () => deps.onlineNextUp!().then((rows) => rows.map(cardFromOnlineContinue))),
+        existingContinue ? Promise.resolve(existingContinue) : this.continueWatching(40),
+      ]);
+      const deduped = dedupeNextUpAgainstContinueWatching(dedupeByMediaRef(rawNext), cw);
+      return deduped.slice(0, clampPageSize(limit));
+    },
+
+    /** 精选合集（BoxSets，QYP4-004）。 */
+    async boxSets(limit = 20): Promise<UnifiedCard[]> {
+      if (!deps.onlineBoxSets) return [];
+      const raw = await isolateSource(async () =>
+        deps.onlineBoxSets!().then((rows) => rows.map(cardFromOnlineContinue))
+      );
+      return dedupeByMediaRef(raw).slice(0, clampPageSize(limit));
     },
   };
 }

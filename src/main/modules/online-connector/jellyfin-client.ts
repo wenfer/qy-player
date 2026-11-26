@@ -331,6 +331,36 @@ export class JellyfinClient {
     return response.data.Items || [];
   }
 
+  async getNextUp(limit = 20): Promise<JellyfinItem[]> {
+    const response = await this.client.get(`${this.apiPrefix}/Shows/NextUp`, {
+      params: {
+        UserId: this.userId,
+        Limit: limit,
+        Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,DateCreated,ProductionYear,CommunityRating',
+        ImageTypeLimit: 1,
+        EnableImageTypes: 'Primary,Backdrop,Thumb',
+      },
+    });
+    return response.data.Items || [];
+  }
+
+  async getBoxSets(limit = 20): Promise<JellyfinItem[]> {
+    const response = await this.client.get(`${this.apiPrefix}/Users/${this.userId}/Items`, {
+      params: {
+        UserId: this.userId,
+        IncludeItemTypes: 'BoxSet',
+        Recursive: true,
+        SortBy: 'DateCreated',
+        SortOrder: 'Descending',
+        Limit: limit,
+        Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,DateCreated,ProductionYear,CommunityRating',
+        ImageTypeLimit: 1,
+        EnableImageTypes: 'Primary,Backdrop,Thumb',
+      },
+    });
+    return response.data.Items || [];
+  }
+
   /**
    * 剧集跳过片头/片尾的分段（Jellyfin 10.9+ MediaSegments）。
    * 旧版本服务器/Emby 无此端点会 404/400 —— 调用方 catch 后视为无分段，
