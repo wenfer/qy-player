@@ -195,6 +195,9 @@ const electronAPI = {
   importImages: (itemId: number, inputs: unknown) =>
     ipcRenderer.invoke(IPC_CHANNELS.METADATA.IMPORT_IMAGES, itemId, inputs),
   diagnosticsSummary: () => ipcRenderer.invoke(IPC_CHANNELS.DIAGNOSTICS.SUMMARY),
+  getQosMetrics: () => ipcRenderer.invoke(IPC_CHANNELS.DIAGNOSTICS.QOS),
+  listCachePartitions: () => ipcRenderer.invoke(IPC_CHANNELS.CACHE.LIST),
+  sweepCache: (partitionId?: string) => ipcRenderer.invoke(IPC_CHANNELS.CACHE.SWEEP, partitionId),
   // Unified cross-source queries (QYP2-036)
   unifiedContinueWatching: (limit?: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.UNIFIED.CONTINUE_WATCHING, limit),

@@ -29,6 +29,11 @@ export const IPC_CHANNELS = {
   },
   DIAGNOSTICS: {
     SUMMARY: 'diagnostics:summary',
+    QOS: 'diagnostics:qos',
+  },
+  CACHE: {
+    LIST: 'cache:list',
+    SWEEP: 'cache:sweep',
   },
   MUSIC: {
     GET_ALBUMS: 'music:get-albums',

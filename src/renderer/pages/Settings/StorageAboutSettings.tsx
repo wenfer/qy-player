@@ -1,0 +1,262 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Trash2, Copy, Shield, Activity, HardDrive, RefreshCw } from 'lucide-react';
+import type { DiagnosticsPartitionInfo, DiagnosticsSummary } from '../../../shared/types/diagnostics';
+import { readSetting } from '../../utils/read-setting';
+import { useToastStore } from '../../stores/toast-store';
+
+interface QosSnapshot {
+  ttffLastMs: number | null;
+  ttffAvgMs: number | null;
+  ttffP95Ms: number | null;
+  ttffSampleCount: number;
+  bufferingCount: number;
+  directPlayCount: number;
+  transcodeCount: number;
+  hwdecCount: number;
+  swdecCount: number;
+  apiP95Ms: number | null;
+  apiSampleCount: number;
+}
+
+function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export default function StorageAboutSettings() {
+  const addToast = useToastStore((s) => s.addToast);
+  const [partitions, setPartitions] = useState<DiagnosticsPartitionInfo[]>([]);
+  const [qos, setQos] = useState<QosSnapshot | null>(null);
+  const [maskServerUrl, setMaskServerUrl] = useState(false);
+  const [sweeping, setSweeping] = useState(false);
+  const [copying, setCopying] = useState(false);
+
+  const loadData = useCallback(async () => {
+    try {
+      if (typeof window.electronAPI?.listCachePartitions === 'function') {
+        const res = (await window.electronAPI.listCachePartitions()) as {
+          ok: boolean;
+          data?: DiagnosticsPartitionInfo[];
+        };
+        if (res?.ok && Array.isArray(res.data)) setPartitions(res.data);
+      }
+      if (typeof window.electronAPI?.getQosMetrics === 'function') {
+        const res = (await window.electronAPI.getQosMetrics()) as { ok: boolean; data?: QosSnapshot };
+        if (res?.ok && res.data) setQos(res.data);
+      }
+      if (typeof window.electronAPI?.getSettings === 'function') {
+        const masked = await readSetting<unknown>('security.maskServerUrl');
+        setMaskServerUrl(masked === true);
+      }
+    } catch {
+      // ignore initial load failures
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const handleSweep = useCallback(
+    async (partitionId?: string) => {
+      if (typeof window.electronAPI?.sweepCache !== 'function') return;
+      setSweeping(true);
+      try {
+        const res = (await window.electronAPI.sweepCache(partitionId)) as {
+          ok: boolean;
+          data?: { deletedFiles: number; freedBytes: number };
+        };
+        if (res?.ok && res.data) {
+          addToast(
+            `已清理 ${res.data.deletedFiles} 个缓存文件（释放 ${formatBytes(res.data.freedBytes)}）`,
+            'success'
+          );
+          await loadData();
+        }
+      } catch {
+        addToast('清理缓存失败', 'error');
+      } finally {
+        setSweeping(false);
+      }
+    },
+    [addToast, loadData]
+  );
+
+  const handleToggleMask = useCallback(async () => {
+    const next = !maskServerUrl;
+    setMaskServerUrl(next);
+    try {
+      await window.electronAPI.setSettings('security.maskServerUrl', next);
+      addToast(next ? '已开启服务器地址隐私打码' : '已关闭服务器地址打码', 'success');
+    } catch {
+      setMaskServerUrl(!next);
+      addToast('设置保存失败', 'error');
+    }
+  }, [maskServerUrl, addToast]);
+
+  const handleCopyDiagnostics = useCallback(async () => {
+    if (typeof window.electronAPI?.diagnosticsSummary !== 'function') return;
+    setCopying(true);
+    try {
+      const res = (await window.electronAPI.diagnosticsSummary()) as {
+        ok: boolean;
+        data?: DiagnosticsSummary;
+      };
+      if (res?.ok && res.data) {
+        const text = JSON.stringify({ ...res.data, qos }, null, 2);
+        await navigator.clipboard?.writeText(text);
+        addToast('已复制脱敏诊断摘要到剪贴板', 'success');
+      }
+    } catch {
+      addToast('复制诊断摘要失败', 'error');
+    } finally {
+      setCopying(false);
+    }
+  }, [qos, addToast]);
+
+  const totalPlay = qos ? qos.directPlayCount + qos.transcodeCount : 0;
+  const totalDec = qos ? qos.hwdecCount + qos.swdecCount : 0;
+
+  return (
+    <div className="mt-8 space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-base font-semibold">存储与关于</h2>
+        <button
+          type="button"
+          onClick={() => void loadData()}
+          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-border rounded-lg hover:bg-accent transition-colors focus-ring"
+        >
+          <RefreshCw size={12} />
+          刷新
+        </button>
+      </div>
+
+      {/* 缓存分区管理 */}
+      <div className="bg-card border border-border rounded-xl p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <HardDrive size={15} className="text-muted-foreground" />
+            <span className="text-sm font-medium">缓存分区管理</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleSweep()}
+            disabled={sweeping}
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent transition-colors focus-ring disabled:opacity-50"
+          >
+            <Trash2 size={12} />
+            清理可回收缓存
+          </button>
+        </div>
+        <div className="space-y-2">
+          {partitions.map((part) => (
+            <div
+              key={part.id}
+              className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-secondary/40 border border-border text-xs"
+            >
+              <div className="min-w-0">
+                <div className="font-medium flex items-center gap-2">
+                  <span>{part.id}</span>
+                  {!part.sweepable && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px]">
+                      受保护
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-muted-foreground truncate">{part.description}</p>
+              </div>
+              <div className="flex items-center gap-3 flex-shrink-0">
+                <span className="text-[11px] text-muted-foreground font-mono">
+                  {part.fileCount !== undefined
+                    ? `${part.fileCount} 文件 · ${formatBytes(part.approxBytes)}`
+                    : '内存缓存'}
+                </span>
+                {part.sweepable && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSweep(part.id)}
+                    disabled={sweeping}
+                    aria-label={`清理 ${part.id}`}
+                    className="px-2 py-1 text-[11px] border border-border rounded hover:bg-accent focus-ring disabled:opacity-50"
+                  >
+                    清理
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* QoS 实时指标 */}
+      <div className="bg-card border border-border rounded-xl p-4 space-y-3">
+        <div className="flex items-center gap-2">
+          <Activity size={15} className="text-muted-foreground" />
+          <span className="text-sm font-medium">播放质量指标（QoS）</span>
+        </div>
+        {qos ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
+              <div className="text-[11px] text-muted-foreground">首帧耗时 (TTFF)</div>
+              <div className="text-sm font-semibold mt-0.5">
+                {qos.ttffAvgMs !== null ? `${qos.ttffAvgMs}ms` : '—'}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
+              <div className="text-[11px] text-muted-foreground">缓冲卡顿次数</div>
+              <div className="text-sm font-semibold mt-0.5">{qos.bufferingCount}</div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
+              <div className="text-[11px] text-muted-foreground">直连 / 转码比例</div>
+              <div className="text-sm font-semibold mt-0.5">
+                {totalPlay > 0 ? `${qos.directPlayCount} / ${qos.transcodeCount}` : '0 / 0'}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
+              <div className="text-[11px] text-muted-foreground">软解/硬解 · API P95</div>
+              <div className="text-sm font-semibold mt-0.5">
+                {totalDec > 0 ? `${qos.swdecCount}:${qos.hwdecCount}` : '0:0'} ·{' '}
+                {qos.apiP95Ms !== null ? `${qos.apiP95Ms}ms` : '—'}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">暂无播放采样数据</p>
+        )}
+      </div>
+
+      {/* 隐私安全与诊断摘要 */}
+      <div className="bg-card border border-border rounded-xl p-4 space-y-3">
+        <label className="flex flex-wrap items-center gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={maskServerUrl}
+            onChange={() => void handleToggleMask()}
+            className="w-4 h-4 accent-primary"
+          />
+          <Shield size={14} className="text-muted-foreground" />
+          <span className="text-sm font-medium">隐藏界面上的服务器 IP 与域名（隐私模式）</span>
+          <span className="text-xs text-muted-foreground w-full">
+            开启后在媒体源列表和切换器中将主机名打码展示为 ***，适合录屏与分享截图。
+          </span>
+        </label>
+        <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground">
+            诊断摘要自动剥离全部密码、Token、完整路径与服务器主机名。
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleCopyDiagnostics()}
+            disabled={copying}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground text-xs rounded-lg hover:bg-primary/90 transition-colors focus-ring disabled:opacity-50 flex-shrink-0"
+          >
+            <Copy size={12} />
+            复制脱敏诊断摘要
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -45,6 +45,7 @@ import {
   resolveServerApiKey,
   sanitizeServerForRenderer,
 } from '../modules/security/secret-store';
+import { QosMetricsCollector } from '../modules/diagnostics/qos-metrics';
 import type { SecretStore, StreamHeaderCache } from '../modules/security/secret-store';
 import {
   createStreamRouteCache,
@@ -1095,6 +1096,17 @@ export function registerIpcHandlers(
   );
   // QYP3-019：歌词（人工可编辑，永不清扫）
   registerLyricsPartition(cacheManager, lyricsDir);
+  // QYP4-010/011：在线视频本地挂载字幕（受保护，永不清扫）
+  cacheManager.register(
+    {
+      id: 'online-subtitles',
+      description: '在线视频挂载本地字幕（受保护，永不清扫）',
+      rootDir: join(app.getPath('userData'), 'online-subtitles'),
+      quota: {},
+      sweepable: false,
+    },
+    []
+  );
 
   // 离线频谱（QYP3-050）：mpv 音源的真频谱，ffmpeg 预算后落盘；派生缓存，
   // 可清扫（删了下次播放重算）。没有 ffmpeg 的机器上这个目录永远是空的。
@@ -1126,6 +1138,14 @@ export function registerIpcHandlers(
     return ok(musicSpectrum?.get() ?? { status: 'none' });
   });
 
+  const qosMetrics = new QosMetricsCollector();
+  player.on('buffering', (isBuffering: boolean) => {
+    qosMetrics.recordPauseForCache(isBuffering);
+  });
+  player.on('file-loaded', () => {
+    qosMetrics.markFileLoaded();
+  });
+
   ipcMain.handle(IPC_CHANNELS.DIAGNOSTICS.SUMMARY, () => {
     return ok(
       buildDiagnosticsSummary({
@@ -1138,6 +1158,42 @@ export function registerIpcHandlers(
         ],
       })
     );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DIAGNOSTICS.QOS, () => {
+    return ok(qosMetrics.getSnapshot());
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CACHE.LIST, () => {
+    const summary = buildDiagnosticsSummary({
+      appVersion: app.getVersion(),
+      servers: [],
+      cacheManager,
+      subsystems: [],
+    });
+    return ok(summary.caches);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CACHE.SWEEP, (_event, partitionId?: string) => {
+    try {
+      if (partitionId) {
+        const part = cacheManager.list().find((p) => p.id === partitionId);
+        if (!part) return err('NOT_FOUND', `未找到缓存分区: ${partitionId}`);
+        if (!part.sweepable) return ok({ deletedFiles: 0, freedBytes: 0 });
+        return ok(cacheManager.sweep(partitionId, Number.MAX_SAFE_INTEGER));
+      }
+      let deletedFiles = 0;
+      let freedBytes = 0;
+      for (const part of cacheManager.list()) {
+        if (!part.sweepable || !part.rootDir) continue;
+        const r = cacheManager.sweep(part.id, Number.MAX_SAFE_INTEGER);
+        deletedFiles += r.deletedFiles;
+        freedBytes += r.freedBytes;
+      }
+      return ok({ deletedFiles, freedBytes });
+    } catch (e) {
+      return err('INTERNAL', e instanceof Error ? e.message : '缓存清理失败');
+    }
   });
 
   // ---- Unified cross-source queries (QYP2-036, plan §11/§16.4) ----
@@ -1767,6 +1823,10 @@ export function registerIpcHandlers(
       };
       const mediaTitle = formatMediaTitle(mediaContext, path);
       activeVideoSession = null;
+      if (!audioChain) {
+        qosMetrics.markLoadStart();
+        qosMetrics.recordPlaybackProfile({ transcode: false, hwdec });
+      }
       await player.loadFile(path, finalPosition, effectiveHeaders, mediaTitle, episodeNav);
       // Auto-next dedupe anchor only after the load actually succeeded
       // (a failed loadfile must not re-point the eof gate).
@@ -1867,6 +1927,13 @@ export function registerIpcHandlers(
         };
       } else {
         activeVideoSession = null;
+      }
+      if (!audioChain) {
+        qosMetrics.markLoadStart();
+        qosMetrics.recordPlaybackProfile({
+          transcode: Boolean(activeVideoSession && activeVideoSession.qualityPreset !== 'direct'),
+          hwdec,
+        });
       }
       await player.loadFile(path, finalPosition, effectiveHeaders, mediaTitle, episodeNav);
       // Auto-next anchor after successful load (same rule as local).
@@ -2539,8 +2606,10 @@ export function registerIpcHandlers(
   );
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS.PING_SOURCES, async () => {
+    const t0 = performance.now();
     try {
       const rtts = await pingActiveSources(db);
+      qosMetrics.recordApiLatency(performance.now() - t0);
       return ok(rtts);
     } catch (e) {
       return err('INTERNAL', e instanceof Error ? e.message : '测速失败');
@@ -2585,7 +2654,9 @@ export function registerIpcHandlers(
             apiKey,
             userId: serverConfig.user_id,
           });
+          const t0 = performance.now();
           const views = await client.getViews();
+          qosMetrics.recordApiLatency(performance.now() - t0);
           serverViewsCache.set(serverConfig.id, views);
           return {
             serverId: serverConfig.id,

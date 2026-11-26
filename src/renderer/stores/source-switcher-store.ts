@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { maskServerAddress } from '../../shared/mask-url';
+import { readSetting } from '../utils/read-setting';
 import type { SourceListEntry, SourcePingResult } from '../../shared/types';
 
 export type SourceCategory = 'all' | 'server' | 'local' | 'webdav';
@@ -81,6 +83,12 @@ export const useSourceSwitcherStore = create<SourceSwitcherState>((set, get) => 
     set({ loading: true });
     try {
       const items: UnifiedSourceEntry[] = [ALL_SOURCE_ENTRY];
+      let maskUrl = false;
+      try {
+        maskUrl = (await readSetting<unknown>('security.maskServerUrl')) === true;
+      } catch {
+        maskUrl = false;
+      }
 
       // 1. 获取已配置的在线媒体服务器实体
       if (window.electronAPI?.getServers) {
@@ -88,11 +96,12 @@ export const useSourceSwitcherStore = create<SourceSwitcherState>((set, get) => 
           const rawServers = await window.electronAPI.getServers();
           const activeServers = ((rawServers as ServerInfo[]) || []).filter((s) => s.is_active);
           for (const srv of activeServers) {
+            const displayUrl = maskUrl ? maskServerAddress(srv.base_url) : srv.base_url;
             items.push({
               id: `server-${srv.id}`,
               type: 'server',
               name: srv.name,
-              detail: `${srv.type === 'jellyfin' ? 'Jellyfin' : 'Emby'} 服务器 · ${srv.base_url}`,
+              detail: `${srv.type === 'jellyfin' ? 'Jellyfin' : 'Emby'} 服务器 · ${displayUrl}`,
               serverId: srv.id,
               serverType: srv.type,
             });

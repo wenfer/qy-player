@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import PlaybackSettings from '../../../src/renderer/pages/Settings/PlaybackSettings';
+import LibraryAppearanceSettings from '../../../src/renderer/pages/Settings/LibraryAppearanceSettings';
 import { unifiedToMediaItem } from '../../../src/renderer/utils/media-card';
 
 const { addToast } = vi.hoisted(() => ({ addToast: vi.fn() }));
@@ -18,22 +18,18 @@ describe('QYP4-005: scraper NFO settings & catalog poster card mapping', () => {
     getSettings.mockImplementation((key: string) => {
       if (key === 'scraper.enableNfo') return Promise.resolve(true);
       if (key === 'scraper.preferNfoPoster') return Promise.resolve(true);
-      if (key === 'playback.hwdec') return Promise.resolve('no');
-      if (key === 'playback.versionPreference') return Promise.resolve('auto');
       if (key === 'ui.theme') return Promise.resolve('system');
       return Promise.resolve(null);
     });
     setSettings.mockResolvedValue(undefined);
     vi.stubGlobal('electronAPI', {
-      getAutoNextEnabled: vi.fn().mockResolvedValue({ ok: true, data: { enabled: true } }),
-      getSkipSettings: vi.fn().mockResolvedValue({ ok: true, data: { skipIntro: true, skipOutro: false } }),
       getSettings,
       setSettings,
     });
   });
 
   it('persists scraper.enableNfo and scraper.preferNfoPoster toggles', async () => {
-    render(<PlaybackSettings />);
+    render(<LibraryAppearanceSettings />);
     const enableBox = (await screen.findByLabelText(/启用 NFO 元数据解析/)) as HTMLInputElement;
     const preferBox = (await screen.findByLabelText(/优先使用 NFO 指定的海报封面/)) as HTMLInputElement;
     expect(enableBox.checked).toBe(true);

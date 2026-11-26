@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { useToastStore } from '../../stores/toast-store';
 import { readSetting } from '../../utils/read-setting';
 import { normalizeVersionPreference, type VersionPreference } from '../../../shared/media-version';
-import ThemeSettings from './ThemeSettings';
 import SubtitleStyleSettings from './SubtitleStyleSettings';
 
 /**
@@ -18,8 +17,6 @@ export default function PlaybackSettings() {
   const [versionPref, setVersionPref] = useState<VersionPreference>('auto');
   const [preferredAudioLang, setPreferredAudioLang] = useState<string>('');
   const [preferredSubLang, setPreferredSubLang] = useState<string>('');
-  const [enableNfo, setEnableNfo] = useState<boolean>(true);
-  const [preferNfoPoster, setPreferNfoPoster] = useState<boolean>(true);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -63,18 +60,6 @@ export default function PlaybackSettings() {
       } catch {
         setPreferredAudioLang('');
         setPreferredSubLang('');
-      }
-      try {
-        const savedEnableNfo = await readSetting<unknown>('scraper.enableNfo');
-        setEnableNfo(savedEnableNfo === false ? false : true);
-      } catch {
-        setEnableNfo(true);
-      }
-      try {
-        const savedPreferNfoPoster = await readSetting<unknown>('scraper.preferNfoPoster');
-        setPreferNfoPoster(savedPreferNfoPoster === false ? false : true);
-      } catch {
-        setPreferNfoPoster(true);
       }
     })();
   }, []);
@@ -143,25 +128,6 @@ export default function PlaybackSettings() {
     }
   }, [addToast]);
 
-  const toggleScraperSetting = useCallback(
-    async (key: 'scraper.enableNfo' | 'scraper.preferNfoPoster'): Promise<void> => {
-      const current = key === 'scraper.enableNfo' ? enableNfo : preferNfoPoster;
-      const next = !current;
-      setSaving(true);
-      try {
-        await window.electronAPI.setSettings(key, next);
-        if (key === 'scraper.enableNfo') setEnableNfo(next);
-        else setPreferNfoPoster(next);
-        addToast(next ? '已开启' : '已关闭', 'success');
-      } catch {
-        addToast('设置保存失败，请重试', 'error');
-      } finally {
-        setSaving(false);
-      }
-    },
-    [enableNfo, preferNfoPoster, addToast]
-  );
-
   const updatePreferredLang = useCallback(
     async (key: 'playback.preferredAudioLang' | 'playback.preferredSubLang', value: string): Promise<void> => {
       setSaving(true);
@@ -183,9 +149,8 @@ export default function PlaybackSettings() {
 
   return (
     <div className="mt-8">
-      <h2 className="text-base font-semibold mb-3">播放</h2>
+      <h2 className="text-base font-semibold mb-3">播放与音画</h2>
       <div className="flex flex-col gap-3">
-        <ThemeSettings />
         <SubtitleStyleSettings />
         <div className="flex flex-col gap-2 bg-card border border-border rounded-xl p-4">
           <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -350,42 +315,6 @@ export default function PlaybackSettings() {
               })}
             </div>
           </div>
-        </div>
-        <div className="bg-card border border-border rounded-xl p-4 flex flex-col gap-3">
-          <div>
-            <span className="text-sm font-medium">本地刮削与 NFO 元数据</span>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              控制扫描本地目录与 WebDAV 时是否解析同目录 NFO 及海报封面优先级。
-            </p>
-          </div>
-          <label className="flex flex-wrap items-center gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={enableNfo}
-              onChange={() => void toggleScraperSetting('scraper.enableNfo')}
-              disabled={saving}
-              className="w-4 h-4 accent-primary"
-            />
-            <span className="text-sm">启用 NFO 元数据解析</span>
-            <span className="text-xs text-muted-foreground w-full">
-              关闭后仅按文件名解析标题、年份与季集号，但仍读取同目录海报图片。
-            </span>
-          </label>
-          <label
-            className={`flex flex-wrap items-center gap-3 ${enableNfo ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}
-          >
-            <input
-              type="checkbox"
-              checked={preferNfoPoster}
-              onChange={() => void toggleScraperSetting('scraper.preferNfoPoster')}
-              disabled={saving || !enableNfo}
-              className="w-4 h-4 accent-primary"
-            />
-            <span className="text-sm">优先使用 NFO 指定的海报封面</span>
-            <span className="text-xs text-muted-foreground w-full">
-              开启时优先使用 NFO 内指定的本地缩略图；关闭后优先使用同目录 poster/folder 图片。
-            </span>
-          </label>
         </div>
       </div>
     </div>

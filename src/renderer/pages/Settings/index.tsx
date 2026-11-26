@@ -1,23 +1,24 @@
 import { useState } from 'react';
 import PlaybackSettings from './PlaybackSettings';
+import LibraryAppearanceSettings from './LibraryAppearanceSettings';
+import StorageAboutSettings from './StorageAboutSettings';
 import MusicSettings from './MusicSettings';
 import { ShortcutsContent } from '../Shortcuts';
 import { useAppModeStore, type AppMode } from '../../stores/app-mode-store';
 
 /**
- * 设置页：按板块分页签（QYP3-029），页签集合随顶层模式变化（QYP3-040）。
- *
- * 影视与音乐是两套独立配置域（各自的播放引擎、音量链路、曲目/剧集语义），
- * 模式隔离后视频模式只见 播放/快捷键，音乐模式只见 音乐/快捷键。
- * 快捷键是应用级配置（全局键 + MPV 键），两种模式共用同一份内容。
+ * 设置页：视频模式重构为 4 大分区（QYP4-011：播放与音画 / 片库与外观 / 快捷键 / 存储与关于），
+ * 音乐模式保留独立配置域（音乐 / 快捷键）。
  */
 
-type Tab = 'playback' | 'music' | 'shortcuts';
+type Tab = 'playback' | 'library' | 'music' | 'shortcuts' | 'storage';
 
 const TABS_BY_MODE: Record<AppMode, Array<{ id: Tab; label: string }>> = {
   video: [
-    { id: 'playback', label: '播放' },
+    { id: 'playback', label: '播放与音画' },
+    { id: 'library', label: '片库与外观' },
     { id: 'shortcuts', label: '快捷键' },
+    { id: 'storage', label: '存储与关于' },
   ],
   music: [
     { id: 'music', label: '音乐' },
@@ -77,8 +78,10 @@ export default function Settings() {
         aria-labelledby={`settings-tab-${activeTab}`}
       >
         {activeTab === 'playback' && <PlaybackSettings />}
+        {activeTab === 'library' && <LibraryAppearanceSettings />}
         {activeTab === 'music' && <MusicSettings />}
         {activeTab === 'shortcuts' && <ShortcutsContent />}
+        {activeTab === 'storage' && <StorageAboutSettings />}
       </div>
     </div>
   );

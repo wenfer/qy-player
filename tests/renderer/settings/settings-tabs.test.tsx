@@ -16,7 +16,13 @@ import { useAppModeStore } from '../../../src/renderer/stores/app-mode-store';
  */
 
 vi.mock('../../../src/renderer/pages/Settings/PlaybackSettings', () => ({
-  default: () => <div>播放板块</div>,
+  default: () => <div>播放与音画板块</div>,
+}));
+vi.mock('../../../src/renderer/pages/Settings/LibraryAppearanceSettings', () => ({
+  default: () => <div>片库与外观板块</div>,
+}));
+vi.mock('../../../src/renderer/pages/Settings/StorageAboutSettings', () => ({
+  default: () => <div>存储与关于板块</div>,
 }));
 vi.mock('../../../src/renderer/pages/Settings/MusicSettings', () => ({
   default: () => <div>音乐板块</div>,
@@ -29,20 +35,24 @@ beforeEach(() => {
   act(() => useAppModeStore.setState({ mode: 'video' }));
 });
 
-describe('settings tabs — video mode (QYP3-029/040)', () => {
-  it('mounts the playback section by default with video-only tabs', () => {
+describe('settings tabs — video mode (QYP3-029/040 & QYP4-011)', () => {
+  it('mounts the playback section by default with 4 video-only tabs', () => {
     render(<Settings />);
-    expect(screen.getByText('播放板块')).toBeTruthy();
+    expect(screen.getByText('播放与音画板块')).toBeTruthy();
     expect(screen.queryByText('音乐板块')).toBeNull();
-    expect(screen.getByRole('tab', { name: '播放', selected: true })).toBeTruthy();
-    // 视频模式没有音乐页签
-    expect(screen.queryByRole('tab', { name: '音乐' })).toBeNull();
-    // 快捷键是应用级配置，视频模式可见
+    expect(screen.getByRole('tab', { name: '播放与音画', selected: true })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '片库与外观' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '快捷键' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '存储与关于' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: '音乐' })).toBeNull();
   });
 
-  it('embeds the shared shortcuts content', () => {
+  it('switches across all 4 video tabs including shared shortcuts', () => {
     render(<Settings />);
+    fireEvent.click(screen.getByRole('tab', { name: '片库与外观' }));
+    expect(screen.getByText('片库与外观板块')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '存储与关于' }));
+    expect(screen.getByText('存储与关于板块')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: '快捷键' }));
     expect(screen.getByText('快捷键板块')).toBeTruthy();
   });
@@ -55,7 +65,7 @@ describe('settings tabs — music mode (QYP3-040)', () => {
     expect(screen.getByText('音乐板块')).toBeTruthy();
     expect(screen.getByRole('tab', { name: '音乐', selected: true })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '快捷键' })).toBeTruthy();
-    expect(screen.queryByRole('tab', { name: '播放' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: '播放与音画' })).toBeNull();
   });
 
   it('switching mode resets the tab to the first of the new mode', () => {

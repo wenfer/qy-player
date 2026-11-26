@@ -5,6 +5,8 @@ import {
   CheckCircle2, XCircle, Library, ChevronLeft, FolderOpen,
 } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
+import { maskServerAddress } from '../../../shared/mask-url';
+import { readSetting } from '../../utils/read-setting';
 import ServerForm from './ServerForm';
 import { useServers } from './use-servers';
 import SourceForm, { type SourceFormCaps, type SourceFormPayload } from './SourceForm';
@@ -104,6 +106,14 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
   const [subnetInput, setSubnetInput] = useState('');
   const [pingMap, setPingMap] = useState<Record<string, SourcePingResult>>({});
   const [pinging, setPinging] = useState(false);
+  const [maskServerUrl, setMaskServerUrl] = useState(false);
+
+  useEffect(() => {
+    if (typeof window.electronAPI?.getSettings !== 'function') return;
+    readSetting<unknown>('security.maskServerUrl')
+      .then((val) => setMaskServerUrl(val === true))
+      .catch(() => setMaskServerUrl(false));
+  }, []);
 
   const runPing = useCallback(async () => {
     if (typeof window.electronAPI?.pingSources !== 'function') return;
@@ -461,7 +471,9 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
                       {d.name}{' '}
                       <span className="text-[10px] uppercase text-muted-foreground">({d.serverType})</span>
                     </div>
-                    <div className="text-[10px] text-muted-foreground truncate font-mono">{d.url}</div>
+                    <div className="text-[10px] text-muted-foreground truncate font-mono">
+                      {maskServerUrl ? maskServerAddress(d.url) : d.url}
+                    </div>
                   </div>
                   {d.serverType !== 'openlist' && (
                     <button
@@ -556,7 +568,7 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
                     <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground text-[10px] font-medium mr-2">
                       {server.type.toUpperCase()}
                     </span>
-                    {server.base_url}
+                    {maskServerUrl ? maskServerAddress(server.base_url) : server.base_url}
                     {server.username && ` · ${server.username}`}
                   </div>
                 </div>
@@ -656,6 +668,7 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
           scanningIds={scanningIds}
           liveProgress={liveProgress}
           pingMap={pingMap}
+          maskServerUrl={maskServerUrl}
           onScanToggle={handleScanToggle}
           onRemove={handleSourceRemove}
           onToggleEnabled={handleSourceToggleEnabled}
@@ -698,7 +711,9 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
                 </div>
                 <div className="min-w-0 flex-1">
                   <span className="font-medium text-sm">{source.name}</span>
-                  <div className="text-xs text-muted-foreground mt-0.5 truncate">{source.root}</div>
+                  <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                    {source.kind === 'webdav' && maskServerUrl ? maskServerAddress(source.root) : source.root}
+                  </div>
                 </div>
                 <button
                   type="button"

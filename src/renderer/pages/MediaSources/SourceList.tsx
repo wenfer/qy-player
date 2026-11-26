@@ -1,4 +1,5 @@
 import { Loader2, RefreshCw, Trash2, X, Lock, Unlock, Globe, AlertTriangle, HeartPulse, HardDrive } from 'lucide-react';
+import { maskServerAddress } from '../../../shared/mask-url';
 import { urlLooksPlaintextHttp } from './WebDavFields';
 import type { SourceListEntry, SourcePingResult } from '../../../shared/types';
 
@@ -8,6 +9,7 @@ export interface SourceListProps {
   /** Live push events win over the persisted last run while scanning. */
   liveProgress: Record<number, { state: string; processed?: number; total?: number; message?: string }>;
   pingMap?: Record<string, SourcePingResult>;
+  maskServerUrl?: boolean;
   onScanToggle: (source: SourceListEntry) => void;
   onRemove: (source: SourceListEntry) => void;
   onToggleEnabled?: (source: SourceListEntry, enabled: boolean) => void;
@@ -39,7 +41,16 @@ function Badge({ tone, children }: { tone: 'neutral' | 'warn' | 'ok'; children: 
 }
 
 /** Source rows for 本地 + WebDAV sources (plan §7/§8, QYP2-008/013). */
-export default function SourceList({ sources, scanningIds, liveProgress, pingMap, onScanToggle, onRemove, onToggleEnabled }: SourceListProps) {
+export default function SourceList({
+  sources,
+  scanningIds,
+  liveProgress,
+  pingMap,
+  maskServerUrl,
+  onScanToggle,
+  onRemove,
+  onToggleEnabled,
+}: SourceListProps) {
   return (
     <div className="space-y-2">
       {sources.map((source) => {
@@ -51,6 +62,7 @@ export default function SourceList({ sources, scanningIds, liveProgress, pingMap
         const scanning = scanningIds.has(source.id) || (progress?.status !== undefined && NON_TERMINAL.has(progress.status));
         const isWebdav = source.kind === 'webdav';
         const isEnabled = source.enabled !== false;
+        const displayRoot = isWebdav && maskServerUrl ? maskServerAddress(source.root) : source.root;
         const percent =
           progress?.total && progress.total > 0
             ? Math.min(100, Math.round(((progress.processed ?? 0) / progress.total) * 100))
@@ -120,8 +132,8 @@ export default function SourceList({ sources, scanningIds, liveProgress, pingMap
                   </span>
                 )}
               </div>
-              <div className="text-xs text-muted-foreground mt-1 truncate font-mono" title={source.root}>
-                {source.root}
+              <div className="text-xs text-muted-foreground mt-1 truncate font-mono" title={displayRoot}>
+                {displayRoot}
               </div>
               {isWebdav && (
                 <div className="flex items-center gap-1.5 mt-1.5 flex-wrap" aria-label="来源能力">
