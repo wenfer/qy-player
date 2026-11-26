@@ -353,9 +353,12 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.MUSIC.SET_ENGINE_ACTIVE, value),
   // 歌词（QYP3-021）：扫描期内嵌歌词读缓存；手动导入走文件对话框
   getMusicLyrics: (trackId: number) => ipcRenderer.invoke(IPC_CHANNELS.MUSIC.GET_LYRICS, { trackId }),
-  /** 服务器曲目歌词（QYP3-020b）：Jellyfin 端点；Emby / 无词返回 hasLyrics=false。 */
-  getServerLyrics: (serverId: number, itemId: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.MUSIC.GET_SERVER_LYRICS, { serverId, itemId }),
+  /** 服务器曲目歌词（QYP3-020b / QYP4-020）：Jellyfin / Subsonic 端点；Emby / 无词返回 hasLyrics=false。 */
+  getServerLyrics: (
+    serverId: number,
+    itemId: string,
+    opts?: { provider?: 'jellyfin' | 'emby' | 'subsonic'; artist?: string; title?: string }
+  ) => ipcRenderer.invoke(IPC_CHANNELS.MUSIC.GET_SERVER_LYRICS, { serverId, itemId, ...(opts ?? {}) }),
   importMusicLyrics: (trackId: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.MUSIC.IMPORT_LYRICS, { trackId }),
   onMusicCommand: (cb: (command: string) => void) => {
@@ -527,6 +530,40 @@ const electronAPI = {
     streamSessionId?: string;
   }) => ipcRenderer.invoke(IPC_CHANNELS.DLNA.CAST, input),
   stopDlnaCast: (controlUrl?: string) => ipcRenderer.invoke(IPC_CHANNELS.DLNA.STOP, controlUrl),
+
+  // Subsonic / Navidrome (QYP4-020)
+  listSubsonicServers: () => ipcRenderer.invoke(IPC_CHANNELS.SUBSONIC.LIST_SERVERS),
+  saveSubsonicServer: (input: {
+    id?: number;
+    name: string;
+    baseUrl: string;
+    username: string;
+    password?: string;
+    enabled?: boolean;
+  }) => ipcRenderer.invoke(IPC_CHANNELS.SUBSONIC.SAVE_SERVER, input),
+  removeSubsonicServer: (id: number) => ipcRenderer.invoke(IPC_CHANNELS.SUBSONIC.REMOVE_SERVER, id),
+  testSubsonicConnection: (input: {
+    serverId?: number;
+    baseUrl?: string;
+    username?: string;
+    password?: string;
+  }) => ipcRenderer.invoke(IPC_CHANNELS.SUBSONIC.TEST_CONNECTION, input),
+  getSubsonicAlbums: (serverId: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBSONIC.GET_ALBUMS, serverId),
+  getSubsonicAlbumSongs: (serverId: number, albumId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBSONIC.GET_ALBUM_SONGS, serverId, albumId),
+  getSubsonicArtists: (serverId: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBSONIC.GET_ARTISTS, serverId),
+  getSubsonicArtistSongs: (serverId: number, artistId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBSONIC.GET_ARTIST_SONGS, serverId, artistId),
+  getSubsonicPlaylists: (serverId: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBSONIC.GET_PLAYLISTS, serverId),
+  getSubsonicPlaylistSongs: (serverId: number, playlistId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBSONIC.GET_PLAYLIST_SONGS, serverId, playlistId),
+  searchSubsonic: (serverId: number, query: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBSONIC.SEARCH, serverId, query),
+  scrobbleSubsonic: (serverId: number, songId: string, submission?: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBSONIC.SCROBBLE, serverId, songId, submission),
 
   // 外观主题（QYP4-001b）
   getSystemTheme: (): Promise<ActionResult<{ shouldUseDarkColors: boolean }>> =>

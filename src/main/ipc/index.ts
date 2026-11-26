@@ -83,6 +83,11 @@ import {
   stopDlnaDevice,
 } from '../modules/dlna/ssdp-soap';
 import {
+  createSubsonicStore,
+  SubsonicClient,
+} from '../modules/music-source/subsonic-client';
+import { buildStreamUrl } from '../modules/playback-engine/stream-protocol';
+import {
   attachOnlineLocalSubtitle,
   injectOnlineLocalSubtitles,
   listOnlineLocalSubtitles,
@@ -961,13 +966,31 @@ export function registerIpcHandlers(
   // 无词/端点不存在（Emby）/网络失败一律 hasLyrics=false，绝不阻塞播放。
   ipcMain.handle(
     IPC_CHANNELS.MUSIC.GET_SERVER_LYRICS,
-    async (_event, args: { serverId: number; itemId: string }) => {
+    async (
+      _event,
+      args: {
+        serverId: number;
+        itemId: string;
+        provider?: 'jellyfin' | 'emby' | 'subsonic';
+        artist?: string;
+        title?: string;
+      }
+    ) => {
       const serverId = Number(args?.serverId);
       const itemId = typeof args?.itemId === 'string' ? args.itemId.trim() : '';
       if (!Number.isInteger(serverId) || serverId <= 0 || !itemId) {
         return err('VALIDATION_FAILED', '参数不合法');
       }
       try {
+        if (args?.provider === 'subsonic') {
+          const client = createSubsonicStore(db, secretStore).createClient(serverId);
+          const content = await client.getLyrics({
+            songId: itemId,
+            artist: typeof args.artist === 'string' ? args.artist : undefined,
+            title: typeof args.title === 'string' ? args.title : undefined,
+          });
+          return ok({ hasLyrics: content !== null, content });
+        }
         const binding = bindServerById(storage, secretStore, serverId);
         const client = createClient({
           type: binding.type,
@@ -3890,6 +3913,201 @@ export function registerIpcHandlers(
       return err('NETWORK_ERROR', e instanceof Error ? e.message : '停止 DLNA 投屏失败');
     }
   });
+
+  // ---- QYP4-020: Subsonic / OpenSubsonic (Navidrome) ----
+  const subsonicStore = createSubsonicStore(db, secretStore);
+  const proxySubsonicCover = (client: SubsonicClient, coverId?: string): string | undefined => {
+    const upstream = client.getCoverArtUrl(coverId, 320);
+    if (!upstream) return undefined;
+    const routeId = randomUUID();
+    streamRoutes.put(routeId, { url: upstream, headers: {} });
+    return buildStreamUrl(routeId);
+  };
+
+  ipcMain.handle(IPC_CHANNELS.SUBSONIC.LIST_SERVERS, () => {
+    try {
+      return ok(subsonicStore.list());
+    } catch (e) {
+      return err('INTERNAL', e instanceof Error ? e.message : '读取 Subsonic 服务器列表失败');
+    }
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.SUBSONIC.SAVE_SERVER,
+    (
+      _event,
+      input: {
+        id?: number;
+        name: string;
+        baseUrl: string;
+        username: string;
+        password?: string;
+        enabled?: boolean;
+      }
+    ) => {
+      try {
+        return ok(subsonicStore.save(input));
+      } catch (e) {
+        return err('VALIDATION_FAILED', e instanceof Error ? e.message : '保存 Subsonic 服务器失败');
+      }
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.SUBSONIC.REMOVE_SERVER, (_event, id: number) => {
+    if (!Number.isInteger(id) || id <= 0) return err('VALIDATION_FAILED', '服务器 ID 无效');
+    try {
+      subsonicStore.remove(id);
+      return ok({ removed: true });
+    } catch (e) {
+      return err('INTERNAL', e instanceof Error ? e.message : '移除 Subsonic 服务器失败');
+    }
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.SUBSONIC.TEST_CONNECTION,
+    async (_event, input: { serverId?: number; baseUrl?: string; username?: string; password?: string }) => {
+      try {
+        let client: SubsonicClient;
+        if (input?.serverId && Number.isInteger(input.serverId)) {
+          client = subsonicStore.createClient(input.serverId);
+        } else {
+          if (!input?.baseUrl || !input?.username || !input?.password) {
+            return err('VALIDATION_FAILED', '请填写完整的服务器地址、用户名与密码');
+          }
+          client = new SubsonicClient({
+            baseUrl: input.baseUrl,
+            username: input.username,
+            password: input.password,
+          });
+        }
+        await client.ping();
+        return ok({ connected: true });
+      } catch (e) {
+        return err('NETWORK_ERROR', e instanceof Error ? e.message : '连接 Subsonic 服务器失败');
+      }
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.SUBSONIC.GET_ALBUMS, async (_event, serverId: number) => {
+    try {
+      const client = subsonicStore.createClient(serverId);
+      const list = await client.getAlbums();
+      return ok(
+        list.map((a) => ({
+          ...a,
+          coverUrl: proxySubsonicCover(client, a.coverArt ?? a.id),
+        }))
+      );
+    } catch (e) {
+      return err('NETWORK_ERROR', e instanceof Error ? e.message : '加载专辑失败');
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SUBSONIC.GET_ALBUM_SONGS, async (_event, serverId: number, albumId: string) => {
+    try {
+      const client = subsonicStore.createClient(serverId);
+      const list = await client.getAlbumSongs(albumId);
+      return ok(
+        list.map((s) => ({
+          ...s,
+          coverUrl: proxySubsonicCover(client, s.coverArt ?? s.albumId),
+        }))
+      );
+    } catch (e) {
+      return err('NETWORK_ERROR', e instanceof Error ? e.message : '加载专辑曲目失败');
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SUBSONIC.GET_ARTISTS, async (_event, serverId: number) => {
+    try {
+      const client = subsonicStore.createClient(serverId);
+      const list = await client.getArtists();
+      return ok(
+        list.map((ar) => ({
+          ...ar,
+          coverUrl: proxySubsonicCover(client, ar.coverArt ?? ar.id),
+        }))
+      );
+    } catch (e) {
+      return err('NETWORK_ERROR', e instanceof Error ? e.message : '加载歌手列表失败');
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SUBSONIC.GET_ARTIST_SONGS, async (_event, serverId: number, artistId: string) => {
+    try {
+      const client = subsonicStore.createClient(serverId);
+      const list = await client.getArtistSongs(artistId);
+      return ok(
+        list.map((s) => ({
+          ...s,
+          coverUrl: proxySubsonicCover(client, s.coverArt ?? s.albumId),
+        }))
+      );
+    } catch (e) {
+      return err('NETWORK_ERROR', e instanceof Error ? e.message : '加载歌手曲目失败');
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SUBSONIC.GET_PLAYLISTS, async (_event, serverId: number) => {
+    try {
+      const client = subsonicStore.createClient(serverId);
+      const list = await client.getPlaylists();
+      return ok(list);
+    } catch (e) {
+      return err('NETWORK_ERROR', e instanceof Error ? e.message : '加载歌单失败');
+    }
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.SUBSONIC.GET_PLAYLIST_SONGS,
+    async (_event, serverId: number, playlistId: string) => {
+      try {
+        const client = subsonicStore.createClient(serverId);
+        const list = await client.getPlaylistSongs(playlistId);
+        return ok(
+          list.map((s) => ({
+            ...s,
+            coverUrl: proxySubsonicCover(client, s.coverArt ?? s.albumId),
+          }))
+        );
+      } catch (e) {
+        return err('NETWORK_ERROR', e instanceof Error ? e.message : '加载歌单曲目失败');
+      }
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.SUBSONIC.SEARCH, async (_event, serverId: number, query: string) => {
+    try {
+      const client = subsonicStore.createClient(serverId);
+      const result = await client.search(query ?? '');
+      return ok({
+        songs: result.songs.map((s) => ({
+          ...s,
+          coverUrl: proxySubsonicCover(client, s.coverArt ?? s.albumId),
+        })),
+        albums: result.albums.map((a) => ({
+          ...a,
+          coverUrl: proxySubsonicCover(client, a.coverArt ?? a.id),
+        })),
+        artists: result.artists,
+      });
+    } catch (e) {
+      return err('NETWORK_ERROR', e instanceof Error ? e.message : '搜索失败');
+    }
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.SUBSONIC.SCROBBLE,
+    async (_event, serverId: number, songId: string, submission = false) => {
+      try {
+        const client = subsonicStore.createClient(serverId);
+        await client.scrobble(songId, Boolean(submission));
+        return ok({ scrobbled: true });
+      } catch {
+        return ok({ scrobbled: false });
+      }
+    }
+  );
 
   registerCatalogHandlers(db, secretStore, catalogRepo);
 }

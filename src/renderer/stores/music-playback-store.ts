@@ -36,7 +36,7 @@ type EngineExtTrack = QueueTrack & {
   mediaId: string;
   musicInput: MusicTrackInput;
   serverId?: number;
-  provider?: 'jellyfin' | 'emby';
+  provider?: 'jellyfin' | 'emby' | 'subsonic';
   itemId?: string;
   mediaSourceId?: string;
 };
@@ -97,6 +97,9 @@ export interface MusicSourceRef {
   sourceId?: number;
   serverId?: number;
   itemId?: string;
+  provider?: 'jellyfin' | 'emby' | 'subsonic';
+  artist?: string;
+  title?: string;
 }
 
 export interface MusicPlaybackStore extends MusicPlayingState {
@@ -311,10 +314,17 @@ export function refOfTrack(t: MusicTrackInput): MediaRef {
   return { provider: 'music', sourceId: t.sourceId, itemId: String(t.trackId) };
 }
 
-/** 歌词来源标识（QYP3-020b）：本地音轨 / 服务器条目二选一。 */
+/** 歌词来源标识（QYP3-020b / QYP4-020）：本地音轨 / 服务器条目二选一。 */
 export function sourceOfTrack(t: MusicTrackInput): MusicSourceRef {
   return t.serverId && t.itemId
-    ? { trackId: 0, serverId: t.serverId, itemId: t.itemId }
+    ? {
+        trackId: 0,
+        serverId: t.serverId,
+        itemId: t.itemId,
+        ...(t.provider ? { provider: t.provider } : {}),
+        ...(t.artist ? { artist: t.artist } : {}),
+        ...(t.title ? { title: t.title } : {}),
+      }
     : { trackId: t.trackId, sourceId: t.sourceId };
 }
 
@@ -322,9 +332,18 @@ export function sourceOfTrack(t: MusicTrackInput): MusicSourceRef {
 function loadLyricsFor(source: MusicSourceRef | null): void {
   currentLyrics = null;
   if (!source) return;
+  if (source.provider === 'subsonic' && source.serverId && source.itemId) {
+    void window.electronAPI.scrobbleSubsonic?.(source.serverId, source.itemId, false);
+  }
   const request =
     source.serverId && source.itemId
-      ? window.electronAPI.getServerLyrics(source.serverId, source.itemId)
+      ? source.provider === 'subsonic'
+        ? window.electronAPI.getServerLyrics(source.serverId, source.itemId, {
+            provider: 'subsonic',
+            artist: source.artist,
+            title: source.title,
+          })
+        : window.electronAPI.getServerLyrics(source.serverId, source.itemId)
       : window.electronAPI.getMusicLyrics(source.trackId);
   void request
     .then((res) => {
@@ -538,10 +557,15 @@ function beginServerSession(track: EngineExtTrack | null): void {
     return;
   }
   serverPlaySessionId = null;
+  if (track.provider === 'subsonic') {
+    void window.electronAPI.scrobbleSubsonic?.(track.serverId, track.itemId, false);
+    return;
+  }
+  const jellyfinOrEmby = track.provider === 'emby' ? ('emby' as const) : ('jellyfin' as const);
   void window.electronAPI
     .startMusicServerSession({
       serverId: track.serverId,
-      provider: track.provider ?? 'jellyfin',
+      provider: jellyfinOrEmby,
       itemId: track.itemId,
       mediaSourceId: track.mediaSourceId,
       title: track.title,
@@ -598,9 +622,16 @@ function reportServerProgress(opts: { final?: boolean } = {}): void {
   if (s.engine !== 'webaudio' || !s.current) return;
   const ext = s.current as EngineExtTrack;
   if (!(ext.serverId && ext.itemId)) return;
+  if (ext.provider === 'subsonic') {
+    if (opts.final && s.duration > 0 && s.position / s.duration >= 0.5) {
+      void window.electronAPI.scrobbleSubsonic?.(ext.serverId, ext.itemId, true);
+    }
+    return;
+  }
+  const jellyfinOrEmby = ext.provider === 'emby' ? ('emby' as const) : ('jellyfin' as const);
   void window.electronAPI.reportMusicServerProgress({
     serverId: ext.serverId,
-    provider: ext.provider ?? 'jellyfin',
+    provider: jellyfinOrEmby,
     itemId: ext.itemId,
     mediaSourceId: ext.mediaSourceId,
     title: ext.title,
@@ -738,8 +769,8 @@ export interface MusicTrackInput {
   /** 本地来源 id；服务器曲目为 0。 */
   sourceId: number;
   serverId?: number;
-  provider?: 'jellyfin' | 'emby';
-  /** 服务器条目 id（Jellyfin/Emby Audio）。 */
+  provider?: 'jellyfin' | 'emby' | 'subsonic';
+  /** 服务器条目 id（Jellyfin/Emby/Subsonic Audio）。 */
   itemId?: string;
   title: string;
   artist: string | null;
@@ -747,6 +778,8 @@ export interface MusicTrackInput {
   duration: number | null;
   path: string;
   codec: string | null;
+  /** 可选封面代理 URL（如 Subsonic qy-stream://）。 */
+  coverUrl?: string;
 }
 
 /**

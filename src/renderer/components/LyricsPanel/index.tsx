@@ -49,7 +49,13 @@ export default function LyricsPanel({
     setLoading(true);
     const request =
       serverId && itemId
-        ? window.electronAPI.getServerLyrics(serverId, itemId)
+        ? source.provider === 'subsonic'
+          ? window.electronAPI.getServerLyrics(serverId, itemId, {
+              provider: 'subsonic',
+              artist: source.artist,
+              title: source.title,
+            })
+          : window.electronAPI.getServerLyrics(serverId, itemId)
         : window.electronAPI.getMusicLyrics(trackId);
     const res = (await request) as {
       ok?: boolean;

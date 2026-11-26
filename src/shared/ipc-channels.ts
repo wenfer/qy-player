@@ -311,4 +311,19 @@ export const IPC_CHANNELS = {
     CAST: 'dlna:cast',
     STOP: 'dlna:stop',
   },
+  /** Subsonic / OpenSubsonic (Navidrome) 音乐源（QYP4-020）。 */
+  SUBSONIC: {
+    LIST_SERVERS: 'subsonic:list-servers',
+    SAVE_SERVER: 'subsonic:save-server',
+    REMOVE_SERVER: 'subsonic:remove-server',
+    TEST_CONNECTION: 'subsonic:test-connection',
+    GET_ALBUMS: 'subsonic:get-albums',
+    GET_ALBUM_SONGS: 'subsonic:get-album-songs',
+    GET_ARTISTS: 'subsonic:get-artists',
+    GET_ARTIST_SONGS: 'subsonic:get-artist-songs',
+    GET_PLAYLISTS: 'subsonic:get-playlists',
+    GET_PLAYLIST_SONGS: 'subsonic:get-playlist-songs',
+    SEARCH: 'subsonic:search',
+    SCROBBLE: 'subsonic:scrobble',
+  },
 } as const;

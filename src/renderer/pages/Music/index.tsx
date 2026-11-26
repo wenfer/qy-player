@@ -4,6 +4,7 @@ import { useToastStore } from '../../stores/toast-store';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
 import type { MusicAlbumRow, MusicArtistRow, MusicTrackRow } from '../../../shared/types/music';
 import ServerMusicBrowser from './ServerMusicBrowser';
+import SubsonicMusicBrowser, { type SubsonicServerSummary } from './SubsonicMusicBrowser';
 import PosterSkeleton from '../../components/Skeleton/PosterSkeleton';
 import { pickMusicLibraries, type MusicLibraryRef, type ServerLibraryGroup } from '../../utils/server-music';
 import { formatDuration } from '../../utils/format';
@@ -173,6 +174,15 @@ export default function MusicPage() {
   // 服务器音乐库（QYP3-025）：null = 本地库
   const [serverLibs, setServerLibs] = useState<MusicLibraryRef[]>([]);
   const [activeLib, setActiveLib] = useState<MusicLibraryRef | null>(null);
+  // Subsonic / Navidrome（QYP4-020）
+  const [subsonicServers, setSubsonicServers] = useState<SubsonicServerSummary[]>([]);
+  const [activeSubsonic, setActiveSubsonic] = useState<SubsonicServerSummary | null>(null);
+  const [showSubsonicModal, setShowSubsonicModal] = useState(false);
+  const [subName, setSubName] = useState('Navidrome');
+  const [subUrl, setSubUrl] = useState('');
+  const [subUser, setSubUser] = useState('');
+  const [subPass, setSubPass] = useState('');
+  const [subSaving, setSubSaving] = useState(false);
 
   const playFromList = useCallback(
     async (list: MusicTrackRow[], trackId: number) => {
@@ -334,6 +344,18 @@ export default function MusicPage() {
     [addToast]
   );
 
+  const refreshSubsonicServers = useCallback(() => {
+    void window.electronAPI
+      .listSubsonicServers?.()
+      .then((res) => {
+        const typed = res as { ok?: boolean; data?: SubsonicServerSummary[] };
+        if (typed?.ok && Array.isArray(typed.data)) {
+          setSubsonicServers(typed.data.filter((s) => s.enabled));
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     // 服务器音乐库入口（QYP3-025）：未登录/无音乐库的服务器不出现
     void window.electronAPI
@@ -343,10 +365,11 @@ export default function MusicPage() {
         setServerLibs(pickMusicLibraries(Array.isArray(groups) ? groups : []));
       })
       .catch(() => undefined);
-  }, []);
+    refreshSubsonicServers();
+  }, [refreshSubsonicServers]);
 
   useEffect(() => {
-    if (activeLib) return; // 服务器库由 ServerMusicBrowser 自行加载
+    if (activeLib || activeSubsonic) return; // 服务器/Subsonic 库由各自组件加载
     if (view === 'albums') void loadAlbums();
     else if (view === 'artists') {
       if (selectedArtist) void loadArtistAlbums(selectedArtist);
@@ -357,6 +380,7 @@ export default function MusicPage() {
     view,
     selectedArtist,
     activeLib,
+    activeSubsonic,
     loadAlbums,
     loadArtists,
     loadArtistAlbums,
@@ -366,7 +390,7 @@ export default function MusicPage() {
 
   /** 错误态的「重试」：重跑当前视图那一个加载器。 */
   const reloadCurrent = useCallback(async (): Promise<void> => {
-    if (activeLib) return;
+    if (activeLib || activeSubsonic) return;
     if (view === 'albums') await loadAlbums();
     else if (view === 'artists') {
       if (selectedArtist) await loadArtistAlbums(selectedArtist);
@@ -375,6 +399,7 @@ export default function MusicPage() {
     else await loadFavorites();
   }, [
     activeLib,
+    activeSubsonic,
     view,
     selectedArtist,
     loadAlbums,
@@ -418,31 +443,170 @@ export default function MusicPage() {
       {/* 标题不再可见，但页面仍需一个 h1 供屏幕阅读器与标题层级（AGENTS.md UI 约定） */}
       <h1 className="sr-only">音乐</h1>
 
-      {/* 来源切换（QYP3-025）：本地库 / 各服务器的音乐库 */}
-      {serverLibs.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 mb-3">
-          <span className="text-[11px] text-muted-foreground">来源</span>
-          <button
-            type="button"
-            onClick={() => setActiveLib(null)}
-            className={tabClass(activeLib === null)}
-          >
-            本地 / WebDAV
-          </button>
-          {serverLibs.map((lib) => (
+      {/* 来源切换（QYP3-025 / QYP4-020）：本地库 / Jellyfin·Emby / Subsonic (Navidrome) */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        {(serverLibs.length > 0 || subsonicServers.length > 0) && (
+          <>
+            <span className="text-[11px] text-muted-foreground">来源</span>
             <button
-              key={`${lib.serverId}-${lib.viewId}`}
               type="button"
-              onClick={() => setActiveLib(lib)}
-              className={tabClass(activeLib?.serverId === lib.serverId && activeLib?.viewId === lib.viewId)}
+              onClick={() => {
+                setActiveLib(null);
+                setActiveSubsonic(null);
+              }}
+              className={tabClass(activeLib === null && activeSubsonic === null)}
             >
-              {lib.serverName} · {lib.viewName}
+              本地 / WebDAV
             </button>
-          ))}
+          </>
+        )}
+        {serverLibs.map((lib) => (
+          <button
+            key={`${lib.serverId}-${lib.viewId}`}
+            type="button"
+            onClick={() => {
+              setActiveSubsonic(null);
+              setActiveLib(lib);
+            }}
+            className={tabClass(
+              activeSubsonic === null &&
+                activeLib?.serverId === lib.serverId &&
+                activeLib?.viewId === lib.viewId
+            )}
+          >
+            {lib.serverName} · {lib.viewName}
+          </button>
+        ))}
+        {subsonicServers.map((srv) => (
+          <button
+            key={`sub-${srv.id}`}
+            type="button"
+            onClick={() => {
+              setActiveLib(null);
+              setActiveSubsonic(srv);
+            }}
+            className={tabClass(activeSubsonic?.id === srv.id)}
+          >
+            {srv.name} (Subsonic)
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => setShowSubsonicModal((v) => !v)}
+          className="px-2.5 py-1 text-[11px] rounded-lg border border-dashed border-border text-muted-foreground hover:text-foreground hover:bg-accent focus-ring"
+        >
+          + Subsonic / Navidrome
+        </button>
+      </div>
+
+      {showSubsonicModal && (
+        <div className="mb-4 p-3 bg-card border border-border rounded-xl space-y-2.5 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="font-medium">连接 Subsonic / OpenSubsonic (Navidrome)</span>
+            <button
+              type="button"
+              onClick={() => setShowSubsonicModal(false)}
+              className="text-muted-foreground hover:text-foreground focus-ring"
+            >
+              关闭
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={subName}
+              onChange={(e) => setSubName(e.target.value)}
+              placeholder="名称（如 Navidrome）"
+              aria-label="Subsonic 名称"
+              className="px-2.5 py-1.5 bg-background border border-border rounded-lg focus-ring"
+            />
+            <input
+              type="url"
+              value={subUrl}
+              onChange={(e) => setSubUrl(e.target.value)}
+              placeholder="服务器地址（https://music.example.com）"
+              aria-label="Subsonic 地址"
+              className="px-2.5 py-1.5 bg-background border border-border rounded-lg focus-ring"
+            />
+            <input
+              type="text"
+              value={subUser}
+              onChange={(e) => setSubUser(e.target.value)}
+              placeholder="用户名"
+              aria-label="Subsonic 用户名"
+              className="px-2.5 py-1.5 bg-background border border-border rounded-lg focus-ring"
+            />
+            <input
+              type="password"
+              value={subPass}
+              onChange={(e) => setSubPass(e.target.value)}
+              placeholder="密码（加密存本地 SecretStore）"
+              aria-label="Subsonic 密码"
+              className="px-2.5 py-1.5 bg-background border border-border rounded-lg focus-ring"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={subSaving}
+              onClick={async () => {
+                setSubSaving(true);
+                try {
+                  const testRes = (await window.electronAPI.testSubsonicConnection?.({
+                    baseUrl: subUrl,
+                    username: subUser,
+                    password: subPass,
+                  })) as { ok?: boolean; error?: { message: string } };
+                  if (!testRes?.ok) {
+                    addToast(testRes?.error?.message ?? '连接校验失败', 'error');
+                    return;
+                  }
+                  const saveRes = (await window.electronAPI.saveSubsonicServer?.({
+                    name: subName || 'Subsonic',
+                    baseUrl: subUrl,
+                    username: subUser,
+                    password: subPass,
+                  })) as { ok?: boolean; data?: SubsonicServerSummary; error?: { message: string } };
+                  if (saveRes?.ok && saveRes.data) {
+                    addToast('已保存 Subsonic 音乐源', 'success');
+                    setSubPass('');
+                    setShowSubsonicModal(false);
+                    refreshSubsonicServers();
+                    setActiveLib(null);
+                    setActiveSubsonic(saveRes.data);
+                  } else {
+                    addToast(saveRes?.error?.message ?? '保存失败', 'error');
+                  }
+                } finally {
+                  setSubSaving(false);
+                }
+              }}
+              className="px-3 py-1 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 focus-ring disabled:opacity-50"
+            >
+              测试并保存
+            </button>
+            {subsonicServers.map((s) => (
+              <button
+                key={`del-${s.id}`}
+                type="button"
+                onClick={async () => {
+                  await window.electronAPI.removeSubsonicServer?.(s.id);
+                  if (activeSubsonic?.id === s.id) setActiveSubsonic(null);
+                  refreshSubsonicServers();
+                  addToast(`已移除 ${s.name}`, 'info');
+                }}
+                className="px-2 py-1 text-[11px] text-destructive border border-border rounded-lg hover:bg-accent focus-ring"
+              >
+                移除 {s.name}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
-      {activeLib ? (
+      {activeSubsonic ? (
+        <SubsonicMusicBrowser server={activeSubsonic} />
+      ) : activeLib ? (
         <ServerMusicBrowser library={activeLib} />
       ) : (
       <>

@@ -20,7 +20,7 @@ export type MediaRef =
   | { provider: 'music'; sourceId: number; itemId: string }
   /** 免扫直览远程条目（QYP4-013/022）：itemId = 挂载/来源内的相对或绝对路径 / pickcode。 */
   | { provider: 'openlist' | 'webdav-tree' | '115'; sourceId: number; itemId: string }
-  | { provider: 'jellyfin' | 'emby'; serverId: number; itemId: string };
+  | { provider: 'jellyfin' | 'emby' | 'subsonic'; serverId: number; itemId: string };
 
 /** Runtime guard for MediaRef; used to validate untrusted IPC input. */
 export function isMediaRef(value: unknown): value is MediaRef {
@@ -37,7 +37,7 @@ export function isMediaRef(value: unknown): value is MediaRef {
   if (ref.provider === 'catalog' || ref.provider === 'openlist' || ref.provider === 'webdav-tree' || ref.provider === '115') {
     return hasOwn('sourceId') && isPositiveInt(ref.sourceId);
   }
-  if (ref.provider === 'jellyfin' || ref.provider === 'emby') {
+  if (ref.provider === 'jellyfin' || ref.provider === 'emby' || ref.provider === 'subsonic') {
     return hasOwn('serverId') && isPositiveInt(ref.serverId);
   }
   return false;

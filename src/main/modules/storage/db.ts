@@ -528,6 +528,18 @@ const MIGRATIONS = [
     updated_at INTEGER NOT NULL DEFAULT (unixepoch())
   );
   `,
+  // Migration 020: QYP4-020 Subsonic / OpenSubsonic (Navidrome) 音乐服务器（密码存 SecretStore）
+  `
+  CREATE TABLE IF NOT EXISTS subsonic_servers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    base_url TEXT NOT NULL,
+    username TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER DEFAULT (unixepoch()),
+    updated_at INTEGER DEFAULT (unixepoch())
+  );
+  `,
 ];
 
 

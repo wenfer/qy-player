@@ -12,6 +12,7 @@ import { createCatalogQueryService, type PlaybackIntent } from '../catalog/query
 import { LocalSourceAdapter } from '../library-sources/local-source';
 import { loadWebDavSecret, type WebDavSourceAdapter } from '../library-sources/webdav-source';
 import { createRemoteMountStore, resolveOpenListPlaybackInfo } from '../remote-mounts/tree-service';
+import { createSubsonicStore } from '../music-source/subsonic-client';
 import { parseWebDavBaseUrl, relativePathToRequestPath } from '../library-sources/url-guard';
 import { resolveServerApiKey, type SecretStore, type StreamHeaderCache } from '../security/secret-store';
 import type { StreamRouteCache } from '../security/stream-route-cache';
@@ -732,6 +733,55 @@ export async function resolvePlayback(
         mediaId,
         title: rawName.replace(/\.[^/.]+$/, '').replace(/[._]/g, ' ').trim() || rawName,
       },
+    };
+  }
+
+  // -- Subsonic / OpenSubsonic (Navidrome) (QYP4-020): strict serverId + qy-stream --
+  if (ref.provider === 'subsonic') {
+    const subsonicStore = createSubsonicStore(deps.db, deps.secretStore);
+    const server = subsonicStore.get(ref.serverId);
+    if (!server) {
+      throw new ResolverError('SERVER_NOT_FOUND', 'Subsonic 服务器不存在');
+    }
+    if (!server.enabled) {
+      throw new ResolverError('UNAVAILABLE', 'Subsonic 服务器已禁用');
+    }
+    const password = subsonicStore.getPassword(ref.serverId);
+    if (password === null) {
+      throw new ResolverError('NO_CREDENTIAL', 'Subsonic 服务器凭据缺失，请重新保存密码');
+    }
+    const client = subsonicStore.createClient(ref.serverId);
+    const upstream = client.getStreamUrl(ref.itemId);
+    const pref = deps.getEnginePreference?.() ?? 'spectrum-first';
+    const newId = deps.newSessionId ?? randomUUID;
+    const forceMpv = input.engineForce === 'mpv' || pref === 'compat-first';
+    if (!forceMpv) {
+      const routeId = newId();
+      deps.streamRoutes.put(routeId, { url: upstream, headers: {} });
+      return {
+        kind: 'music-direct',
+        url: buildStreamUrl(routeId),
+        seekable: true,
+        startPosition: 0,
+        mediaContext: {
+          mediaType: 'subsonic',
+          mediaId: ref.itemId,
+          serverId: server.id,
+        },
+        engine: { engine: 'webaudio', reason: 'direct-codec' },
+      };
+    }
+    return {
+      kind: 'online-direct',
+      url: upstream,
+      seekable: true,
+      startPosition: 0,
+      mediaContext: {
+        mediaType: 'subsonic',
+        mediaId: ref.itemId,
+        serverId: server.id,
+      },
+      engine: { engine: 'mpv', reason: 'compat-first' },
     };
   }
 

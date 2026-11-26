@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Disc3, Music2 } from 'lucide-react';
+import { Disc3, Music2, Search } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
 import { buildImageUrl, getServerMap, type ServerEntry } from '../../utils/server-images';
@@ -13,7 +13,7 @@ import {
 import { formatDuration } from '../../utils/format';
 
 /**
- * 服务器音乐浏览（QYP3-025）：专辑网格 → 专辑曲目 → 播放（mpv 引擎）。
+ * 服务器音乐浏览（QYP3-025 / QYP4-020）：专辑网格 + 远程搜索 → 曲目 → 播放。
  * 与本地音乐页同纪律：网格自动换行（拒绝横向滚动）、异步操作 Toast。
  */
 
@@ -26,6 +26,9 @@ export default function ServerMusicBrowser({ library }: { library: MusicLibraryR
   const [albums, setAlbums] = useState<ServerAlbum[] | null>(null);
   const [openAlbum, setOpenAlbum] = useState<ServerAlbum | null>(null);
   const [tracks, setTracks] = useState<ServerTrack[] | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchTracks, setSearchTracks] = useState<ServerTrack[] | null>(null);
+  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
     void getServerMap()
@@ -67,8 +70,36 @@ export default function ServerMusicBrowser({ library }: { library: MusicLibraryR
   useEffect(() => {
     setOpenAlbum(null);
     setTracks(null);
+    setSearchTracks(null);
+    setSearchQuery('');
     void loadAlbums();
   }, [loadAlbums]);
+
+  const handleSearch = useCallback(
+    async (e: React.FormEvent): Promise<void> => {
+      e.preventDefault();
+      const q = searchQuery.trim();
+      if (!q) {
+        setSearchTracks(null);
+        return;
+      }
+      setSearching(true);
+      try {
+        const res = (await window.electronAPI.getItems(
+          library.viewId,
+          { includeItemTypes: 'Audio', recursive: true, searchTerm: q, limit: 80 },
+          library.serverId
+        )) as unknown as Array<Record<string, unknown>>;
+        setOpenAlbum(null);
+        setSearchTracks(mapServerTracks(Array.isArray(res) ? res : []));
+      } catch {
+        addToast('搜索服务器曲目失败', 'error');
+      } finally {
+        setSearching(false);
+      }
+    },
+    [library, searchQuery, addToast]
+  );
 
   const coverUrl = (album: ServerAlbum): string | undefined =>
     album.tag
@@ -104,7 +135,69 @@ export default function ServerMusicBrowser({ library }: { library: MusicLibraryR
 
   return (
     <div>
-      {openAlbum ? (
+      <form onSubmit={(e) => void handleSearch(e)} className="flex items-center gap-1.5 mb-3">
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => {
+            const val = e.target.value;
+            setSearchQuery(val);
+            if (!val.trim()) setSearchTracks(null);
+          }}
+          placeholder="搜索当前服务器音乐..."
+          aria-label="搜索服务器音乐"
+          className="flex-1 min-w-0 max-w-xs px-2.5 py-1 text-xs bg-card border border-border rounded-lg focus-ring"
+        />
+        <button
+          type="submit"
+          disabled={searching}
+          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent focus-ring disabled:opacity-50"
+        >
+          <Search size={12} />
+          搜索
+        </button>
+        {searchTracks !== null && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery('');
+              setSearchTracks(null);
+            }}
+            className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-ring"
+          >
+            清空
+          </button>
+        )}
+      </form>
+
+      {searchTracks !== null ? (
+        <div>
+          <p className="text-[11px] text-muted-foreground mb-2">
+            搜索结果（{searchTracks.length} 首）
+          </p>
+          {searchTracks.length === 0 ? (
+            <div className="py-12 text-center text-xs text-muted-foreground">未找到匹配的服务器曲目</div>
+          ) : (
+            <div className="flex flex-col gap-1">
+              {searchTracks.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => void playFrom(searchTracks, t.id)}
+                  className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-accent transition-colors text-left w-full focus-ring"
+                >
+                  <Music2 size={14} className="text-muted-foreground flex-shrink-0" />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-xs truncate">{t.name}</span>
+                    {t.artist && <span className="block text-[10px] text-muted-foreground truncate">{t.artist}</span>}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">{fmtDuration(t.duration)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : openAlbum ? (
         <div>
           <button
             type="button"
