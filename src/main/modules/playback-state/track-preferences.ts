@@ -177,6 +177,22 @@ export function buildDualSubUoscMenu(
       title: '重置字幕延迟 (0.0s)',
       value: ['script-message', 'qy-add-sub-delay', 'reset'],
     },
+    {
+      title: '增大字幕字号 (+4)',
+      value: ['script-message', 'qy-add-sub-font', '4'],
+    },
+    {
+      title: '减小字幕字号 (-4)',
+      value: ['script-message', 'qy-add-sub-font', '-4'],
+    },
+    {
+      title: '字幕位置上移 (-4%)',
+      value: ['script-message', 'qy-add-sub-pos', '-4'],
+    },
+    {
+      title: '字幕位置下移 (+4%)',
+      value: ['script-message', 'qy-add-sub-pos', '4'],
+    },
   ];
 
   return {

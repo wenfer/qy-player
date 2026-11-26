@@ -211,6 +211,12 @@ export const IPC_CHANNELS = {
     LIST: 'subtitles:list',
     REMOVE: 'subtitles:remove',
     SET_DEFAULT: 'subtitles:set-default',
+    SEARCH_REMOTE: 'subtitles:search-remote',
+    DOWNLOAD_REMOTE: 'subtitles:download-remote',
+    LIST_ONLINE_LOCAL: 'subtitles:list-online-local',
+    ATTACH_ONLINE_LOCAL: 'subtitles:attach-online-local',
+    REMOVE_ONLINE_LOCAL: 'subtitles:remove-online-local',
+    SET_STYLE: 'subtitles:set-style',
   },
   METADATA: {
     GET: 'metadata:get',

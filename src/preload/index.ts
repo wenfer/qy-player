@@ -169,6 +169,22 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.SUBTITLES.REMOVE, itemId, rowId),
   setDefaultSubtitle: (itemId: number, rowId: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.SUBTITLES.SET_DEFAULT, itemId, rowId),
+  searchRemoteSubtitles: (serverId: number, itemId: string, language?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBTITLES.SEARCH_REMOTE, serverId, itemId, language),
+  downloadRemoteSubtitle: (serverId: number, itemId: string, subtitleId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBTITLES.DOWNLOAD_REMOTE, serverId, itemId, subtitleId),
+  listOnlineLocalSubtitles: (serverType: string, serverId: number, itemId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBTITLES.LIST_ONLINE_LOCAL, serverType, serverId, itemId),
+  attachOnlineLocalSubtitle: (input: {
+    serverType: string;
+    serverId: number;
+    itemId: string;
+    sourcePath: string;
+  }) => ipcRenderer.invoke(IPC_CHANNELS.SUBTITLES.ATTACH_ONLINE_LOCAL, input),
+  removeOnlineLocalSubtitle: (serverType: string, serverId: number, itemId: string, subId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBTITLES.REMOVE_ONLINE_LOCAL, serverType, serverId, itemId, subId),
+  setSubtitleStyle: (style: Record<string, unknown>) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SUBTITLES.SET_STYLE, style),
   // Metadata editor (QYP2-023)
   getMetadataFields: (itemId: number) => ipcRenderer.invoke(IPC_CHANNELS.METADATA.GET, itemId),
   saveMetadataEdits: (itemId: number, patches: unknown) =>

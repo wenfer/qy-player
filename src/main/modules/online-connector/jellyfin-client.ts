@@ -335,6 +335,31 @@ export class JellyfinClient {
     return response.data.Items || [];
   }
 
+  async searchRemoteSubtitles(
+    itemId: string,
+    language = 'zho'
+  ): Promise<Array<{
+    Id: string;
+    Name?: string;
+    Format?: string;
+    Language?: string;
+    ProviderName?: string;
+    DownloadCount?: number;
+    IsHashMatch?: boolean;
+  }>> {
+    const lang = encodeURIComponent(language.trim() || 'zho');
+    const response = await this.client.get(
+      `${this.apiPrefix}/Items/${itemId}/RemoteSearch/Subtitles/${lang}`
+    );
+    return Array.isArray(response.data) ? response.data : [];
+  }
+
+  async downloadRemoteSubtitle(itemId: string, subtitleId: string): Promise<void> {
+    await this.client.post(
+      `${this.apiPrefix}/Items/${itemId}/RemoteSearch/Subtitles/${encodeURIComponent(subtitleId)}`
+    );
+  }
+
   async getContinueWatching(): Promise<JellyfinItem[]> {
     const response = await this.client.get(`${this.apiPrefix}/Users/${this.userId}/Items/Resume`, {
       params: {

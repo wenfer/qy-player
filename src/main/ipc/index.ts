@@ -23,6 +23,13 @@ import {
   type ActiveVideoSession,
 } from '../modules/playback-state/quality-controller';
 import { getQualityPreset } from '../../shared/quality-presets';
+import { normalizeSubtitleStyle, toMpvSubtitleProperties } from '../../shared/subtitle-style';
+import {
+  attachOnlineLocalSubtitle,
+  injectOnlineLocalSubtitles,
+  listOnlineLocalSubtitles,
+  removeOnlineLocalSubtitle,
+} from '../modules/media-operations/online-subtitles';
 import { createClient } from '../modules/online-connector';
 import type { JellyfinLibrary } from '../modules/online-connector/jellyfin-client';
 import { lyricsToLrc } from '../modules/online-connector/lyrics';
@@ -1598,6 +1605,27 @@ export function registerIpcHandlers(
         if (activePreferenceScope) {
           trackPrefStore.upsert(activePreferenceScope, { subDelay: nextDelay });
         }
+      } else if (cmd === 'qy-add-sub-font' || cmd === 'qy-add-sub-pos') {
+        const delta = Number.parseFloat(args[1] ?? '0');
+        if (Number.isFinite(delta) && delta !== 0) {
+          const cur = normalizeSubtitleStyle(
+            decodeConfigValue(storage.getConfig('subtitle.style')) as Record<string, unknown> | null
+          );
+          const next = normalizeSubtitleStyle({
+            ...cur,
+            ...(cmd === 'qy-add-sub-font'
+              ? { fontSize: cur.fontSize + delta }
+              : { pos: cur.pos + delta }),
+          });
+          storage.setConfig('subtitle.style', encodeConfigValue(next));
+          for (const [k, v] of Object.entries(toMpvSubtitleProperties(next))) {
+            void player.setProperty(k, v).catch(() => {});
+          }
+          await player.showText(
+            cmd === 'qy-add-sub-font' ? `字幕字号: ${next.fontSize}` : `字幕位置: ${next.pos}%`,
+            1500
+          );
+        }
       } else if (cmd === 'qy-open-quality-menu') {
         const curPreset = activeVideoSession?.qualityPreset ?? 'direct';
         await player.sendUoscMenu(buildQualityUoscMenu(curPreset));
@@ -1645,6 +1673,14 @@ export function registerIpcHandlers(
       void player.setHwdec(hwdec);
       if (alang) void player.setProperty('alang', alang).catch(() => {});
       if (slang) void player.setProperty('slang', slang).catch(() => {});
+    }
+    if (!audioChain) {
+      const subStyle = normalizeSubtitleStyle(
+        decodeConfigValue(storage.getConfig('subtitle.style')) as Record<string, unknown> | null
+      );
+      for (const [prop, val] of Object.entries(toMpvSubtitleProperties(subStyle))) {
+        void player.setProperty(prop, val).catch(() => {});
+      }
     }
     activePreferenceScope = audioChain ? null : buildSeriesPreferenceScope(mediaContext);
 
@@ -1846,7 +1882,7 @@ export function registerIpcHandlers(
       skipController.begin(
         mediaContext?.seriesName ? mediaId : null
       );
-      // QYP2-021 & QYP4-008: file-loaded gate for WebDAV sidecar subs and series track preferences
+      // QYP2-021 & QYP4-008 & QYP4-010: file-loaded gate for WebDAV/online local subs & track preferences
       if (mediaType === 'webdav' || !audioChain) {
         void (async () => {
           try {
@@ -1856,6 +1892,14 @@ export function registerIpcHandlers(
           }
           if (mediaType === 'webdav') {
             await injectAttachedSubtitles(player, catalogRepo, mediaType, mediaId).catch(() => {});
+          } else if (mediaType === 'jellyfin' || mediaType === 'emby') {
+            await injectOnlineLocalSubtitles(
+              player,
+              storage,
+              mediaType,
+              mediaContext?.serverId,
+              mediaId
+            ).catch(() => {});
           }
           if (!audioChain) {
             suppressTrackRecordUntil = Date.now() + 1200;
@@ -2175,6 +2219,104 @@ export function registerIpcHandlers(
       presetId: activeVideoSession?.qualityPreset ?? 'direct',
       active: Boolean(activeVideoSession),
     });
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.SUBTITLES.SEARCH_REMOTE,
+    async (_event, serverId: number, itemId: string, language = 'zho') => {
+      if (!Number.isInteger(serverId) || serverId <= 0 || !itemId) {
+        return err('VALIDATION_FAILED', '参数不合法');
+      }
+      try {
+        const binding = bindServerById(storage, secretStore, serverId);
+        const client = createClient({
+          type: binding.type,
+          baseUrl: binding.baseUrl,
+          apiKey: binding.apiKey,
+          userId: binding.userId,
+        });
+        const items = await client.searchRemoteSubtitles(itemId, language);
+        return ok(items);
+      } catch (e) {
+        return err('NETWORK_ERROR', e instanceof Error ? e.message : '搜索远程字幕失败');
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.SUBTITLES.DOWNLOAD_REMOTE,
+    async (_event, serverId: number, itemId: string, subtitleId: string) => {
+      if (!Number.isInteger(serverId) || serverId <= 0 || !itemId || !subtitleId) {
+        return err('VALIDATION_FAILED', '参数不合法');
+      }
+      try {
+        const binding = bindServerById(storage, secretStore, serverId);
+        const client = createClient({
+          type: binding.type,
+          baseUrl: binding.baseUrl,
+          apiKey: binding.apiKey,
+          userId: binding.userId,
+        });
+        await client.downloadRemoteSubtitle(itemId, subtitleId);
+        return ok(true);
+      } catch (e) {
+        return err('NETWORK_ERROR', e instanceof Error ? e.message : '下载字幕失败');
+      }
+    }
+  );
+
+  const onlineSubtitlesRoot = join(app.getPath('userData'), 'online-subtitles');
+
+  ipcMain.handle(
+    IPC_CHANNELS.SUBTITLES.LIST_ONLINE_LOCAL,
+    (_event, serverType: string, serverId: number, itemId: string) => {
+      if (!serverType || !Number.isInteger(serverId) || serverId <= 0 || !itemId) {
+        return ok([]);
+      }
+      return ok(listOnlineLocalSubtitles(storage, serverType, serverId, itemId));
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.SUBTITLES.ATTACH_ONLINE_LOCAL,
+    async (
+      _event,
+      input: { serverType: string; serverId: number; itemId: string; sourcePath: string }
+    ) => {
+      if (!input || !input.serverType || !Number.isInteger(input.serverId) || !input.itemId || !input.sourcePath) {
+        return err('VALIDATION_FAILED', '参数不合法');
+      }
+      const res = attachOnlineLocalSubtitle(storage, onlineSubtitlesRoot, input);
+      if (!res.ok) return err('VALIDATION_FAILED', res.error.message);
+      if (player.isReady() && activeVideoSession?.mediaId === input.itemId) {
+        await player.addSubtitle(res.data.managedPath, 'select').catch(() => {});
+      }
+      return ok(res.data);
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.SUBTITLES.REMOVE_ONLINE_LOCAL,
+    (_event, serverType: string, serverId: number, itemId: string, subId: string) => {
+      if (!serverType || !Number.isInteger(serverId) || !itemId || !subId) {
+        return err('VALIDATION_FAILED', '参数不合法');
+      }
+      const removed = removeOnlineLocalSubtitle(storage, serverType, serverId, itemId, subId);
+      return ok({ removed });
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.SUBTITLES.SET_STYLE, (_event, rawStyle: unknown) => {
+    const next = normalizeSubtitleStyle(
+      (typeof rawStyle === 'object' && rawStyle !== null ? rawStyle : {}) as Record<string, unknown>
+    );
+    storage.setConfig('subtitle.style', encodeConfigValue(next));
+    if (player.isReady() && !isMpvMusicActive()) {
+      for (const [prop, val] of Object.entries(toMpvSubtitleProperties(next))) {
+        void player.setProperty(prop, val).catch(() => {});
+      }
+    }
+    return ok(next);
   });
 
   ipcMain.handle(IPC_CHANNELS.PLAYER.GET_TRACKS, async () => {
