@@ -1,12 +1,13 @@
 import { Loader2, RefreshCw, Trash2, X, Lock, Unlock, Globe, AlertTriangle, HeartPulse, HardDrive } from 'lucide-react';
 import { urlLooksPlaintextHttp } from './WebDavFields';
-import type { SourceListEntry } from '../../../shared/types';
+import type { SourceListEntry, SourcePingResult } from '../../../shared/types';
 
 export interface SourceListProps {
   sources: SourceListEntry[];
   scanningIds: Set<number>;
   /** Live push events win over the persisted last run while scanning. */
   liveProgress: Record<number, { state: string; processed?: number; total?: number; message?: string }>;
+  pingMap?: Record<string, SourcePingResult>;
   onScanToggle: (source: SourceListEntry) => void;
   onRemove: (source: SourceListEntry) => void;
   onToggleEnabled?: (source: SourceListEntry, enabled: boolean) => void;
@@ -38,10 +39,11 @@ function Badge({ tone, children }: { tone: 'neutral' | 'warn' | 'ok'; children: 
 }
 
 /** Source rows for 本地 + WebDAV sources (plan §7/§8, QYP2-008/013). */
-export default function SourceList({ sources, scanningIds, liveProgress, onScanToggle, onRemove, onToggleEnabled }: SourceListProps) {
+export default function SourceList({ sources, scanningIds, liveProgress, pingMap, onScanToggle, onRemove, onToggleEnabled }: SourceListProps) {
   return (
     <div className="space-y-2">
       {sources.map((source) => {
+        const ping = pingMap?.[`source-${source.id}`];
         const live = liveProgress[source.id];
         const progress = live
           ? { status: live.state, processed: live.processed, total: live.total, message: live.message }
@@ -103,6 +105,19 @@ export default function SourceList({ sources, scanningIds, liveProgress, onScanT
                     <HeartPulse size={11} className="flex-shrink-0" />
                     {HEALTH_LABEL[source.health] ?? source.health}
                   </Badge>
+                )}
+                {isWebdav && ping && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums ${
+                      ping.ok && ping.rttMs !== null
+                        ? ping.rttMs < 80
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                        : 'bg-destructive/10 text-destructive'
+                    }`}
+                  >
+                    {ping.ok && ping.rttMs !== null ? `${ping.rttMs}ms` : '离线'}
+                  </span>
                 )}
               </div>
               <div className="text-xs text-muted-foreground mt-1 truncate font-mono" title={source.root}>

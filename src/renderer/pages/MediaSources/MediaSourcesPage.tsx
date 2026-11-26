@@ -1,15 +1,21 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Plus, Server as ServerIcon, Trash2, Pencil,
-  CheckCircle2, XCircle, Library, ChevronLeft, FolderOpen, Globe,
+  Plus, Server as ServerIcon, Trash2, Pencil, Radar, Gauge, Loader2, Globe,
+  CheckCircle2, XCircle, Library, ChevronLeft, FolderOpen,
 } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
 import ServerForm from './ServerForm';
 import { useServers } from './use-servers';
 import SourceForm, { type SourceFormCaps, type SourceFormPayload } from './SourceForm';
 import SourceList from './SourceList';
-import type { SourceListEntry, ScanProgressEvent, SourcePurpose } from '../../../shared/types';
+import type {
+  SourceListEntry,
+  ScanProgressEvent,
+  SourcePurpose,
+  LanDiscoveredServer,
+  SourcePingResult,
+} from '../../../shared/types';
 
 /** Shared section header: icon chip + title + count + primary action. */
 function SectionHeader({
@@ -80,15 +86,73 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
     showForm: showServerForm,
     saving: savingServer,
     testing: testingServer,
+    detecting: detectingServer,
     setForm: setServerForm,
     edit: handleServerEdit,
     remove: handleServerRemove,
     save: handleServerSave,
     test: handleServerTest,
+    detect: handleServerDetect,
+    openWithDetected,
     toggleForm: handleServerToggleForm,
     closeForm: handleServerCloseForm,
     toggleActive: handleServerToggleActive,
   } = useServers(addToast);
+
+  const [discoveringLan, setDiscoveringLan] = useState(false);
+  const [discoveredServers, setDiscoveredServers] = useState<LanDiscoveredServer[] | null>(null);
+  const [subnetInput, setSubnetInput] = useState('');
+  const [pingMap, setPingMap] = useState<Record<string, SourcePingResult>>({});
+  const [pinging, setPinging] = useState(false);
+
+  const runPing = useCallback(async () => {
+    if (typeof window.electronAPI?.pingSources !== 'function') return;
+    setPinging(true);
+    try {
+      const res = (await window.electronAPI.pingSources()) as {
+        ok: boolean;
+        data?: Record<string, SourcePingResult>;
+      };
+      if (res?.ok && res.data) {
+        setPingMap(res.data);
+      }
+    } catch {
+      // ignore ping error
+    } finally {
+      setPinging(false);
+    }
+  }, []);
+
+  const handleLanDiscover = useCallback(async () => {
+    if (typeof window.electronAPI?.discoverLanServers !== 'function') return;
+    setDiscoveringLan(true);
+    try {
+      const res = (await window.electronAPI.discoverLanServers(
+        subnetInput.trim() || undefined
+      )) as {
+        ok: boolean;
+        data?: LanDiscoveredServer[];
+        error?: { message: string };
+      };
+      if (res?.ok && res.data) {
+        setDiscoveredServers(res.data);
+        addToast(
+          res.data.length > 0 ? `发现 ${res.data.length} 个局域网服务` : '未发现局域网 Jellyfin / Emby 服务',
+          res.data.length > 0 ? 'success' : 'info'
+        );
+      } else {
+        addToast(res?.error?.message ?? '局域网扫描失败', 'error');
+      }
+    } catch {
+      addToast('局域网扫描失败', 'error');
+    } finally {
+      setDiscoveringLan(false);
+    }
+  }, [subnetInput, addToast]);
+
+  useEffect(() => {
+    void runPing();
+  }, [runPing, servers.length, sources.length]);
 
   useEffect(() => {
     window.electronAPI
@@ -344,6 +408,76 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
           onAction={handleServerToggleForm}
         />
 
+        {/* QYP4-006: 局域网自动发现 + RTT 测速工具条 */}
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={subnetInput}
+            onChange={(e) => setSubnetInput(e.target.value)}
+            placeholder="可选子网前缀，如 192.168.1"
+            aria-label="局域网子网前缀"
+            className="px-2.5 py-1.5 bg-secondary border border-border rounded-lg text-xs text-foreground placeholder:text-muted-foreground/70 w-44 focus-ring"
+          />
+          <button
+            type="button"
+            onClick={() => void handleLanDiscover()}
+            disabled={discoveringLan}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-secondary border border-border rounded-lg text-xs font-medium hover:bg-accent transition-colors disabled:opacity-50 focus-ring"
+          >
+            {discoveringLan ? <Loader2 size={13} className="animate-spin" /> : <Radar size={13} />}
+            扫描局域网
+          </button>
+          <button
+            type="button"
+            onClick={() => void runPing()}
+            disabled={pinging}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-secondary border border-border rounded-lg text-xs font-medium hover:bg-accent transition-colors disabled:opacity-50 focus-ring"
+          >
+            {pinging ? <Loader2 size={13} className="animate-spin" /> : <Gauge size={13} />}
+            测速
+          </button>
+        </div>
+
+        {discoveredServers && discoveredServers.length > 0 && (
+          <div className="mb-4 p-3 bg-card border border-border rounded-xl space-y-2" aria-label="局域网发现结果">
+            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+              <span>局域网发现结果（{discoveredServers.length}）</span>
+              <button
+                type="button"
+                onClick={() => setDiscoveredServers(null)}
+                className="text-muted-foreground hover:text-foreground focus-ring rounded px-1"
+              >
+                收起
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {discoveredServers.map((d) => (
+                <div
+                  key={`${d.serverType}:${d.url}`}
+                  className="flex items-center justify-between gap-2 px-3 py-2 bg-secondary/60 border border-border rounded-lg"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium truncate">
+                      {d.name}{' '}
+                      <span className="text-[10px] uppercase text-muted-foreground">({d.serverType})</span>
+                    </div>
+                    <div className="text-[10px] text-muted-foreground truncate font-mono">{d.url}</div>
+                  </div>
+                  {d.serverType !== 'openlist' && (
+                    <button
+                      type="button"
+                      onClick={() => openWithDetected(d)}
+                      className="flex-shrink-0 px-2.5 py-1 bg-card border border-border rounded-md text-[11px] hover:bg-accent transition-colors focus-ring"
+                    >
+                      快速填入
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {showServerForm && (
           <ServerForm
             form={serverForm}
@@ -351,6 +485,8 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
             onTest={handleServerTest}
             onSave={handleServerSave}
             onCancel={handleServerCloseForm}
+            onDetect={handleServerDetect}
+            detecting={detectingServer}
             testing={testingServer}
             saving={savingServer}
             formError={serverFormError}
@@ -362,6 +498,7 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
         <div className="space-y-2">
           {servers.map((server) => {
             const isServerActive = server.is_active === 1;
+            const ping = pingMap[`server-${server.id}`];
             return (
               <div
                 key={server.id}
@@ -399,6 +536,19 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
                       >
                         <XCircle size={12} />
                         未登录
+                      </span>
+                    )}
+                    {ping && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums ${
+                          ping.ok && ping.rttMs !== null
+                            ? ping.rttMs < 80
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                            : 'bg-destructive/10 text-destructive'
+                        }`}
+                      >
+                        {ping.ok && ping.rttMs !== null ? `${ping.rttMs}ms` : '离线'}
                       </span>
                     )}
                   </div>
@@ -505,6 +655,7 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
           sources={visibleSources}
           scanningIds={scanningIds}
           liveProgress={liveProgress}
+          pingMap={pingMap}
           onScanToggle={handleScanToggle}
           onRemove={handleSourceRemove}
           onToggleEnabled={handleSourceToggleEnabled}

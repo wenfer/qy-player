@@ -12,6 +12,9 @@ import { PlaybackStateManager, extractTitleFromPath } from '../modules/playback-
 import { createClient } from '../modules/online-connector';
 import type { JellyfinLibrary } from '../modules/online-connector/jellyfin-client';
 import { lyricsToLrc } from '../modules/online-connector/lyrics';
+import { detectServer } from '../modules/online-connector/server-detector';
+import { discoverLanServers } from '../modules/online-connector/lan-discovery';
+import { pingActiveSources } from '../modules/online-connector/server-ping';
 import {
   MEDIA_SERVER_NAMESPACE,
   assertNotSecretConfigKey,
@@ -2025,6 +2028,43 @@ export function registerIpcHandlers(
     } catch (err) {
       console.error('[SERVER-TEST] 连接失败:', err);
       return { ok: false, error: describeNetworkError(err) };
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SETTINGS.DETECT_SERVER, async (_event, rawUrl: string) => {
+    try {
+      if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+        return err('VALIDATION_FAILED', '请输入服务器地址');
+      }
+      const detected = await detectServer(rawUrl);
+      return ok(detected);
+    } catch (e) {
+      return err('NETWORK_ERROR', e instanceof Error ? e.message : '自动识别失败');
+    }
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.SETTINGS.DISCOVER_LAN,
+    async (_event, customSubnetPrefix?: string) => {
+      try {
+        const list = await discoverLanServers(
+          typeof customSubnetPrefix === 'string' && customSubnetPrefix.trim()
+            ? { customSubnetPrefix: customSubnetPrefix.trim() }
+            : {}
+        );
+        return ok(list);
+      } catch (e) {
+        return err('INTERNAL', e instanceof Error ? e.message : '局域网扫描失败');
+      }
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.SETTINGS.PING_SOURCES, async () => {
+    try {
+      const rtts = await pingActiveSources(db);
+      return ok(rtts);
+    } catch (e) {
+      return err('INTERNAL', e instanceof Error ? e.message : '测速失败');
     }
   });
 

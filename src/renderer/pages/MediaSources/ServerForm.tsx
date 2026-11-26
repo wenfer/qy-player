@@ -15,6 +15,8 @@ interface ServerFormProps {
   onTest: () => void;
   onSave: () => void;
   onCancel: () => void;
+  onDetect?: () => void;
+  detecting?: boolean;
   testing: boolean;
   saving: boolean;
   formError: string | null;
@@ -28,6 +30,8 @@ export default function ServerForm({
   onTest,
   onSave,
   onCancel,
+  onDetect,
+  detecting,
   testing,
   saving,
   formError,
@@ -124,14 +128,28 @@ export default function ServerForm({
           <label htmlFor="server-url" className="block text-xs font-medium text-muted-foreground mb-1.5">
             服务器地址
           </label>
-          <input
-            id="server-url"
-            type="url"
-            value={form.baseUrl}
-            onChange={(e) => onChange({ ...form, baseUrl: e.target.value })}
-            placeholder="http://192.168.1.100:8096"
-            className={inputClass}
-          />
+          <div className="flex gap-2">
+            <input
+              id="server-url"
+              type="url"
+              value={form.baseUrl}
+              onChange={(e) => onChange({ ...form, baseUrl: e.target.value })}
+              placeholder="http://192.168.1.100:8096"
+              className={inputClass}
+            />
+            {onDetect && (
+              <button
+                type="button"
+                onClick={onDetect}
+                disabled={detecting || !form.baseUrl.trim()}
+                className="flex-shrink-0 inline-flex items-center gap-1 px-3 py-2 bg-secondary border border-border rounded-lg text-xs font-medium hover:bg-accent transition-colors disabled:opacity-50 focus-ring"
+                title="自动探测 Jellyfin / Emby 并回填服务器名称"
+              >
+                {detecting ? <Loader2 size={13} className="animate-spin" /> : null}
+                自动识别
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-4">

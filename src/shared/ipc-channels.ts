@@ -147,6 +147,9 @@ export const IPC_CHANNELS = {
     SAVE_SERVER: 'settings:save-server',
     TEST_SERVER: 'settings:test-server',
     SECRETS_PERSISTENT: 'settings:secrets-persistent',
+    DETECT_SERVER: 'settings:detect-server',
+    DISCOVER_LAN: 'settings:discover-lan',
+    PING_SOURCES: 'settings:ping-sources',
   },
   WINDOW: {
     /** 精简模式浮窗（QYP3-035）：主窗口原地缩小/复原。 */

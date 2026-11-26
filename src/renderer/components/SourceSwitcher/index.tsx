@@ -35,6 +35,28 @@ function getIconForSource(entry: UnifiedSourceEntry) {
   return Server;
 }
 
+function RttBadge({ ping }: { ping?: { ok: boolean; rttMs: number | null; status: 'online' | 'offline' } }) {
+  if (!ping) return null;
+  if (!ping.ok || ping.rttMs === null) {
+    return (
+      <span className="px-1.5 py-0.5 rounded text-[10px] bg-destructive/10 text-destructive flex-shrink-0 ml-1.5">
+        离线
+      </span>
+    );
+  }
+  const color =
+    ping.rttMs < 80
+      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+      : ping.rttMs < 250
+        ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+        : 'bg-destructive/10 text-destructive';
+  return (
+    <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums flex-shrink-0 ml-1.5 ${color}`}>
+      {ping.rttMs}ms
+    </span>
+  );
+}
+
 export default function SourceSwitcher({ className = '' }: { className?: string }) {
   const navigate = useSafeNavigate();
   const {
@@ -42,8 +64,10 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
     activeId,
     loading,
     isOpen,
+    pingMap,
     setIsOpen,
     loadSources,
+    pingSources,
     selectSource,
     getActiveEntry,
   } = useSourceSwitcherStore();
@@ -60,6 +84,7 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
   // 点击外部自动收起
   useEffect(() => {
     if (!isOpen) return;
+    void pingSources();
 
     function handleClickOutside(event: MouseEvent) {
       if (
@@ -84,7 +109,7 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, setIsOpen]);
+  }, [isOpen, setIsOpen, pingSources]);
 
   const activeEntry = getActiveEntry();
 
@@ -129,7 +154,7 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
 
   const handleRefresh = (e: React.MouseEvent) => {
     e.stopPropagation();
-    void loadSources();
+    void loadSources().then(() => pingSources());
   };
 
   return (
@@ -267,7 +292,10 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
                             <div className="text-[10px] text-muted-foreground truncate">{item.detail}</div>
                           </div>
                         </div>
-                        {isSelected && <Check size={13} className="text-primary flex-shrink-0 ml-1.5" />}
+                        <div className="flex items-center flex-shrink-0">
+                          <RttBadge ping={pingMap[item.id]} />
+                          {isSelected && <Check size={13} className="text-primary flex-shrink-0 ml-1.5" />}
+                        </div>
                       </button>
                     );
                   })}
@@ -309,7 +337,10 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
                             <div className="text-[10px] text-muted-foreground truncate">{item.detail}</div>
                           </div>
                         </div>
-                        {isSelected && <Check size={13} className="text-primary flex-shrink-0 ml-1.5" />}
+                        <div className="flex items-center flex-shrink-0">
+                          {item.type === 'webdav' && <RttBadge ping={pingMap[item.id]} />}
+                          {isSelected && <Check size={13} className="text-primary flex-shrink-0 ml-1.5" />}
+                        </div>
                       </button>
                     );
                   })}

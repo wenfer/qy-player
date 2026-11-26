@@ -366,6 +366,10 @@ const electronAPI = {
   isSecretsPersistent: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS.SECRETS_PERSISTENT),
   saveServer: (server: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS.SAVE_SERVER, server),
   testServer: (server: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS.TEST_SERVER, server),
+  detectServer: (rawUrl: string) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS.DETECT_SERVER, rawUrl),
+  discoverLanServers: (customSubnetPrefix?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SETTINGS.DISCOVER_LAN, customSubnetPrefix),
+  pingSources: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS.PING_SOURCES),
 
   // Window
   setCompactMode: (enabled: boolean) =>

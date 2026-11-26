@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ServerForm as ServerFormValues } from './ServerForm';
+import type { DetectedServerInfo, LanDiscoveredServer } from '../../../shared/types';
 
 /**
  * 媒体服务器（Jellyfin / Emby）区块的状态与行为（QYP3-042：从
@@ -42,6 +43,7 @@ export function useServers(addToast: AddToast) {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<SavedServer | null>(null);
   const [testing, setTesting] = useState(false);
+  const [detecting, setDetecting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<ServerFormValues>(EMPTY_SERVER_FORM);
   const [formError, setFormError] = useState<string | null>(null);
@@ -196,6 +198,54 @@ export function useServers(addToast: AddToast) {
     [addToast, load]
   );
 
+  const detect = useCallback(async () => {
+    if (!form.baseUrl.trim()) {
+      setFormError('请输入服务器地址');
+      return;
+    }
+    if (typeof window.electronAPI?.detectServer !== 'function') return;
+    setDetecting(true);
+    setFormError(null);
+    try {
+      const res = (await window.electronAPI.detectServer(form.baseUrl.trim())) as {
+        ok: boolean;
+        data?: DetectedServerInfo;
+        error?: { message: string };
+      };
+      if (res?.ok && res.data) {
+        const info = res.data;
+        setForm((prev) => ({
+          ...prev,
+          type: info.serverType,
+          baseUrl: info.normalizedUrl,
+          name: prev.name.trim() ? prev.name : info.serverName,
+        }));
+        addToast(`已识别为 ${info.serverType.toUpperCase()}（${info.serverName}）`, 'success');
+      } else {
+        setFormError(res?.error?.message || '自动识别失败');
+      }
+    } catch (err) {
+      setFormError(`自动识别失败: ${err instanceof Error ? err.message : '未知错误'}`);
+    } finally {
+      setDetecting(false);
+    }
+  }, [addToast, form.baseUrl]);
+
+  const openWithDetected = useCallback(
+    (discovered: LanDiscoveredServer) => {
+      if (discovered.serverType === 'openlist') return;
+      reset();
+      setForm({
+        ...EMPTY_SERVER_FORM,
+        type: discovered.serverType,
+        name: discovered.name,
+        baseUrl: discovered.url,
+      });
+      setShowForm(true);
+    },
+    [reset]
+  );
+
   return {
     servers,
     editing,
@@ -204,6 +254,7 @@ export function useServers(addToast: AddToast) {
     showForm,
     saving,
     testing,
+    detecting,
     setForm,
     load,
     edit,
@@ -211,6 +262,8 @@ export function useServers(addToast: AddToast) {
     toggleActive,
     save,
     test,
+    detect,
+    openWithDetected,
     toggleForm,
     closeForm: useCallback(() => {
       setShowForm(false);

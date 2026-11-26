@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { SourceListEntry } from '../../shared/types';
+import type { SourceListEntry, SourcePingResult } from '../../shared/types';
 
 export type SourceCategory = 'all' | 'server' | 'local' | 'webdav';
 export type SourceNavigateFn = (to: string, options?: { state?: unknown }) => void;
@@ -32,8 +32,10 @@ interface SourceSwitcherState {
   activeId: string;
   loading: boolean;
   isOpen: boolean;
+  pingMap: Record<string, SourcePingResult>;
   setIsOpen: (open: boolean) => void;
   loadSources: () => Promise<void>;
+  pingSources: () => Promise<void>;
   selectSource: (entry: UnifiedSourceEntry, navigate?: SourceNavigateFn) => void;
   getActiveEntry: () => UnifiedSourceEntry;
 }
@@ -56,8 +58,24 @@ export const useSourceSwitcherStore = create<SourceSwitcherState>((set, get) => 
   })(),
   loading: false,
   isOpen: false,
+  pingMap: {},
 
   setIsOpen: (open: boolean) => set({ isOpen: open }),
+
+  pingSources: async () => {
+    if (typeof window.electronAPI?.pingSources !== 'function') return;
+    try {
+      const res = (await window.electronAPI.pingSources()) as {
+        ok: boolean;
+        data?: Record<string, SourcePingResult>;
+      };
+      if (res?.ok && res.data) {
+        set({ pingMap: res.data });
+      }
+    } catch {
+      // ignore ping failure
+    }
+  },
 
   loadSources: async () => {
     set({ loading: true });
