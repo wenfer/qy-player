@@ -44,7 +44,12 @@ import {
 function navigateForRef(navigate: (path: string) => void, ref: MediaRef): void {
   if (ref.provider === 'catalog' || ref.provider === 'music') {
     navigate(`/browse/${ref.sourceId}/item/${ref.itemId}`);
-  } else {
+  } else if (ref.provider === 'openlist' || ref.provider === 'webdav-tree' || ref.provider === '115') {
+    const parts = ref.itemId.split('/');
+    parts.pop();
+    const dir = parts.join('/') || '/';
+    navigate(`/remote/${ref.provider}/${ref.sourceId}?dir=${encodeURIComponent(dir)}`);
+  } else if (ref.provider === 'jellyfin' || ref.provider === 'emby') {
     navigate(`/detail/${ref.provider}/${ref.serverId}/${ref.itemId}`);
   }
 }

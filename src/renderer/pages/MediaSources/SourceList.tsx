@@ -1,4 +1,4 @@
-import { Loader2, RefreshCw, Trash2, X, Lock, Unlock, Globe, AlertTriangle, HeartPulse, HardDrive } from 'lucide-react';
+import { Loader2, RefreshCw, Trash2, X, Lock, Unlock, Globe, AlertTriangle, HeartPulse, HardDrive, FolderTree } from 'lucide-react';
 import { maskServerAddress } from '../../../shared/mask-url';
 import { urlLooksPlaintextHttp } from './WebDavFields';
 import type { SourceListEntry, SourcePingResult } from '../../../shared/types';
@@ -13,6 +13,7 @@ export interface SourceListProps {
   onScanToggle: (source: SourceListEntry) => void;
   onRemove: (source: SourceListEntry) => void;
   onToggleEnabled?: (source: SourceListEntry, enabled: boolean) => void;
+  onBrowseTree?: (source: SourceListEntry) => void;
 }
 
 const NON_TERMINAL = new Set(['queued', 'discovering', 'indexing', 'enriching']);
@@ -50,6 +51,7 @@ export default function SourceList({
   onScanToggle,
   onRemove,
   onToggleEnabled,
+  onBrowseTree,
 }: SourceListProps) {
   return (
     <div className="space-y-2">
@@ -205,6 +207,17 @@ export default function SourceList({
               <div className="w-px h-4 bg-border/80 flex-shrink-0" />
 
               <div className="flex items-center gap-1">
+                {isWebdav && onBrowseTree && (
+                  <button
+                    type="button"
+                    onClick={() => onBrowseTree(source)}
+                    className="p-1.5 text-muted-foreground hover:text-primary hover:bg-accent rounded-lg transition-colors focus-ring"
+                    aria-label={`目录直览 ${source.name}`}
+                    title="免扫目录直览"
+                  >
+                    <FolderTree size={15} />
+                  </button>
+                )}
                 <button
                   onClick={() => onScanToggle(source)}
                   disabled={!isEnabled}

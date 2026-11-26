@@ -50,17 +50,16 @@ export function unifiedToMediaItem(
   serverMap: Awaited<ReturnType<typeof getServerMap>>,
   options?: { includeProgress?: boolean }
 ): MediaItem {
-  const isCatalog = card.ref.provider === 'catalog';
   const provider = card.ref.provider;
-  const serverId =
-    card.ref.provider === 'catalog' || card.ref.provider === 'music'
-      ? card.ref.sourceId
-      : card.ref.serverId;
-  const imageUrl = isCatalog
-    ? card.poster?.url
-    : card.poster?.tag
-      ? buildImageUrl(serverMap, serverId, provider, card.poster?.itemId || card.ref.itemId, 'Primary', card.poster.tag)
-      : undefined;
+  const isCatalog = provider === 'catalog';
+  const isRemoteTree = provider === 'openlist' || provider === 'webdav-tree' || provider === '115';
+  const serverId = 'sourceId' in card.ref ? card.ref.sourceId : card.ref.serverId;
+  const imageUrl =
+    isCatalog || isRemoteTree
+      ? card.poster?.url
+      : card.poster?.tag
+        ? buildImageUrl(serverMap, serverId, provider, card.poster?.itemId || card.ref.itemId, 'Primary', card.poster.tag)
+        : undefined;
   return {
     id: String(card.ref.itemId),
     name: card.title,

@@ -24,6 +24,7 @@ import WindowProfileHost from './components/WindowProfileHost';
 import EpisodeShortcutHost from './components/EpisodeShortcutHost';
 import GlobalSearchModal from './components/GlobalSearchModal';
 import AudioOnlyBanner from './components/AudioOnlyBanner';
+import RemoteBrowser from './pages/RemoteBrowser';
 import { useAppModeStore } from './stores/app-mode-store';
 import NextEpisodeCountdown from './components/NextEpisodeCountdown';
 import { useSleepTimerStore } from './stores/sleep-timer-store';
@@ -189,6 +190,7 @@ function Shell() {
             <Route path="/library/:serverId/:viewId" element={<LibraryBrowse />} />
             <Route path="/browse/:sourceId" element={<LibraryBrowse />} />
             <Route path="/browse/:sourceId/item/:itemId" element={<LibraryBrowse />} />
+            <Route path="/remote/:provider/:sourceId" element={<RemoteBrowser />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/media-sources" element={<MediaSources />} />
             {/* 音乐模式媒体库（QYP3-040/041）：只显示音乐来源 */}

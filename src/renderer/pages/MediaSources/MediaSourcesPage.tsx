@@ -11,6 +11,7 @@ import ServerForm from './ServerForm';
 import { useServers } from './use-servers';
 import SourceForm, { type SourceFormCaps, type SourceFormPayload } from './SourceForm';
 import SourceList from './SourceList';
+import OpenListSection from './OpenListSection';
 import type {
   SourceListEntry,
   ScanProgressEvent,
@@ -635,6 +636,7 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
       )}
 
       {/* Media sources (local + WebDAV) */}
+      {mode === 'video' && <OpenListSection maskServerUrl={maskServerUrl} />}
       <section className="mb-12" aria-label="媒体来源">
         <SectionHeader
           icon={<FolderOpen size={17} />}
@@ -672,6 +674,9 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
           onScanToggle={handleScanToggle}
           onRemove={handleSourceRemove}
           onToggleEnabled={handleSourceToggleEnabled}
+          onBrowseTree={
+            mode === 'video' ? (s) => navigate(`/remote/webdav-tree/${s.id}`) : undefined
+          }
         />
         {visibleSources.length === 0 && !showSourceForm && (
           <EmptyState

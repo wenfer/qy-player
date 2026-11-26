@@ -11,6 +11,7 @@ import type {
 import { createCatalogQueryService, type PlaybackIntent } from '../catalog/query-service';
 import { LocalSourceAdapter } from '../library-sources/local-source';
 import { loadWebDavSecret, type WebDavSourceAdapter } from '../library-sources/webdav-source';
+import { createRemoteMountStore, resolveOpenListPlaybackInfo } from '../remote-mounts/tree-service';
 import { parseWebDavBaseUrl, relativePathToRequestPath } from '../library-sources/url-guard';
 import { resolveServerApiKey, type SecretStore, type StreamHeaderCache } from '../security/secret-store';
 import type { StreamRouteCache } from '../security/stream-route-cache';
@@ -661,7 +662,83 @@ export async function resolvePlayback(
     };
   }
 
+  // -- Remote mounts without pre-scanning (QYP4-013: OpenList & WebDAV tree) --
+  if (ref.provider === 'openlist') {
+    const mount = createRemoteMountStore(deps.db, deps.secretStore).get(ref.sourceId);
+    if (!mount || mount.kind !== 'openlist') {
+      throw new ResolverError('SERVER_NOT_FOUND', 'OpenList 挂载不存在');
+    }
+    if (!mount.enabled) {
+      throw new ResolverError('UNAVAILABLE', 'OpenList 挂载已禁用');
+    }
+    let resolvedInfo: Awaited<ReturnType<typeof resolveOpenListPlaybackInfo>>;
+    try {
+      resolvedInfo = await resolveOpenListPlaybackInfo(mount, deps.secretStore, ref.itemId);
+    } catch (err) {
+      throw new ResolverError('UNAVAILABLE', err instanceof Error ? err.message : 'OpenList 解析直链失败');
+    }
+    const mediaId = `${mount.id}:${ref.itemId}`;
+    return {
+      kind: 'online-direct',
+      url: resolvedInfo.url,
+      seekable: true,
+      startPosition: deps.getResumePosition('openlist', mediaId),
+      mediaContext: {
+        mediaType: 'openlist',
+        mediaId,
+        title: resolvedInfo.title,
+        ...(resolvedInfo.sidecarSubtitles.length > 0
+          ? { sidecarSubtitles: resolvedInfo.sidecarSubtitles }
+          : {}),
+      },
+    };
+  }
+
+  if (ref.provider === '115') {
+    throw new ResolverError('UNAVAILABLE', '115 云盘将在下一步工作包启用');
+  }
+
+  if (ref.provider === 'webdav-tree') {
+    const sourceId = ref.sourceId;
+    const relPath = ref.itemId.replace(/^\/+/, '');
+    const sourceRow = deps.db
+      .prepare('SELECT enabled FROM library_sources WHERE id = ?')
+      .get(sourceId) as { enabled: number } | undefined;
+    if (sourceRow && sourceRow.enabled === 0) {
+      throw new ResolverError('UNAVAILABLE', 'WebDAV 来源已禁用');
+    }
+    const { root: sourceRoot } = getAdapterForSource(deps.db, sourceId, deps.secretStore);
+    const base = parseWebDavBaseUrl(sourceRoot);
+    const requestPath = relativePathToRequestPath(relPath, base);
+    const url = `${new URL(base.url).origin}${requestPath}`;
+    const secret = loadWebDavSecret(deps.secretStore, sourceId);
+    const newId = deps.newSessionId ?? randomUUID;
+    let streamSessionId: string | undefined;
+    if (secret) {
+      streamSessionId = newId();
+      const token = Buffer.from(`${secret.username}:${secret.password}`).toString('base64');
+      deps.streamHeaders.stash(streamSessionId, `Authorization: Basic ${token}`);
+    }
+    const mediaId = `${sourceId}:${relPath}`;
+    const rawName = relPath.split('/').pop() || relPath;
+    return {
+      kind: 'webdav-stream',
+      url,
+      ...(streamSessionId ? { streamSessionId } : {}),
+      seekable: true,
+      startPosition: deps.getResumePosition('webdav-tree', mediaId),
+      mediaContext: {
+        mediaType: 'webdav-tree',
+        mediaId,
+        title: rawName.replace(/\.[^/.]+$/, '').replace(/[._]/g, ' ').trim() || rawName,
+      },
+    };
+  }
+
   // -- Jellyfin / Emby: strict serverId routing ----------------------------
+  if (ref.provider !== 'jellyfin' && ref.provider !== 'emby') {
+    throw new ResolverError('UNAVAILABLE', '不支持的播放来源类型');
+  }
   const binding = bindOnlineServer(deps.storage, deps.secretStore, ref.provider, ref.serverId);
   const client = deps.createOnlineClient({
     type: binding.type,

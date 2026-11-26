@@ -201,6 +201,41 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.BOOKMARKS.REMOVE, id),
   jumpBookmark: (input: { mediaType: string; mediaId: string; positionSec: number }) =>
     ipcRenderer.invoke(IPC_CHANNELS.BOOKMARKS.JUMP, input),
+  // Remote mounts & tree browsing (QYP4-013/022)
+  listRemoteMounts: (kind?: 'openlist' | '115') =>
+    ipcRenderer.invoke(IPC_CHANNELS.REMOTE.LIST_MOUNTS, kind),
+  saveOpenListMount: (input: {
+    id?: number;
+    name: string;
+    baseUrl: string;
+    rootPath?: string;
+    username?: string;
+    password?: string;
+    token?: string;
+    purpose?: 'video' | 'music';
+  }) => ipcRenderer.invoke(IPC_CHANNELS.REMOTE.SAVE_OPENLIST, input),
+  removeRemoteMount: (id: number) => ipcRenderer.invoke(IPC_CHANNELS.REMOTE.REMOVE_MOUNT, id),
+  setRemoteMountEnabled: (id: number, enabled: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.REMOTE.SET_MOUNT_ENABLED, id, enabled),
+  testOpenListMount: (input: {
+    baseUrl: string;
+    rootPath?: string;
+    username?: string;
+    password?: string;
+    token?: string;
+  }) => ipcRenderer.invoke(IPC_CHANNELS.REMOTE.TEST_OPENLIST, input),
+  listRemoteTree: (input: {
+    provider: 'openlist' | 'webdav-tree' | '115';
+    sourceId: number;
+    dirPath?: string;
+    page?: number;
+  }) => ipcRenderer.invoke(IPC_CHANNELS.REMOTE.LIST_TREE, input),
+  searchRemoteTree: (input: {
+    provider: 'openlist' | 'webdav-tree' | '115';
+    sourceId: number;
+    keyword: string;
+    dirPath?: string;
+  }) => ipcRenderer.invoke(IPC_CHANNELS.REMOTE.SEARCH_TREE, input),
   // Metadata editor (QYP2-023)
   getMetadataFields: (itemId: number) => ipcRenderer.invoke(IPC_CHANNELS.METADATA.GET, itemId),
   saveMetadataEdits: (itemId: number, patches: unknown) =>

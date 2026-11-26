@@ -272,10 +272,21 @@ export const IPC_CHANNELS = {
   },
   /** 视频高光书签（QYP4-012）。 */
   BOOKMARKS: {
+    /** 书签（QYP4-012） */
     LIST: 'bookmarks:list',
     ADD: 'bookmarks:add',
     RENAME: 'bookmarks:rename',
     REMOVE: 'bookmarks:remove',
     JUMP: 'bookmarks:jump',
+  },
+  /** OpenList / WebDAV 免扫直览远程挂载（QYP4-013/022）。 */
+  REMOTE: {
+    LIST_MOUNTS: 'remote:list-mounts',
+    SAVE_OPENLIST: 'remote:save-openlist',
+    REMOVE_MOUNT: 'remote:remove-mount',
+    SET_MOUNT_ENABLED: 'remote:set-mount-enabled',
+    TEST_OPENLIST: 'remote:test-openlist',
+    LIST_TREE: 'remote:list-tree',
+    SEARCH_TREE: 'remote:search-tree',
   },
 } as const;

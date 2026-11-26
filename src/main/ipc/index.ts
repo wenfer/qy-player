@@ -80,6 +80,13 @@ import {
 } from '../modules/security/stream-route-cache';
 import { LocalSourceAdapter } from '../modules/library-sources/local-source';
 import { WebDavSourceAdapter } from '../modules/library-sources/webdav-source';
+import { OpenListClient } from '../modules/remote-mounts/openlist-client';
+import {
+  createRemoteMountStore,
+  listOpenListTree,
+  listWebDavTree,
+  searchOpenListMounts,
+} from '../modules/remote-mounts/tree-service';
 import type { SourceAdapter } from '../modules/library-sources/types';
 import { ScanJobController } from '../modules/library-scanner/job-controller';
 import {
@@ -1300,9 +1307,168 @@ export function registerIpcHandlers(
     }
   });
 
+  const remoteMountStore = createRemoteMountStore(db, secretStore);
+
+  ipcMain.handle(IPC_CHANNELS.REMOTE.LIST_MOUNTS, (_event, kind?: 'openlist' | '115') => {
+    return ok(remoteMountStore.list(kind));
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.REMOTE.SAVE_OPENLIST,
+    (
+      _event,
+      input: {
+        id?: number;
+        name: string;
+        baseUrl: string;
+        rootPath?: string;
+        username?: string;
+        password?: string;
+        token?: string;
+        purpose?: 'video' | 'music';
+      }
+    ) => {
+      if (!input?.name?.trim() || !input?.baseUrl?.trim()) {
+        return err('VALIDATION_FAILED', '名称与 OpenList 服务地址不能为空');
+      }
+      return ok(remoteMountStore.saveOpenList(input));
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.REMOTE.REMOVE_MOUNT, (_event, id: number) => {
+    if (!Number.isInteger(id) || id <= 0) return err('VALIDATION_FAILED', '无效挂载 ID');
+    return ok(remoteMountStore.remove(id));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.REMOTE.SET_MOUNT_ENABLED, (_event, id: number, enabled: boolean) => {
+    if (!Number.isInteger(id) || id <= 0) return err('VALIDATION_FAILED', '无效挂载 ID');
+    return ok(remoteMountStore.setEnabled(id, Boolean(enabled)));
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.REMOTE.TEST_OPENLIST,
+    async (
+      _event,
+      input: { baseUrl: string; rootPath?: string; username?: string; password?: string; token?: string }
+    ) => {
+      if (!input?.baseUrl?.trim()) return err('VALIDATION_FAILED', '服务地址不能为空');
+      try {
+        const client = new OpenListClient({
+          url: input.baseUrl.trim(),
+          username: input.username?.trim() || undefined,
+          password: input.password || undefined,
+          token: input.token?.trim() || undefined,
+        });
+        if (!client.getToken() && input.username && input.password) {
+          await client.login();
+        }
+        const res = await client.listFiles(input.rootPath?.trim() || '/', 1, 20);
+        return ok({ count: res.total });
+      } catch (e) {
+        return err('NETWORK_ERROR', e instanceof Error ? e.message : 'OpenList 连接测试失败');
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.REMOTE.LIST_TREE,
+    async (
+      _event,
+      input: { provider: 'openlist' | 'webdav-tree' | '115'; sourceId: number; dirPath?: string; page?: number }
+    ) => {
+      if (!input || !Number.isInteger(input.sourceId) || input.sourceId <= 0) {
+        return err('VALIDATION_FAILED', '挂载参数不合法');
+      }
+      try {
+        if (input.provider === 'openlist') {
+          const mount = remoteMountStore.get(input.sourceId);
+          if (!mount) return err('NOT_FOUND', 'OpenList 挂载不存在');
+          return ok(await listOpenListTree(mount, secretStore, input.dirPath, input.page ?? 1));
+        }
+        if (input.provider === 'webdav-tree') {
+          const src = catalogRepo.getSource(input.sourceId);
+          if (!src || src.kind !== 'webdav') return err('NOT_FOUND', 'WebDAV 来源不存在');
+          return ok(await listWebDavTree({ id: src.id, root: src.root }, secretStore, input.dirPath ?? ''));
+        }
+        return err('UNAVAILABLE', '当前仅支持 OpenList 与 WebDAV 目录直览');
+      } catch (e) {
+        return err('NETWORK_ERROR', e instanceof Error ? e.message : '读取远程目录失败');
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.REMOTE.SEARCH_TREE,
+    async (
+      _event,
+      input: { provider: 'openlist' | 'webdav-tree' | '115'; sourceId: number; keyword: string; dirPath?: string }
+    ) => {
+      if (!input?.keyword?.trim() || !Number.isInteger(input.sourceId) || input.sourceId <= 0) {
+        return ok([]);
+      }
+      try {
+        if (input.provider === 'openlist') {
+          const mount = remoteMountStore.get(input.sourceId);
+          if (!mount) return err('NOT_FOUND', 'OpenList 挂载不存在');
+          const cards = await searchOpenListMounts([mount], secretStore, input.keyword.trim());
+          return ok(
+            cards.map((c) => ({
+              name: c.title,
+              path: c.ref.itemId,
+              isDir: false,
+              kind: 'video' as const,
+              size: 0,
+            }))
+          );
+        }
+        return ok([]);
+      } catch (e) {
+        return err('NETWORK_ERROR', e instanceof Error ? e.message : '搜索远程目录失败');
+      }
+    }
+  );
+
   // ---- Unified cross-source queries (QYP2-036, plan §11/§16.4) ----
   const unified = createUnifiedQueryService({
     db,
+    remoteContinueWatching: () => {
+      const enabledMounts = new Set(remoteMountStore.list('openlist').filter((m) => m.enabled).map((m) => m.id));
+      const historyRows = storage.getWatchHistory(60);
+      return historyRows
+        .filter((row) => {
+          if (row.media_type !== 'openlist' && row.media_type !== 'webdav-tree' && row.media_type !== '115') {
+            return false;
+          }
+          if (!row.position || row.position < 30) return false;
+          if (row.duration && row.duration > 0 && row.position / row.duration > 0.9) return false;
+          if (row.media_type === 'openlist') {
+            const colon = row.media_id.indexOf(':');
+            const idNum = colon > 0 ? Number(row.media_id.slice(0, colon)) : 0;
+            if (!enabledMounts.has(idNum)) return false;
+          }
+          return true;
+        })
+        .map((row) => {
+          const colon = row.media_id.indexOf(':');
+          const sourceId = colon > 0 ? Number(row.media_id.slice(0, colon)) : 1;
+          const itemId = colon > 0 ? row.media_id.slice(colon + 1) : row.media_id;
+          return {
+            ref: {
+              provider: row.media_type as 'openlist' | 'webdav-tree' | '115',
+              sourceId: Number.isInteger(sourceId) && sourceId > 0 ? sourceId : 1,
+              itemId,
+            },
+            title: row.title || itemId,
+            kind: 'video',
+            position: row.position ?? 0,
+            ...(row.duration ? { duration: row.duration } : {}),
+            updatedAt: (row.watched_at ?? 0) * 1000,
+          };
+        });
+    },
+    remoteSearch: async (query: string) => {
+      return searchOpenListMounts(remoteMountStore.list('openlist'), secretStore, query);
+    },
     onlineContinueWatching: async () => {
       const clients = getActiveServerClients(storage, secretStore);
       const settled = await Promise.allSettled(
@@ -2045,6 +2211,7 @@ export function registerIpcHandlers(
       mediaSourceId?: string;
       qualityPreset?: string;
       serverId?: number;
+      sidecarSubtitles?: string[];
     },
     streamSessionId?: string,
     audioChain?: AudioChainPayload
@@ -2315,6 +2482,11 @@ export function registerIpcHandlers(
           }
           if (mediaType === 'webdav') {
             await injectAttachedSubtitles(player, catalogRepo, mediaType, mediaId).catch(() => {});
+          } else if (mediaType === 'openlist' || mediaType === 'webdav-tree' || mediaType === '115') {
+            const subs = Array.isArray(mediaContext?.sidecarSubtitles) ? mediaContext.sidecarSubtitles : [];
+            for (let i = 0; i < subs.length; i += 1) {
+              await player.addSubtitle(subs[i], i === 0 ? 'select' : 'auto').catch(() => {});
+            }
           } else if (mediaType === 'jellyfin' || mediaType === 'emby') {
             await injectOnlineLocalSubtitles(
               player,

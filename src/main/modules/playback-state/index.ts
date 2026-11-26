@@ -184,6 +184,14 @@ export class PlaybackStateManager {
     if (mediaType === 'webdav' && this.catalogProgress) {
       return this.catalogProgress.getResumePosition(mediaType, mediaId);
     }
+    if (mediaType === 'openlist' || mediaType === 'webdav-tree' || mediaType === '115') {
+      const row = this.storage
+        .getWatchHistory(200)
+        .find((h) => h.media_type === mediaType && h.media_id === mediaId);
+      if (!row || !row.position) return 0;
+      if (row.duration && row.duration > 0 && row.position / row.duration > 0.9) return 0;
+      return row.position;
+    }
     const progress = this.storage.getProgress(mediaType, mediaId);
     if (!progress) return 0;
     if (progress.duration && progress.position / progress.duration > 0.9) {
@@ -234,7 +242,12 @@ export class PlaybackStateManager {
             isFinished
           );
         }
-      } else if (duration > 0) {
+      } else if (
+        duration > 0 &&
+        (this.currentMediaType === 'local' ||
+          this.currentMediaType === 'jellyfin' ||
+          this.currentMediaType === 'emby')
+      ) {
         // Progress rows are never zeroed here — a network/auth failure keeps
         // the last known position for resume.
         this.storage.saveProgress({
@@ -250,8 +263,8 @@ export class PlaybackStateManager {
     }
 
     // 服务器回传与本地写解耦（QYP3-053）：音乐（服务器曲目）也要回传；
-    // 本地写已被上面的 !music 闸门挡住。webdav 没有服务器，天然不过这里。
-    if (duration > 0 && this.currentMediaType !== 'webdav') {
+    // 本地写已被上面的 !music 闸门挡住。webdav/openlist 没有 Jellyfin/Emby 服务器。
+    if (duration > 0 && (this.currentMediaType === 'jellyfin' || this.currentMediaType === 'emby')) {
       // Sync progress back to Emby/Jellyfin server
       this.onProgressSaved?.({
         mediaType: this.currentMediaType,

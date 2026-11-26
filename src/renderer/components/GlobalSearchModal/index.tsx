@@ -125,8 +125,14 @@ export default function GlobalSearchModal() {
           if (card.ref.provider === 'catalog' || card.ref.provider === 'music') {
             const src = sourceById.get(card.ref.sourceId);
             badge = src ? (src.kind === 'webdav' ? `WebDAV · ${src.name}` : `本地 · ${src.name}`) : '本地';
+          } else if (
+            card.ref.provider === 'openlist' ||
+            card.ref.provider === 'webdav-tree' ||
+            card.ref.provider === '115'
+          ) {
+            badge = card.ref.provider === 'openlist' ? 'OpenList' : card.ref.provider === '115' ? '115 云盘' : 'WebDAV';
           } else {
-            const srv = serverMap.get(card.ref.serverId);
+            const srv = 'serverId' in card.ref ? serverMap.get(card.ref.serverId) : undefined;
             badge = srv?.name ?? (card.ref.provider === 'emby' ? 'Emby' : 'Jellyfin');
           }
           return { ...media, sourceBadge: badge };
@@ -291,7 +297,19 @@ export default function GlobalSearchModal() {
                     episodeNumber={item.episodeNumber}
                     onClick={() => {
                       setOpen(false);
-                      if (item.catalogRef && 'sourceId' in item.catalogRef) {
+                      if (
+                        item.catalogRef &&
+                        (item.catalogRef.provider === 'openlist' ||
+                          item.catalogRef.provider === 'webdav-tree' ||
+                          item.catalogRef.provider === '115')
+                      ) {
+                        const parts = item.catalogRef.itemId.split('/');
+                        parts.pop();
+                        const dir = parts.join('/') || '/';
+                        navigate(
+                          `/remote/${item.catalogRef.provider}/${item.catalogRef.sourceId}?dir=${encodeURIComponent(dir)}`
+                        );
+                      } else if (item.catalogRef && 'sourceId' in item.catalogRef) {
                         navigate(`/browse/${item.catalogRef.sourceId}/item/${item.catalogRef.itemId}`);
                       } else {
                         navigate(`/detail/${item.serverType}/${item.serverId}/${item.id}`);

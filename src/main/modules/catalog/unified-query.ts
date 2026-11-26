@@ -42,7 +42,7 @@ export interface UnifiedCard {
 
 /** 完整 MediaRef 键：provider + owner + itemId（+ mediaSourceId 可选域）。 */
 export function mediaRefKey(ref: MediaRef): string {
-  const owner = ref.provider === 'catalog' || ref.provider === 'music' ? `s${ref.sourceId}` : `srv${ref.serverId}`;
+  const owner = 'serverId' in ref ? `srv${ref.serverId}` : `s${ref.sourceId}`;
   return `${ref.provider}:${owner}:${ref.itemId}`;
 }
 
@@ -211,6 +211,9 @@ export interface UnifiedQueryDeps {
   /** 在线 Next Up 与 BoxSet 合集（QYP4-004）。 */
   onlineNextUp?: () => Promise<OnlineContinueInput[]>;
   onlineBoxSets?: () => Promise<OnlineContinueInput[]>;
+  /** 远程免扫直览条目（OpenList / WebDAV 目录直览 / 115）续播与搜索（QYP4-013/022）。 */
+  remoteContinueWatching?: () => UnifiedCard[];
+  remoteSearch?: (query: string) => Promise<UnifiedCard[]>;
 }
 
 export function createUnifiedQueryService(deps: UnifiedQueryDeps) {
@@ -380,13 +383,14 @@ export function createUnifiedQueryService(deps: UnifiedQueryDeps) {
   };
 
   return {
-    /** 继续观看：目录（local/webdav）+ 在线（Jellyfin/Emby）合并、MediaRef 去重。 */
+    /** 继续观看：目录（local/webdav）+ 远程直览（OpenList/WebDAV树/115）+ 在线（Jellyfin/Emby）合并、MediaRef 去重。 */
     async continueWatching(limit = 40): Promise<UnifiedCard[]> {
-      const [catalogPart, onlinePart] = await Promise.all([
+      const [catalogPart, remotePart, onlinePart] = await Promise.all([
         isolateSource(async () => catalogContinue()),
+        isolateSource(async () => deps.remoteContinueWatching?.() ?? []),
         isolateSource(async () => deps.onlineContinueWatching().then((rows) => rows.map(cardFromOnlineContinue))),
       ]);
-      const merged = [...onlinePart, ...catalogPart]
+      const merged = [...onlinePart, ...remotePart, ...catalogPart]
         .map((card) => ({ card, sortKey: card.updatedAt ?? 0 }))
         .sort((a, b) => b.sortKey - a.sortKey)
         .map(({ card }) => card);
@@ -405,16 +409,17 @@ export function createUnifiedQueryService(deps: UnifiedQueryDeps) {
       return dedupeByMediaRef(merged.map(({ card }) => card)).slice(0, clampPageSize(limit));
     },
 
-    /** 统一搜索：目录 + 全部在线服务器，MediaRef 去重 + ≤200 分页。 */
+    /** 统一搜索：目录 + 全部在线服务器 + OpenList 远程挂载，MediaRef 去重 + ≤200 分页。 */
     async search(query: string, page = 1): Promise<{ items: UnifiedCard[]; page: number; total: number }> {
       const clean = query.trim();
       if (!clean) return { items: [], page: 1, total: 0 };
-      const [catalogPart, musicPart, onlinePart] = await Promise.all([
+      const [catalogPart, musicPart, remotePart, onlinePart] = await Promise.all([
         isolateSource(async () => catalogSearch(clean, UNIFIED_MAX_PAGE_SIZE)),
         isolateSource(async () => musicSearch(clean, UNIFIED_MAX_PAGE_SIZE)),
+        isolateSource(async () => (deps.remoteSearch ? deps.remoteSearch(clean) : [])),
         isolateSource(async () => deps.onlineSearch(clean).then((rows) => rows.map(cardFromOnlineContinue))),
       ]);
-      const merged = dedupeByMediaRef([...catalogPart, ...musicPart, ...onlinePart]);
+      const merged = dedupeByMediaRef([...catalogPart, ...musicPart, ...remotePart, ...onlinePart]);
       const pageResult = paginate(merged, page, UNIFIED_MAX_PAGE_SIZE);
       return pageResult;
     },

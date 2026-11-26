@@ -513,6 +513,21 @@ const MIGRATIONS = [
   CREATE INDEX IF NOT EXISTS idx_media_bookmarks_media
     ON media_bookmarks(media_type, media_id, server_id, position_sec);
   `,
+  // Migration 019: QYP4-013/022 统一远程挂载表（OpenList / 115，凭据严格放 SecretStore）
+  `
+  CREATE TABLE IF NOT EXISTS remote_mounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK(kind IN ('openlist', '115')),
+    name TEXT NOT NULL,
+    base_url TEXT NOT NULL DEFAULT '',
+    root_path TEXT NOT NULL DEFAULT '/',
+    username TEXT,
+    purpose TEXT NOT NULL DEFAULT 'video' CHECK(purpose IN ('video', 'music')),
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+  );
+  `,
 ];
 
 

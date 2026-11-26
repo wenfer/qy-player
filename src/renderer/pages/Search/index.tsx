@@ -15,7 +15,13 @@ function navigateForRef(navigate: (path: string) => void, ref: MediaRef): void {
   // 音乐条目不在 catalog_items 域内（music_tracks），详情页无法承载 → 去音乐库
   if (ref.provider === 'music') navigate('/music');
   else if (ref.provider === 'catalog') navigate(`/browse/${ref.sourceId}/item/${ref.itemId}`);
-  else navigate(`/detail/${ref.provider}/${ref.serverId}/${ref.itemId}`);
+  else if (ref.provider === 'openlist' || ref.provider === 'webdav-tree' || ref.provider === '115') {
+    const parts = ref.itemId.split('/');
+    parts.pop();
+    navigate(`/remote/${ref.provider}/${ref.sourceId}?dir=${encodeURIComponent(parts.join('/') || '/')}`);
+  } else if (ref.provider === 'jellyfin' || ref.provider === 'emby') {
+    navigate(`/detail/${ref.provider}/${ref.serverId}/${ref.itemId}`);
+  }
 }
 
 export default function Search() {

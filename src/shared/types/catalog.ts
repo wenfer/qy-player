@@ -18,6 +18,8 @@ export type MediaRef =
   | { provider: 'catalog'; sourceId: number; itemId: string }
   /** 音乐音轨（三期 QYP3-011）：itemId = music_tracks.id（十进制字符串）。 */
   | { provider: 'music'; sourceId: number; itemId: string }
+  /** 免扫直览远程条目（QYP4-013/022）：itemId = 挂载/来源内的相对或绝对路径 / pickcode。 */
+  | { provider: 'openlist' | 'webdav-tree' | '115'; sourceId: number; itemId: string }
   | { provider: 'jellyfin' | 'emby'; serverId: number; itemId: string };
 
 /** Runtime guard for MediaRef; used to validate untrusted IPC input. */
@@ -32,7 +34,7 @@ export function isMediaRef(value: unknown): value is MediaRef {
   if (ref.provider === 'music') {
     return hasOwn('sourceId') && typeof ref.sourceId === 'number' && Number.isInteger(ref.sourceId);
   }
-  if (ref.provider === 'catalog') {
+  if (ref.provider === 'catalog' || ref.provider === 'openlist' || ref.provider === 'webdav-tree' || ref.provider === '115') {
     return hasOwn('sourceId') && isPositiveInt(ref.sourceId);
   }
   if (ref.provider === 'jellyfin' || ref.provider === 'emby') {
@@ -362,6 +364,8 @@ export interface ResolvedMediaContext {
   mediaSourceId?: string;
   /** 解析来源服务器（Sessions/Playing 系列回传按此精确路由）。 */
   serverId?: number;
+  /** 同目录自动探测到的外挂字幕（URL 或本地路径）。 */
+  sidecarSubtitles?: string[];
 }
 
 export interface PlaybackResolution {
