@@ -32,6 +32,7 @@ import { useSleepTimerStore } from './stores/sleep-timer-store';
 import { useCompactModeStore } from './stores/compact-mode-store';
 import { usePlayerStore } from './stores/player-store';
 import { attachMusicMpvBridge, useMusicPlaybackStore } from './stores/music-playback-store';
+import { MediaSessionHost } from './player/media-session-bridge';
 import { playEpisodeChoice } from './utils/play-episode';
 import type { NextEpisodeChoice } from './stores/auto-next-store';
 import { useResourceStore } from './stores/resource-store';
@@ -279,6 +280,7 @@ function App() {
       <ThemeHost />
       <PlayerStateHost />
       <NowPlayingHost />
+      <MediaSessionHost />
       <MusicSessionModeHost />
       <EpisodeShortcutHost />
       <Shell />

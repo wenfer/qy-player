@@ -152,6 +152,12 @@ export interface MusicPlaybackStore extends MusicPlayingState {
   initNowPlaying: () => Promise<void>;
   /** 恢复态起播（QYP3-053）：从上一次的进度继续。 */
   resumeRestored: () => Promise<void>;
+  /** 播放队列内跳转到指定下标（QYP4-021）。 */
+  playQueueAt: (index: number) => Promise<void>;
+  /** 插队到下一首播放（QYP4-021）。 */
+  enqueueNext: (track: MusicTrackInput) => void;
+  /** 从当前队列移除指定下标曲目（QYP4-021）。 */
+  removeFromQueue: (index: number) => Promise<void>;
 }
 
 let engineSingleton: WebAudioEngine | null = null;
@@ -1471,6 +1477,137 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
       mpvQueueIndex: -1,
       errorMessage: null,
     });
+  },
+
+  playQueueAt: async (index) => {
+    const s = get();
+    if (s.engine === 'webaudio' && engineSingleton) {
+      if (index < 0 || index >= s.queueSnapshot.length) return;
+      pushNowPlaying({ final: true });
+      reportServerProgress({ final: true });
+      try {
+        await engineSingleton.jumpTo(index);
+        syncFromEngine(engineSingleton);
+      } catch {
+        // 播放失败交由引擎 onError / 兜底分支处理
+      }
+      return;
+    }
+    if (s.engine === 'mpv') {
+      if (s.serverQueue.length > 0 && index >= 0 && index < s.serverQueue.length) {
+        await get().playServerAt(index);
+      } else if (s.mpvQueue.length > 0 && index >= 0 && index < s.mpvQueue.length) {
+        await get().playQueue(s.mpvQueue, index);
+      }
+    }
+  },
+
+  enqueueNext: (track) => {
+    const s = get();
+    if (!s.engine) {
+      void get().playQueue([track], 0);
+      return;
+    }
+    if (s.engine === 'webaudio' && engineSingleton) {
+      const insertIdx = Math.min(s.queueSnapshot.length, Math.max(0, s.queueIndex + 1));
+      const isServer = Boolean(track.serverId && track.itemId);
+      const extTrack: EngineExtTrack = {
+        id: queueIdFor(track, s.queueSnapshot.length),
+        title: track.title,
+        artist: track.artist,
+        album: null,
+        albumartist: track.albumartist,
+        duration: track.duration,
+        url: '',
+        trackId: track.trackId,
+        sourceId: track.sourceId,
+        mediaId: isServer ? track.itemId! : track.path,
+        musicInput: track,
+        codec: track.codec,
+        serverId: track.serverId,
+        provider: track.provider,
+        itemId: track.itemId,
+      };
+      engineSingleton.insertNext(extTrack);
+      const nextSnap = [...s.queueSnapshot];
+      nextSnap.splice(insertIdx, 0, extTrack);
+      set({ queueSnapshot: nextSnap, queueLength: nextSnap.length });
+      return;
+    }
+    if (s.engine === 'mpv') {
+      if (s.serverQueue.length > 0) {
+        const insertIdx = Math.min(s.serverQueue.length, Math.max(0, s.serverIndex + 1));
+        const nextSrv = [...s.serverQueue];
+        nextSrv.splice(insertIdx, 0, track);
+        set({ serverQueue: nextSrv, queueLength: nextSrv.length });
+      } else {
+        const insertIdx = Math.min(s.mpvQueue.length, Math.max(0, s.mpvQueueIndex + 1));
+        const nextMpv = [...s.mpvQueue];
+        nextMpv.splice(insertIdx, 0, track);
+        set({ mpvQueue: nextMpv, queueLength: nextMpv.length });
+      }
+    }
+  },
+
+  removeFromQueue: async (index) => {
+    const s = get();
+    if (s.engine === 'webaudio' && engineSingleton) {
+      if (index < 0 || index >= s.queueSnapshot.length) return;
+      const nextSnap = [...s.queueSnapshot];
+      nextSnap.splice(index, 1);
+      const res = await engineSingleton.removeAt(index);
+      if (res.isEmpty || nextSnap.length === 0) {
+        get().stop();
+        return;
+      }
+      const nextIdx = res.removedCurrent
+        ? Math.min(index, nextSnap.length - 1)
+        : index < s.queueIndex
+          ? s.queueIndex - 1
+          : s.queueIndex;
+      set({
+        queueSnapshot: nextSnap,
+        queueLength: nextSnap.length,
+        queueIndex: nextIdx,
+      });
+      if (res.removedCurrent) syncFromEngine(engineSingleton);
+      return;
+    }
+    if (s.engine === 'mpv') {
+      if (s.serverQueue.length > 0 && index >= 0 && index < s.serverQueue.length) {
+        const nextSrv = [...s.serverQueue];
+        const removedCurrent = index === s.serverIndex;
+        nextSrv.splice(index, 1);
+        if (nextSrv.length === 0) {
+          get().endSession();
+          return;
+        }
+        const nextIdx = removedCurrent
+          ? Math.min(index, nextSrv.length - 1)
+          : index < s.serverIndex
+            ? s.serverIndex - 1
+            : s.serverIndex;
+        set({ serverQueue: nextSrv, serverIndex: nextIdx, queueLength: nextSrv.length });
+        if (removedCurrent) await get().playServerAt(nextIdx);
+        return;
+      }
+      if (s.mpvQueue.length > 0 && index >= 0 && index < s.mpvQueue.length) {
+        const nextMpv = [...s.mpvQueue];
+        const removedCurrent = index === s.mpvQueueIndex;
+        nextMpv.splice(index, 1);
+        if (nextMpv.length === 0) {
+          get().endSession();
+          return;
+        }
+        const nextIdx = removedCurrent
+          ? Math.min(index, nextMpv.length - 1)
+          : index < s.mpvQueueIndex
+            ? s.mpvQueueIndex - 1
+            : s.mpvQueueIndex;
+        set({ mpvQueue: nextMpv, mpvQueueIndex: nextIdx, queueLength: nextMpv.length });
+        if (removedCurrent) await get().playQueue(nextMpv, nextIdx);
+      }
+    }
   },
 
   endSession: () => {

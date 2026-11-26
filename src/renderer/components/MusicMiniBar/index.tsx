@@ -6,7 +6,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from 'react';
-import { Activity, Heart, Mic2, Minimize2, Moon, Music2, Pause, Play, SkipBack, SkipForward, X } from 'lucide-react';
+import { Activity, Disc3, Heart, ListMusic, Mic2, Minimize2, Moon, Music2, Pause, Play, SkipBack, SkipForward, X } from 'lucide-react';
 import {
   attachMusicMpvBridge,
   useMusicPlaybackStore,
@@ -19,6 +19,8 @@ import { readSetting } from '../../utils/read-setting';
 import { formatDuration } from '../../utils/format';
 import PlayModeButton from '../PlayModeButton';
 import LyricsPanel from '../LyricsPanel';
+import MusicQueueDrawer from '../MusicQueueDrawer';
+import ImmersiveMusicView from '../ImmersiveMusicView';
 import Visualizer, { type VisualizerMode } from '../Visualizer';
 
 /**
@@ -66,6 +68,8 @@ export default function MusicMiniBar() {
   const [collapsed, setCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [showLyrics, setShowLyrics] = useState(false);
+  const [showQueue, setShowQueue] = useState(false);
+  const [showImmersive, setShowImmersive] = useState(false);
   const [visualizer, setVisualizer] = useState<string>('auto');
   // 频谱显隐（QYP3-048）：控制条上随时可关，默认开，选择持久化
   const [showSpectrum, setShowSpectrum] = useState(true);
@@ -251,6 +255,8 @@ export default function MusicMiniBar() {
           onClose={() => setShowLyrics(false)}
         />
       )}
+      {showQueue && <MusicQueueDrawer onClose={() => setShowQueue(false)} />}
+      {showImmersive && <ImmersiveMusicView onClose={() => setShowImmersive(false)} />}
       <div
         className={`fixed z-40 bg-card border-border px-4 py-3 flex flex-col gap-2 ${
           docked
@@ -382,12 +388,44 @@ export default function MusicMiniBar() {
             </button>
             <button
               type="button"
-              onClick={() => setShowLyrics((v) => !v)}
+              onClick={() => {
+                setShowQueue(false);
+                setShowImmersive(false);
+                setShowLyrics((v) => !v);
+              }}
               aria-label="歌词"
               aria-pressed={showLyrics}
               className={`${ICON_BTN} ${showLyrics ? 'text-primary' : ''}`}
             >
               <Mic2 size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowLyrics(false);
+                setShowImmersive(false);
+                setShowQueue((v) => !v);
+              }}
+              aria-label="播放队列"
+              aria-pressed={showQueue}
+              title="播放队列"
+              className={`${ICON_BTN} ${showQueue ? 'text-primary' : ''}`}
+            >
+              <ListMusic size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowLyrics(false);
+                setShowQueue(false);
+                setShowImmersive((v) => !v);
+              }}
+              aria-label="沉浸视图"
+              aria-pressed={showImmersive}
+              title="沉浸式黑胶 / 频谱 / 歌词视图"
+              className={`${ICON_BTN} ${showImmersive ? 'text-primary' : ''}`}
+            >
+              <Disc3 size={16} />
             </button>
             <button
               type="button"

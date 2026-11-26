@@ -170,6 +170,44 @@ export class PlaybackQueue {
     this.orderPos = this.order.indexOf(index);
   }
 
+  /** 在当前播放曲目后插入一首（下一首播放）。 */
+  insertNext(track: QueueTrack): number {
+    const insertAt = this.index >= 0 ? this.index + 1 : this.items.length;
+    this.items.splice(insertAt, 0, track);
+    this.order = this.order.map((v) => (v >= insertAt ? v + 1 : v));
+    const afterPos = this.orderPos >= 0 ? this.orderPos + 1 : this.order.length;
+    this.order.splice(afterPos, 0, insertAt);
+    return insertAt;
+  }
+
+  /** 从队列移除指定下标曲目；返回移除后队列状态。 */
+  removeAt(index: number): { removedCurrent: boolean; nextTrack: QueueTrack | null } {
+    if (index < 0 || index >= this.items.length) {
+      return { removedCurrent: false, nextTrack: this.current };
+    }
+    const removedCurrent = index === this.index;
+    this.items.splice(index, 1);
+    this.order = this.order
+      .filter((v) => v !== index)
+      .map((v) => (v > index ? v - 1 : v));
+
+    if (this.items.length === 0) {
+      this.index = -1;
+      this.orderPos = -1;
+      return { removedCurrent, nextTrack: null };
+    }
+    if (removedCurrent) {
+      this.index = Math.min(index, this.items.length - 1);
+      this.orderPos = this.order.indexOf(this.index);
+      return { removedCurrent: true, nextTrack: this.current };
+    }
+    if (index < this.index) {
+      this.index -= 1;
+    }
+    this.orderPos = this.order.indexOf(this.index);
+    return { removedCurrent: false, nextTrack: this.current };
+  }
+
   /** 下一曲（repeat 语义：off=队列尾停止返回 null；all=循环；one=不跳）。 */
   next(): QueueTrack | null {
     if (this.repeat === 'one') return this.current;
@@ -515,6 +553,23 @@ export class WebAudioEngine {
   jumpTo(index: number): Promise<void> {
     this.queue.jumpTo(index);
     return this.playCurrent();
+  }
+
+  insertNext(track: QueueTrack): number {
+    return this.queue.insertNext(track);
+  }
+
+  async removeAt(index: number): Promise<{ removedCurrent: boolean; isEmpty: boolean }> {
+    const { removedCurrent, nextTrack } = this.queue.removeAt(index);
+    if (!nextTrack) {
+      this.pause();
+      if ('src' in this.audio) this.audio.src = '';
+      return { removedCurrent, isEmpty: true };
+    }
+    if (removedCurrent) {
+      await this.playCurrent();
+    }
+    return { removedCurrent, isEmpty: false };
   }
 
   pause(): void {
