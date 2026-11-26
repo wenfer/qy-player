@@ -29,6 +29,15 @@ import {
   formatBookmarkTime,
   injectServerChaptersIfMissing,
 } from '../modules/playback-state/bookmarks';
+import {
+  buildTrickplayTileUrl,
+  extractBestTrickplayInfo,
+  shouldThrottleThumbfast,
+} from '../modules/playback-state/trickplay';
+import {
+  buildCheatsheetUoscMenu,
+  buildShortcutCheatsheet,
+} from '../../shared/shortcut-cheatsheet';
 import { getQualityPreset } from '../../shared/quality-presets';
 import { normalizeSubtitleStyle, toMpvSubtitleProperties } from '../../shared/subtitle-style';
 import {
@@ -2148,6 +2157,15 @@ export function registerIpcHandlers(
         const next = saveDanmakuSettings({ blockTopBottom: !cur.blockTopBottom });
         await applyDanmakuToMpv();
         await player.showText(next.blockTopBottom ? '已屏蔽顶/底固定弹幕' : '已显示顶/底固定弹幕', 1500);
+      } else if (cmd === 'qy-open-cheatsheet-menu') {
+        const rawG = decodeConfigValue(storage.getConfig('shortcuts'));
+        const rawM = decodeConfigValue(storage.getConfig('mpv-shortcuts'));
+        const sheet = buildShortcutCheatsheet({
+          globalOverrides: typeof rawG === 'object' && rawG !== null ? (rawG as Record<string, string>) : {},
+          mpvOverrides: typeof rawM === 'object' && rawM !== null ? (rawM as Record<string, string>) : {},
+          isMac: process.platform === 'darwin',
+        });
+        await player.sendUoscMenu(buildCheatsheetUoscMenu(sheet));
       }
     } catch {
       // client-message 容错
@@ -2679,6 +2697,15 @@ export function registerIpcHandlers(
                   });
                   const itemDetails = await srvClient.getItemDetails(mediaId);
                   await injectServerChaptersIfMissing(player, itemDetails.Chapters);
+                  const tp = extractBestTrickplayInfo(itemDetails, mediaContext?.mediaSourceId);
+                  const videoStream = itemDetails.MediaSources?.[0]?.MediaStreams?.find((s) => s.Type === 'Video');
+                  const suppressThumb = shouldThrottleThumbfast({
+                    pressure: getResourcePressure(),
+                    isRemote: true,
+                    streamHeight: videoStream?.Height,
+                    hasTrickplay: Boolean(tp),
+                  });
+                  await player.sendScriptMessage('qy-thumbfast-suppress', suppressThumb ? '1' : '0');
                 }
               } catch {
                 // 章节注入失败不阻塞播放
@@ -3373,6 +3400,38 @@ export function registerIpcHandlers(
   };
 
   // Online handlers
+  ipcMain.handle(
+    IPC_CHANNELS.ONLINE.GET_TRICKPLAY,
+    async (_event, serverId: number, itemId: string, positionSec = 0, mediaSourceId?: string) => {
+      if (!Number.isInteger(serverId) || serverId <= 0 || !itemId) {
+        return err('VALIDATION_FAILED', 'Trickplay 参数不合法');
+      }
+      try {
+        const binding = bindServerById(storage, secretStore, serverId);
+        const client = createClient({
+          type: binding.type,
+          baseUrl: binding.baseUrl,
+          apiKey: binding.apiKey,
+          userId: binding.userId,
+        });
+        const details = await client.getItemDetails(itemId);
+        const info = extractBestTrickplayInfo(details, mediaSourceId);
+        if (!info) return ok(null);
+        const tile = buildTrickplayTileUrl({
+          baseUrl: binding.baseUrl,
+          apiPrefix: binding.type === 'emby' ? 'emby' : '',
+          itemId,
+          info,
+          positionSec,
+          apiKey: binding.apiKey,
+        });
+        return ok({ info, ...tile });
+      } catch (e) {
+        return err('NETWORK_ERROR', e instanceof Error ? e.message : '获取 Trickplay 预览失败');
+      }
+    }
+  );
+
   ipcMain.handle(IPC_CHANNELS.ONLINE.GET_LIBRARIES, async (_event, targetServerId?: number) => {
     const activeServers = storage
       .getServers()

@@ -944,8 +944,20 @@ mp.observe_property("vid", "native", sync_changes)
 mp.observe_property("edition", "native", sync_changes)
 mp.observe_property("duration", "native", on_duration)
 
-mp.register_script_message("thumb", thumb)
+local thumbfast_suppressed = false
+
+mp.register_script_message("thumb", function(pos, x, y)
+    if thumbfast_suppressed then
+        clear()
+        return
+    end
+    thumb(pos, x, y)
+end)
 mp.register_script_message("clear", clear)
+mp.register_script_message("qy-thumbfast-suppress", function(flag)
+    thumbfast_suppressed = (flag == "1" or flag == "true")
+    if thumbfast_suppressed then clear() end
+end)
 
 mp.register_event("file-loaded", file_load)
 mp.register_event("shutdown", shutdown)

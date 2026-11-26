@@ -25,6 +25,7 @@ const FIXED_CONF_LINES = [
   'Z script-message qy-open-power-sleep-menu',
   'D script-message qy-danmaku-toggle',
   'Alt+d script-message qy-open-danmaku-menu',
+  '? script-message qy-open-cheatsheet-menu',
   'ESC script-message qy-mpv-escape',
   'ENTER script-message qy-mpv-enter',
   'l ab-loop',

@@ -142,6 +142,8 @@ export const IPC_CHANNELS = {
     MARK_UNPLAYED: 'online:mark-unplayed',
     /** 服务器歌单条目（P2 只读）：`/Playlists/{id}/Items`。 */
     GET_PLAYLIST_ITEMS: 'online:get-playlist-items',
+    /** Jellyfin 10.9+ Trickplay 雪碧图预览（QYP4-018）。 */
+    GET_TRICKPLAY: 'online:get-trickplay',
   },
   /** 影视自定义片单（QYP4-003，与音乐歌单 playlists 物理隔离）。 */
   VIDEO_PLAYLIST: {

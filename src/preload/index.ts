@@ -144,6 +144,8 @@ const electronAPI = {
   /** 服务器歌单条目（P2 只读）：歌单 id 必须配它的 serverId。 */
   getServerPlaylistItems: (playlistId: string, serverId: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_PLAYLIST_ITEMS, playlistId, serverId),
+  getTrickplayTile: (serverId: number, itemId: string, positionSec: number, mediaSourceId?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_TRICKPLAY, serverId, itemId, positionSec, mediaSourceId),
   markItemPlayed: (args: { serverId?: number; itemId: string; provider?: string }) =>
     ipcRenderer.invoke(IPC_CHANNELS.ONLINE.MARK_PLAYED, args),
   markItemUnplayed: (args: { serverId?: number; itemId: string; provider?: string }) =>

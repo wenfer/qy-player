@@ -24,6 +24,7 @@ import WindowProfileHost from './components/WindowProfileHost';
 import EpisodeShortcutHost from './components/EpisodeShortcutHost';
 import GlobalSearchModal from './components/GlobalSearchModal';
 import AudioOnlyBanner from './components/AudioOnlyBanner';
+import ShortcutCheatsheetModal from './components/ShortcutCheatsheetModal';
 import RemoteBrowser from './pages/RemoteBrowser';
 import { useAppModeStore } from './stores/app-mode-store';
 import NextEpisodeCountdown from './components/NextEpisodeCountdown';
@@ -207,6 +208,7 @@ function Shell() {
       </div>
       <MusicMiniBar />
       <GlobalSearchModal />
+      <ShortcutCheatsheetModal />
       <ToastContainer />
       <StartingPlaybackHUD />
       <AutoNextHost />
