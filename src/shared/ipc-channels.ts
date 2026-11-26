@@ -289,4 +289,13 @@ export const IPC_CHANNELS = {
     LIST_TREE: 'remote:list-tree',
     SEARCH_TREE: 'remote:search-tree',
   },
+  /** 实时弹幕控制（QYP4-017）。 */
+  DANMAKU: {
+    GET_SETTINGS: 'danmaku:get-settings',
+    SET_SETTINGS: 'danmaku:set-settings',
+    IMPORT_FILE: 'danmaku:import-file',
+    MATCH_CURRENT: 'danmaku:match-current',
+    CLEAR: 'danmaku:clear',
+    GET_STATUS: 'danmaku:get-status',
+  },
 } as const;

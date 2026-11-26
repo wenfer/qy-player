@@ -5,6 +5,7 @@ import { normalizeVersionPreference, type VersionPreference } from '../../../sha
 import SubtitleStyleSettings from './SubtitleStyleSettings';
 import VideoTuningSettings from './VideoTuningSettings';
 import VideoPowerSleepSettings from './VideoPowerSleepSettings';
+import DanmakuSettingsCard from './DanmakuSettingsCard';
 
 /**
  * 播放偏好：自动连播（QYP2-035）+ 剧集跳过片头/片尾 + 硬件加速解码（QYP3-070）+ 多版本选源策略（QYP4-001）。
@@ -156,6 +157,7 @@ export default function PlaybackSettings() {
         <SubtitleStyleSettings />
         <VideoTuningSettings />
         <VideoPowerSleepSettings />
+        <DanmakuSettingsCard />
         <div className="flex flex-col gap-2 bg-card border border-border rounded-xl p-4">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>

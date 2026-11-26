@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron';
-import { open as openFile, readFile } from 'node:fs/promises';
+import { mkdir, open as openFile, readFile, writeFile } from 'node:fs/promises';
 import { totalmem } from 'node:os';
 import { randomUUID } from 'crypto';
 import { join } from 'path';
@@ -51,6 +51,17 @@ import {
   normalizeColorFilterPreset,
   normalizeVideoRotate,
 } from '../../shared/video-transform-prefs';
+import {
+  buildDanmakuUoscMenu,
+  normalizeDanmakuSettings,
+  type DanmakuSettings,
+} from '../../shared/danmaku-prefs';
+import {
+  fetchOnlineDanmaku,
+  parseDanmakuFileContent,
+  type DanmakuComment,
+} from '../modules/danmaku/parser';
+import { compileDanmakuAssEvents, serializeDanmakuTsv } from '../modules/danmaku/ass-compiler';
 import {
   attachOnlineLocalSubtitle,
   injectOnlineLocalSubtitles,
@@ -2109,6 +2120,34 @@ export function registerIpcHandlers(
         if (autoNext.isPending()) {
           autoNext.fireNow();
         }
+      } else if (cmd === 'qy-danmaku-toggle') {
+        const cur = getDanmakuSettings();
+        const next = saveDanmakuSettings({ enabled: !cur.enabled });
+        await applyDanmakuToMpv();
+        await player.showText(next.enabled ? '弹幕渲染: 开启' : '弹幕渲染: 关闭', 1500);
+      } else if (cmd === 'qy-open-danmaku-menu') {
+        await player.sendUoscMenu(buildDanmakuUoscMenu(getDanmakuSettings(), activeDanmakuComments.length));
+      } else if (cmd === 'qy-danmaku-area' && args[1]) {
+        const next = saveDanmakuSettings({ displayArea: args[1] as DanmakuSettings['displayArea'] });
+        await applyDanmakuToMpv();
+        await player.showText(`弹幕显示区域: ${next.displayArea}`, 1500);
+      } else if (cmd === 'qy-danmaku-opacity' && args[1]) {
+        const delta = Number.parseFloat(args[1]);
+        const cur = getDanmakuSettings();
+        const next = saveDanmakuSettings({ opacity: cur.opacity + (Number.isFinite(delta) ? delta : 0) });
+        await applyDanmakuToMpv();
+        await player.showText(`弹幕不透明度: ${Math.round(next.opacity * 100)}%`, 1500);
+      } else if (cmd === 'qy-danmaku-offset' && args[1]) {
+        const delta = Number.parseFloat(args[1]);
+        const cur = getDanmakuSettings();
+        const next = saveDanmakuSettings({ timeOffset: cur.timeOffset + (Number.isFinite(delta) ? delta : 0) });
+        await applyDanmakuToMpv();
+        await player.showText(`弹幕时间偏移: ${next.timeOffset >= 0 ? '+' : ''}${next.timeOffset.toFixed(1)}s`, 1500);
+      } else if (cmd === 'qy-danmaku-block-fixed') {
+        const cur = getDanmakuSettings();
+        const next = saveDanmakuSettings({ blockTopBottom: !cur.blockTopBottom });
+        await applyDanmakuToMpv();
+        await player.showText(next.blockTopBottom ? '已屏蔽顶/底固定弹幕' : '已显示顶/底固定弹幕', 1500);
       }
     } catch {
       // client-message 容错
@@ -2195,6 +2234,131 @@ export function registerIpcHandlers(
     }
   );
 
+  // 实时弹幕管理与 MPV libass 叠加（QYP4-017）
+  const danmakuDir = join(app.getPath('userData'), 'danmaku');
+  const danmakuTsvPath = join(danmakuDir, 'active.tsv');
+  let activeDanmakuComments: DanmakuComment[] = [];
+  let activeDanmakuLabel: string | null = null;
+
+  const getDanmakuSettings = (): DanmakuSettings =>
+    normalizeDanmakuSettings(decodeConfigValue(storage.getConfig('danmaku.settings')));
+
+  const saveDanmakuSettings = (patch: Partial<DanmakuSettings>): DanmakuSettings => {
+    const next = normalizeDanmakuSettings({ ...getDanmakuSettings(), ...patch });
+    storage.setConfig('danmaku.settings', encodeConfigValue(next));
+    return next;
+  };
+
+  const applyDanmakuToMpv = async (): Promise<void> => {
+    if (!player.isReady() || isMpvMusicActive()) return;
+    const settings = getDanmakuSettings();
+    await player.sendScriptMessage('qy-danmaku-enable', settings.enabled ? '1' : '0');
+    if (activeDanmakuComments.length === 0) {
+      await player.sendScriptMessage('qy-danmaku-clear');
+      return;
+    }
+    await mkdir(danmakuDir, { recursive: true });
+    const compiled = compileDanmakuAssEvents(activeDanmakuComments, settings);
+    await writeFile(danmakuTsvPath, serializeDanmakuTsv(compiled), 'utf8');
+    await player.sendScriptMessage('qy-danmaku-load', danmakuTsvPath);
+  };
+
+  const autoLoadDanmakuForVideo = async (
+    mediaContext: {
+      mediaType?: string;
+      mediaId?: string;
+      title?: string;
+      seriesName?: string;
+      seasonNumber?: number;
+      episodeNumber?: number;
+    } | undefined,
+    filePath: string
+  ): Promise<void> => {
+    activeDanmakuComments = [];
+    activeDanmakuLabel = null;
+    if (player.isReady()) {
+      await player.sendScriptMessage('qy-danmaku-clear');
+    }
+    const settings = getDanmakuSettings();
+    if (!settings.enabled || !settings.autoMatch) return;
+    const cacheKey = `${mediaContext?.mediaType ?? 'local'}:${mediaContext?.mediaId ?? filePath}`;
+    const comments = await fetchOnlineDanmaku(
+      {
+        title: mediaContext?.title,
+        seriesName: mediaContext?.seriesName,
+        seasonNumber: mediaContext?.seasonNumber,
+        episodeNumber: mediaContext?.episodeNumber,
+        path: filePath,
+      },
+      { baseUrl: settings.apiBaseUrl, db, cacheKey }
+    ).catch(() => []);
+    if (comments.length === 0) return;
+    activeDanmakuComments = comments;
+    activeDanmakuLabel = `在线匹配 (${comments.length} 条)`;
+    await applyDanmakuToMpv();
+  };
+
+  ipcMain.handle(IPC_CHANNELS.DANMAKU.GET_SETTINGS, () => ok(getDanmakuSettings()));
+
+  ipcMain.handle(IPC_CHANNELS.DANMAKU.SET_SETTINGS, async (_event, patch: Partial<DanmakuSettings>) => {
+    const next = saveDanmakuSettings(patch ?? {});
+    await applyDanmakuToMpv();
+    return ok(next);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DANMAKU.GET_STATUS, () =>
+    ok({ count: activeDanmakuComments.length, label: activeDanmakuLabel })
+  );
+
+  ipcMain.handle(IPC_CHANNELS.DANMAKU.CLEAR, async () => {
+    activeDanmakuComments = [];
+    activeDanmakuLabel = null;
+    if (player.isReady()) await player.sendScriptMessage('qy-danmaku-clear');
+    return ok(true);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DANMAKU.IMPORT_FILE, async () => {
+    const { dialog } = await import('electron');
+    const picked = await dialog.showOpenDialog({
+      properties: ['openFile'],
+      filters: [{ name: '弹幕文件 (XML/JSON)', extensions: ['xml', 'json'] }],
+    });
+    if (picked.canceled || !picked.filePaths[0]) {
+      return err('CANCELLED', '已取消选择弹幕文件');
+    }
+    const content = await readFile(picked.filePaths[0], 'utf8');
+    const comments = parseDanmakuFileContent(content);
+    if (comments.length === 0) {
+      return err('INVALID_RESPONSE', '未解析到有效弹幕条目');
+    }
+    activeDanmakuComments = comments;
+    activeDanmakuLabel = picked.filePaths[0].split(/[\\/]/).pop() ?? '本地弹幕';
+    await applyDanmakuToMpv();
+    return ok({ count: comments.length, label: activeDanmakuLabel });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DANMAKU.MATCH_CURRENT, async () => {
+    const snap = playbackStateManager?.getMediaSnapshot();
+    if (!snap || isMpvMusicActive()) {
+      return err('UNAVAILABLE', '当前没有正在播放的视频');
+    }
+    const settings = getDanmakuSettings();
+    const comments = await fetchOnlineDanmaku(
+      {
+        title: snap.title ?? undefined,
+        seriesName: snap.seriesName ?? undefined,
+        seasonNumber: snap.seasonNumber ?? undefined,
+        episodeNumber: snap.episodeNumber ?? undefined,
+        path: snap.mediaId,
+      },
+      { baseUrl: settings.apiBaseUrl, db, cacheKey: `${snap.mediaType}:${snap.mediaId}` }
+    );
+    activeDanmakuComments = comments;
+    activeDanmakuLabel = comments.length > 0 ? '在线匹配' : null;
+    await applyDanmakuToMpv();
+    return ok({ count: comments.length, label: activeDanmakuLabel });
+  });
+
   ipcMain.handle(IPC_CHANNELS.PLAYER.LOAD_FILE, async (
     _event,
     path: string,
@@ -2256,6 +2420,9 @@ export function registerIpcHandlers(
       setMpvMusicActive(true); // QYP3-026：音乐会话（媒体键/状态转发按音乐走）
       // QYP3-032：音乐经 mpv 解码时压掉 mpv 窗口（含内嵌封面 video 轨）
       void player.setVideoWindowForMusic(true);
+      activeDanmakuComments = [];
+      activeDanmakuLabel = null;
+      void player.sendScriptMessage('qy-danmaku-clear');
       // 音乐会话复位视频调色/变换/倍速属性
       for (const [k, v] of Object.entries({
         speed: 1,
@@ -2368,6 +2535,10 @@ export function registerIpcHandlers(
         if (!audioChain) {
           suppressTrackRecordUntil = Date.now() + 1200;
           await applySeriesTrackPreferences(player, trackPrefStore, activePreferenceScope).catch(() => {});
+          void autoLoadDanmakuForVideo(
+            { ...mediaContext, mediaType: 'local', mediaId: path, title: mediaContext?.title ?? title },
+            path
+          );
         }
       })();
     } else {
@@ -2517,6 +2688,7 @@ export function registerIpcHandlers(
           if (!audioChain) {
             suppressTrackRecordUntil = Date.now() + 1200;
             await applySeriesTrackPreferences(player, trackPrefStore, activePreferenceScope).catch(() => {});
+            void autoLoadDanmakuForVideo({ ...mediaContext, mediaType, mediaId }, path);
           }
         })();
       }

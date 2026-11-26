@@ -573,6 +573,11 @@ export class PlayerCore extends EventEmitter {
       .catch(() => {});
   }
 
+  async sendScriptMessage(command: string, ...args: string[]): Promise<void> {
+    if (!this.ipc) return;
+    await this.ipc.command('script-message', command, ...args).catch(() => {});
+  }
+
   getState(): PlayerState {
     return { ...this.state };
   }

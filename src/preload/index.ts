@@ -236,6 +236,14 @@ const electronAPI = {
     keyword: string;
     dirPath?: string;
   }) => ipcRenderer.invoke(IPC_CHANNELS.REMOTE.SEARCH_TREE, input),
+  // Danmaku (QYP4-017)
+  getDanmakuSettings: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.GET_SETTINGS),
+  setDanmakuSettings: (patch: Record<string, unknown>) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.SET_SETTINGS, patch),
+  importDanmakuFile: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.IMPORT_FILE),
+  matchCurrentDanmaku: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.MATCH_CURRENT),
+  clearDanmaku: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.CLEAR),
+  getDanmakuStatus: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.GET_STATUS),
   // Metadata editor (QYP2-023)
   getMetadataFields: (itemId: number) => ipcRenderer.invoke(IPC_CHANNELS.METADATA.GET, itemId),
   saveMetadataEdits: (itemId: number, patches: unknown) =>
