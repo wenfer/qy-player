@@ -120,6 +120,7 @@ export const IPC_CHANNELS = {
     GET_LIBRARIES: 'online:get-libraries',
     GET_ITEMS: 'online:get-items',
     GET_ITEM_DETAILS: 'online:get-item-details',
+    GET_SIMILAR: 'online:get-similar',
     GET_GENRES: 'online:get-genres',
     MARK_PLAYED: 'online:mark-played',
     MARK_UNPLAYED: 'online:mark-unplayed',

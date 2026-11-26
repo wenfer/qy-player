@@ -241,6 +241,7 @@ export class JellyfinClient {
       minPremiereDate?: string;
       maxPremiereDate?: string;
       minCommunityRating?: number;
+      personIds?: string;
     }
   ): Promise<JellyfinItem[]> {
     const {
@@ -249,6 +250,7 @@ export class JellyfinClient {
       minPremiereDate,
       maxPremiereDate,
       minCommunityRating,
+      personIds,
       ...rest
     } = options ?? {};
     const params: Record<string, unknown> = {
@@ -264,6 +266,7 @@ export class JellyfinClient {
       ...(minPremiereDate ? { MinPremiereDate: minPremiereDate } : {}),
       ...(maxPremiereDate ? { MaxPremiereDate: maxPremiereDate } : {}),
       ...(minCommunityRating !== undefined ? { MinCommunityRating: minCommunityRating } : {}),
+      ...(personIds ? { PersonIds: personIds } : {}),
     };
     if (parentId) {
       params.ParentId = parentId;
@@ -315,6 +318,19 @@ export class JellyfinClient {
   async getPlaylistItems(playlistId: string): Promise<JellyfinItem[]> {
     const response = await this.client.get(`${this.apiPrefix}/Playlists/${playlistId}/Items`, {
       params: { UserId: this.userId },
+    });
+    return response.data.Items || [];
+  }
+
+  async getSimilarItems(itemId: string, limit = 12): Promise<JellyfinItem[]> {
+    const response = await this.client.get(`${this.apiPrefix}/Items/${itemId}/Similar`, {
+      params: {
+        UserId: this.userId,
+        Limit: limit,
+        Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,DateCreated,ProductionYear,CommunityRating',
+        ImageTypeLimit: 1,
+        EnableImageTypes: 'Primary,Backdrop,Thumb',
+      },
     });
     return response.data.Items || [];
   }

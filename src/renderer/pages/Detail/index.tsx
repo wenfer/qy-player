@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Play, Star, Calendar, Clock, ChevronLeft, Film, Users, Clapperboard, Tv, Heart, Loader2 } from 'lucide-react';
+import { Play, Star, Calendar, Clock, ChevronLeft, Film, Users, Clapperboard, Tv, Heart, Loader2, ArrowUpDown, LayoutGrid, List, Layers } from 'lucide-react';
 import {
   normalizeVersionPreference,
   rankMediaVersions,
@@ -11,6 +11,8 @@ import { readSetting } from '../../utils/read-setting';
 import SeriesResumeButton from './SeriesResumeButton';
 import EpisodeSwitchButtons from './EpisodeSwitchButtons';
 import EpisodeGrid from './EpisodeGrid';
+import ActorFilmographyDialog, { type ActorSummary } from './ActorFilmographyDialog';
+import PosterCard from '../../components/PosterCard';
 import type { ResumeEpisodeInput, ResumeTarget } from '../../../shared/types/playback';
 import { useAutoNextStore, type NextEpisodeChoice } from '../../stores/auto-next-store';
 import { syncEpisodeNav } from '../../utils/play-episode';
@@ -85,7 +87,19 @@ const TYPE_BADGE: Record<string, { icon: React.ReactNode; label: string }> = {
   Series: { icon: <Tv size={12} />, label: '剧集' },
   Episode: { icon: <Tv size={12} />, label: '单集' },
   Season: { icon: <Tv size={12} />, label: '季' },
+  BoxSet: { icon: <Layers size={12} />, label: '合集' },
 };
+
+interface RelatedCardItem {
+  Id: string;
+  Name?: string;
+  Type: string;
+  ProductionYear?: number;
+  CommunityRating?: number;
+  ImageTags?: { Primary?: string; Thumb?: string };
+  PrimaryImageItemId?: string;
+  PrimaryImageTag?: string;
+}
 
 export default function Detail() {
   // serverId is part of the route (QYP2-015 exact routing): playback and
@@ -100,6 +114,12 @@ export default function Detail() {
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
+  const [episodeSortOrder, setEpisodeSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [episodeViewMode, setEpisodeViewMode] = useState<'grid' | 'list'>('grid');
+  const [selectedActor, setSelectedActor] = useState<ActorSummary | null>(null);
+  const [boxSetItems, setBoxSetItems] = useState<RelatedCardItem[]>([]);
+  const [similarItems, setSimilarItems] = useState<RelatedCardItem[]>([]);
+  const [brokenAvatarIds, setBrokenAvatarIds] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // QYP2-019: technical-info probe state (non-blocking; never gates playback)
@@ -180,9 +200,11 @@ export default function Detail() {
     setLoading(true);
     setError(null);
     try {
-      // Resolve the owning server's baseUrl by type (single-server fallback)
+      // Resolve the owning server's baseUrl by exact serverId first (single-server fallback)
       const serverMap = await getServerMap();
-      const server = Array.from(serverMap.values()).find((s) => s.type === serverType);
+      const server =
+        (Number.isInteger(serverId) ? serverMap.get(serverId) : undefined) ??
+        Array.from(serverMap.values()).find((s) => s.type === serverType);
       setBaseUrl(server?.base_url ?? null);
 
       const data = await window.electronAPI.getItemDetails(id, Number.isInteger(serverId) ? serverId : undefined);
@@ -208,8 +230,21 @@ export default function Detail() {
       }
 
       setDetails(displayItem);
+      setBoxSetItems([]);
+      setSimilarItems([]);
 
-      if (seriesId) {
+      if (displayItem.Type === 'BoxSet') {
+        try {
+          const children = (await window.electronAPI.getItems(
+            displayItem.Id,
+            { recursive: false, sortBy: 'SortName', sortOrder: 'Ascending', limit: 200 },
+            Number.isInteger(serverId) ? serverId : undefined
+          )) as RelatedCardItem[];
+          setBoxSetItems(Array.isArray(children) ? children : []);
+        } catch {
+          setBoxSetItems([]);
+        }
+      } else if (seriesId) {
         const items = await window.electronAPI.getItems(seriesId, {
           includeItemTypes: 'Season',
           recursive: true,
@@ -226,6 +261,20 @@ export default function Detail() {
           setSelectedSeason(targetSeason.IndexNumber);
           loadEpisodes(targetSeason.Id);
         }
+      }
+
+      if (
+        (displayItem.Type === 'Movie' || displayItem.Type === 'Series') &&
+        typeof window.electronAPI?.getSimilarItems === 'function'
+      ) {
+        window.electronAPI
+          .getSimilarItems(displayItem.Id, Number.isInteger(serverId) ? serverId : undefined, 12)
+          .then((sim) => {
+            setSimilarItems(Array.isArray(sim) ? (sim as RelatedCardItem[]) : []);
+          })
+          .catch(() => {
+            setSimilarItems([]);
+          });
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '未知错误';
@@ -808,15 +857,45 @@ export default function Detail() {
                   演职员
                 </h2>
                 <div className="flex flex-wrap gap-3">
-                  {details.People.slice(0, 10).map((person) => (
-                    <div key={person.Name} className="flex-shrink-0 text-center w-16">
-                      <div className="w-12 h-12 rounded-full bg-muted mx-auto mb-1.5 flex items-center justify-center text-xs font-bold text-muted-foreground">
-                        {person.Name.charAt(0)}
-                      </div>
-                      <p className="text-[11px] leading-tight truncate">{person.Name}</p>
-                      <p className="text-[10px] text-muted-foreground truncate">{person.Role || person.Type}</p>
-                    </div>
-                  ))}
+                  {details.People.slice(0, 12).map((person) => {
+                    const avatarUrl =
+                      person.Id && !brokenAvatarIds[person.Id]
+                        ? getImageUrl(person.Id, 'Primary', person.PrimaryImageTag)
+                        : undefined;
+                    const key = person.Id ? `${person.Id}:${person.Name}` : person.Name;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        disabled={!person.Id}
+                        onClick={() => {
+                          if (person.Id) setSelectedActor(person);
+                        }}
+                        className="flex-shrink-0 text-center w-16 rounded-lg p-1 hover:bg-accent/70 transition-colors focus-ring disabled:cursor-default disabled:hover:bg-transparent"
+                        aria-label={person.Id ? `查看 ${person.Name} 的参演作品` : person.Name}
+                      >
+                        <div className="w-12 h-12 rounded-full bg-muted mx-auto mb-1.5 overflow-hidden flex items-center justify-center text-xs font-bold text-muted-foreground border border-border/60">
+                          {avatarUrl ? (
+                            <img
+                              src={avatarUrl}
+                              alt={person.Name}
+                              loading="lazy"
+                              onError={() => {
+                                if (person.Id) {
+                                  setBrokenAvatarIds((prev) => ({ ...prev, [person.Id!]: true }));
+                                }
+                              }}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            person.Name.charAt(0)
+                          )}
+                        </div>
+                        <p className="text-[11px] leading-tight truncate">{person.Name}</p>
+                        <p className="text-[10px] text-muted-foreground truncate">{person.Role || person.Type}</p>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -824,7 +903,29 @@ export default function Detail() {
             {/* Seasons */}
             {details.Type === 'Series' && seasons.length > 0 && (
               <div className="mt-8">
-                <h2 className="text-base font-semibold mb-3 text-foreground">季</h2>
+                <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+                  <h2 className="text-base font-semibold text-foreground">季与集</h2>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEpisodeSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'))}
+                      aria-label={episodeSortOrder === 'asc' ? '切换为倒序' : '切换为正序'}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent transition-colors focus-ring"
+                    >
+                      <ArrowUpDown size={12} />
+                      {episodeSortOrder === 'asc' ? '正序' : '倒序'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEpisodeViewMode((v) => (v === 'grid' ? 'list' : 'grid'))}
+                      aria-label={episodeViewMode === 'grid' ? '切换为紧凑列表' : '切换为缩略图网格'}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent transition-colors focus-ring"
+                    >
+                      {episodeViewMode === 'grid' ? <List size={12} /> : <LayoutGrid size={12} />}
+                      {episodeViewMode === 'grid' ? '列表' : '网格'}
+                    </button>
+                  </div>
+                </div>
                 <div className="flex flex-wrap gap-2 mb-4">
                   {seasons.map((season) => (
                     <button
@@ -842,7 +943,8 @@ export default function Detail() {
                 </div>
 
                 <EpisodeGrid
-                  episodes={episodes}
+                  episodes={episodeSortOrder === 'desc' ? [...episodes].reverse() : episodes}
+                  viewMode={episodeViewMode}
                   getImageUrl={getImageUrl}
                   startingId={isStarting ? startingTargetId : undefined}
                   onPlay={(ep) => {
@@ -855,8 +957,76 @@ export default function Detail() {
                 />
               </div>
             )}
+
+            {/* BoxSet children */}
+            {details.Type === 'BoxSet' && (
+              <div className="mt-8">
+                <h2 className="text-base font-semibold mb-3 flex items-center gap-1.5 text-foreground">
+                  <Layers size={15} className="text-muted-foreground" />
+                  合集内容（{boxSetItems.length}）
+                </h2>
+                {boxSetItems.length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-4">合集内暂无关联影片</p>
+                ) : (
+                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
+                    {boxSetItems.map((child) => {
+                      const img = resolveItemPrimaryImage(child);
+                      const imgUrl = img ? getImageUrl(img.itemId, 'Primary', img.tag) : undefined;
+                      return (
+                        <PosterCard
+                          key={child.Id}
+                          id={child.Id}
+                          name={child.Name || '未命名'}
+                          type={child.Type || 'Movie'}
+                          year={child.ProductionYear}
+                          rating={child.CommunityRating}
+                          imageUrl={imgUrl}
+                          onClick={() => navigate(`/detail/${serverType}/${serverId}/${child.Id}`)}
+                          onPlay={() => navigate(`/detail/${serverType}/${serverId}/${child.Id}`)}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Similar items */}
+            {(details.Type === 'Movie' || details.Type === 'Series') && similarItems.length > 0 && (
+              <div className="mt-10">
+                <h2 className="text-base font-semibold mb-3 text-foreground">相似推荐</h2>
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
+                  {similarItems.map((sim) => {
+                    const img = resolveItemPrimaryImage(sim);
+                    const imgUrl = img ? getImageUrl(img.itemId, 'Primary', img.tag) : undefined;
+                    return (
+                      <PosterCard
+                        key={sim.Id}
+                        id={sim.Id}
+                        name={sim.Name || '未命名'}
+                        type={sim.Type || 'Movie'}
+                        year={sim.ProductionYear}
+                        rating={sim.CommunityRating}
+                        imageUrl={imgUrl}
+                        onClick={() => navigate(`/detail/${serverType}/${serverId}/${sim.Id}`)}
+                        onPlay={() => navigate(`/detail/${serverType}/${serverId}/${sim.Id}`)}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
+
+      <ActorFilmographyDialog
+        open={selectedActor !== null}
+        actor={selectedActor}
+        serverType={serverType}
+        serverId={serverId}
+        getImageUrl={getImageUrl}
+        onClose={() => setSelectedActor(null)}
+      />
 
       {/* 剧集自定义片头/片尾弹窗 */}
       {details.Type === 'Series' && Number.isInteger(serverId) && (

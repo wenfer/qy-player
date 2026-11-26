@@ -2223,6 +2223,35 @@ export function registerIpcHandlers(
     return null;
   });
 
+  ipcMain.handle(
+    IPC_CHANNELS.ONLINE.GET_SIMILAR,
+    async (_event, itemId: string, serverId?: number, limit = 12) => {
+      if (typeof itemId !== 'string' || !itemId) return [];
+      if (Number.isInteger(serverId) && (serverId as number) > 0) {
+        try {
+          const binding = bindServerById(storage, secretStore, serverId as number);
+          const client = createClient({
+            type: binding.type,
+            baseUrl: binding.baseUrl,
+            apiKey: binding.apiKey,
+            userId: binding.userId,
+          });
+          return await client.getSimilarItems(itemId, limit);
+        } catch {
+          return [];
+        }
+      }
+      for (const { client } of getActiveServerClients(storage, secretStore)) {
+        try {
+          return await client.getSimilarItems(itemId, limit);
+        } catch {
+          continue;
+        }
+      }
+      return [];
+    }
+  );
+
   // 服务器歌单条目（P2 只读）：必须在 serverId 上严格路由——歌单 id
   // 只在其所属服务器上有意义，跨服务器试等于拿别人的 id 乱问。
   ipcMain.handle(

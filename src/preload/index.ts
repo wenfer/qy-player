@@ -131,6 +131,8 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_GENRES, parentId, serverId),
   getItemDetails: (itemId: string, serverId?: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_ITEM_DETAILS, itemId, serverId),
+  getSimilarItems: (itemId: string, serverId?: number, limit = 12) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_SIMILAR, itemId, serverId, limit),
   /** 服务器歌单条目（P2 只读）：歌单 id 必须配它的 serverId。 */
   getServerPlaylistItems: (playlistId: string, serverId: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_PLAYLIST_ITEMS, playlistId, serverId),

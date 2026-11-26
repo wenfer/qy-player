@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Loader2, Film, AlertCircle, Play, Search, Star, Tv, Clapperboard, CheckSquare } from 'lucide-react';
+import { ChevronLeft, Loader2, Film, AlertCircle, Play, Search, Star, Tv, Clapperboard, CheckSquare, ArrowUpDown, LayoutGrid, List } from 'lucide-react';
 import PosterCard from '../../components/PosterCard';
 import PosterSkeleton from '../../components/Skeleton/PosterSkeleton';
 import CardContextMenu from '../../components/CardContextMenu';
@@ -114,6 +114,9 @@ function CatalogItemDetailView({
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [selectedSeasonNum, setSelectedSeasonNum] = useState<number | null>(null);
+  const [catEpisodeOrder, setCatEpisodeOrder] = useState<'asc' | 'desc'>('asc');
+  const [catEpisodeView, setCatEpisodeView] = useState<'grid' | 'list'>('grid');
   const editButtonRef = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(async () => {
@@ -328,43 +331,124 @@ function CatalogItemDetailView({
         <SubtitleManager itemId={Number(item.ref.itemId)} />
       )}
 
-      {seriesItem && seasons.length > 0 && (
-        <div className="mt-8">
-          <h2 className="text-base font-semibold mb-3">季与集</h2>
-          {seasons.map((season) => (
-            <div key={season.ref.itemId} className="mb-5">
-              <div className="text-sm font-medium text-muted-foreground mb-2">
-                {season.title}
-                {season.progress && !season.progress.isFinished && season.progress.position > 30 && (
-                  <span className="ml-2 text-xs">（看到 {formatTime(season.progress.position)}）</span>
-                )}
-              </div>
-              <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2">
-                {episodes
-                  .filter((ep) => ep.seasonNumber === season.seasonNumber)
-                  .map((ep) => (
-                    <button
-                      key={ep.ref.itemId}
-                      onClick={() => playItem(Number(ep.ref.itemId), ep.progress && !ep.progress.isFinished ? ep.progress.position : undefined)}
-                      className="relative aspect-[16/10] rounded-lg bg-card border border-border hover:border-primary/40 transition-colors p-2 text-left focus-ring"
-                    >
-                      <div className="text-lg font-bold text-muted-foreground/40">{ep.episodeNumber}</div>
-                      <div className="text-[11px] line-clamp-2 leading-snug">{ep.title}</div>
-                      {ep.progress && !ep.progress.isFinished && (
-                        <div className="absolute bottom-0 left-0 right-0 h-1 bg-muted">
-                          <div
-                            className="h-full bg-primary"
-                            style={{ width: `${ep.progress.duration > 0 ? Math.min(100, (ep.progress.position / ep.progress.duration) * 100) : 0}%` }}
-                          />
-                        </div>
-                      )}
-                    </button>
-                  ))}
+      {seriesItem && seasons.length > 0 && (() => {
+        const activeSeason =
+          seasons.find((s) => s.seasonNumber === selectedSeasonNum) ?? seasons[0];
+        const seasonEpisodes = episodes.filter((ep) => ep.seasonNumber === activeSeason?.seasonNumber);
+        const sortedEpisodes =
+          catEpisodeOrder === 'desc' ? [...seasonEpisodes].reverse() : seasonEpisodes;
+        return (
+          <div className="mt-8">
+            <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+              <h2 className="text-base font-semibold">季与集</h2>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCatEpisodeOrder((v) => (v === 'asc' ? 'desc' : 'asc'))}
+                  aria-label={catEpisodeOrder === 'asc' ? '切换为倒序' : '切换为正序'}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent transition-colors focus-ring"
+                >
+                  <ArrowUpDown size={12} />
+                  {catEpisodeOrder === 'asc' ? '正序' : '倒序'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCatEpisodeView((v) => (v === 'grid' ? 'list' : 'grid'))}
+                  aria-label={catEpisodeView === 'grid' ? '切换为紧凑列表' : '切换为网格'}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent transition-colors focus-ring"
+                >
+                  {catEpisodeView === 'grid' ? <List size={12} /> : <LayoutGrid size={12} />}
+                  {catEpisodeView === 'grid' ? '列表' : '网格'}
+                </button>
               </div>
             </div>
-          ))}
-        </div>
-      )}
+            <div role="tablist" aria-label="本地分季列表" className="flex flex-wrap gap-2 mb-4">
+              {seasons.map((season) => {
+                const isActive = season.ref.itemId === activeSeason?.ref.itemId;
+                return (
+                  <button
+                    key={season.ref.itemId}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setSelectedSeasonNum(season.seasonNumber ?? null)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors focus-ring ${
+                      isActive
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-accent'
+                    }`}
+                  >
+                    {season.title}
+                  </button>
+                );
+              })}
+            </div>
+            {activeSeason?.progress && !activeSeason.progress.isFinished && activeSeason.progress.position > 30 && (
+              <div className="text-xs text-muted-foreground mb-2">
+                当前季进度：看到 {formatTime(activeSeason.progress.position)}
+              </div>
+            )}
+            {catEpisodeView === 'list' ? (
+              <div className="flex flex-col gap-1.5">
+                {sortedEpisodes.map((ep) => (
+                  <button
+                    key={ep.ref.itemId}
+                    type="button"
+                    onClick={() =>
+                      playItem(
+                        Number(ep.ref.itemId),
+                        ep.progress && !ep.progress.isFinished ? ep.progress.position : undefined
+                      )
+                    }
+                    className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-card border border-border hover:border-primary/40 transition-colors text-left focus-ring"
+                  >
+                    <div className="min-w-0 flex items-center gap-2.5">
+                      <span className="text-xs font-mono font-bold text-muted-foreground w-8 flex-shrink-0">
+                        E{String(ep.episodeNumber ?? 0).padStart(2, '0')}
+                      </span>
+                      <span className="text-xs font-medium truncate">{ep.title}</span>
+                    </div>
+                    {ep.progress && !ep.progress.isFinished && ep.progress.duration > 0 && (
+                      <span className="text-[11px] text-primary flex-shrink-0">
+                        {Math.min(100, Math.round((ep.progress.position / ep.progress.duration) * 100))}%
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2">
+                {sortedEpisodes.map((ep) => (
+                  <button
+                    key={ep.ref.itemId}
+                    type="button"
+                    onClick={() =>
+                      playItem(
+                        Number(ep.ref.itemId),
+                        ep.progress && !ep.progress.isFinished ? ep.progress.position : undefined
+                      )
+                    }
+                    className="relative aspect-[16/10] rounded-lg bg-card border border-border hover:border-primary/40 transition-colors p-2 text-left focus-ring"
+                  >
+                    <div className="text-lg font-bold text-muted-foreground/40">{ep.episodeNumber}</div>
+                    <div className="text-[11px] line-clamp-2 leading-snug">{ep.title}</div>
+                    {ep.progress && !ep.progress.isFinished && (
+                      <div className="absolute bottom-0 left-0 right-0 h-1 bg-muted">
+                        <div
+                          className="h-full bg-primary"
+                          style={{
+                            width: `${ep.progress.duration > 0 ? Math.min(100, (ep.progress.position / ep.progress.duration) * 100) : 0}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }
