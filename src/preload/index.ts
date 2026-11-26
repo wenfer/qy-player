@@ -58,6 +58,10 @@ const electronAPI = {
   // 联动更新 mpv 控制条切集状态（首集/尾集置灰，非剧集隐藏）
   setEpisodeNav: (nav: { isEpisode: boolean; hasPrev?: boolean; hasNext?: boolean }) =>
     ipcRenderer.invoke(IPC_CHANNELS.PLAYER.SET_EPISODE_NAV, nav),
+  setSecondarySubtitle: (id: number | 'no') =>
+    ipcRenderer.invoke(IPC_CHANNELS.PLAYER.SET_SECONDARY_SUB, id),
+  openDualSubMenu: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.PLAYER.OPEN_DUAL_SUB_MENU),
   onPlayerStateChange: (callback: (state: unknown) => void) => {
     const handler = (_event: unknown, state: unknown) => callback(state);
     ipcRenderer.on(IPC_CHANNELS.PLAYER.ON_STATE_CHANGE, handler);

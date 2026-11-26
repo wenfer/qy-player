@@ -338,6 +338,7 @@ export function bindOnlineServer(
 interface PlayableOnlineTarget {
   playId: string;
   title: string;
+  seriesId?: string;
   seriesName?: string;
   seasonNumber?: number;
   episodeNumber?: number;
@@ -370,6 +371,7 @@ async function resolvePlayableChild(
       return {
         playId: first.Id,
         title: first.Name ?? details.Name,
+        seriesId: (details as { SeriesId?: string }).SeriesId ?? (first as { SeriesId?: string }).SeriesId ?? containerId,
         seriesName: details.SeriesName ?? first.SeriesName,
         seasonNumber: details.ParentIndexNumber ?? first.ParentIndexNumber,
         episodeNumber: details.IndexNumber ?? first.IndexNumber,
@@ -704,6 +706,7 @@ export async function resolvePlayback(
       target = {
         playId: ref.itemId,
         title: details.Name,
+        seriesId: (details as { SeriesId?: string }).SeriesId,
         seriesName: details.SeriesName,
         seasonNumber: details.ParentIndexNumber,
         episodeNumber: details.IndexNumber,
@@ -795,6 +798,7 @@ export async function resolvePlayback(
       mediaType,
       mediaId: target.playId,
       title: target.title,
+      ...(target.seriesId ? { seriesId: target.seriesId } : {}),
       ...(target.seriesName ? { seriesName: target.seriesName } : {}),
       ...(target.seasonNumber !== undefined ? { seasonNumber: target.seasonNumber } : {}),
       ...(target.episodeNumber !== undefined ? { episodeNumber: target.episodeNumber } : {}),

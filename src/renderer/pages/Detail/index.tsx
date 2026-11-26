@@ -392,11 +392,19 @@ export default function Detail() {
           : resolved.startPosition > 0
             ? Math.floor(resolved.startPosition)
             : undefined;
+      const enrichedContext = {
+        ...resolved.mediaContext,
+        ...(details?.Type === 'Series'
+          ? { seriesId: details.Id }
+          : details?.SeriesId
+            ? { seriesId: details.SeriesId }
+            : {}),
+      };
       await window.electronAPI.playerLoadFile(
         resolved.url,
         position,
         undefined,
-        resolved.mediaContext,
+        enrichedContext,
         resolved.streamSessionId
       );
       void syncEpisodeNav({

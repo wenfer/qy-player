@@ -11,6 +11,10 @@ export const IPC_CHANNELS = {
     GET_MEDIA_CONTEXT: 'player:get-media-context',
     /** 更新切集导航状态（上一集/下一集是否可用/隐藏）。 */
     SET_EPISODE_NAV: 'player:set-episode-nav',
+    /** 设定双语副字幕轨（MPV secondary-sid，0.29 自动降级兼容）。 */
+    SET_SECONDARY_SUB: 'player:set-secondary-sub',
+    /** 唤起 uosc 双语副字幕与延迟菜单。 */
+    OPEN_DUAL_SUB_MENU: 'player:open-dual-sub-menu',
   },
   LIBRARY: {
     OPEN_FILE: 'library:open-file',

@@ -1,0 +1,328 @@
+import type Database from 'better-sqlite3';
+
+export interface MpvTrackInfo {
+  id: number;
+  type: 'video' | 'audio' | 'sub' | string;
+  lang?: string;
+  title?: string;
+  codec?: string;
+  selected?: boolean;
+  external?: boolean;
+  'main-selection'?: number;
+}
+
+export interface SeriesTrackPreference {
+  scopeKey: string;
+  audioLang: string | null;
+  audioTitle: string | null;
+  subLang: string | null;
+  subTitle: string | null;
+  secondarySubLang: string | null;
+  secondarySubTitle: string | null;
+  subDelay: number;
+  updatedAt: number;
+}
+
+export type TrackPreferencePatch = Partial<Omit<SeriesTrackPreference, 'scopeKey' | 'updatedAt'>>;
+
+const LANG_ALIASES: Record<string, string> = {
+  zh: 'zh',
+  chi: 'zh',
+  zho: 'zh',
+  chs: 'zh',
+  cht: 'zh',
+  cmn: 'zh',
+  sc: 'zh',
+  tc: 'zh',
+  en: 'en',
+  eng: 'en',
+  ja: 'ja',
+  jpn: 'ja',
+  jp: 'ja',
+  ko: 'ko',
+  kor: 'ko',
+  fr: 'fr',
+  fre: 'fr',
+  fra: 'fr',
+  de: 'de',
+  ger: 'de',
+  deu: 'de',
+  es: 'es',
+  spa: 'es',
+  ru: 'ru',
+  rus: 'ru',
+};
+
+export function canonicalLang(raw?: string | null): string {
+  if (!raw) return '';
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return '';
+  const base = trimmed.split(/[-_]/)[0];
+  return LANG_ALIASES[trimmed] ?? LANG_ALIASES[base] ?? base;
+}
+
+/**
+ * 构建按剧记忆键：`series:{provider}:{serverId}:{seriesId}`。
+ * 当调用方仅有 `seriesName` 而未提供 `seriesId` 时退化使用归一化剧名，保证本地与在线均可按剧复用。
+ */
+export function buildSeriesPreferenceScope(ctx?: {
+  mediaType?: string;
+  serverId?: number;
+  seriesId?: string;
+  seriesName?: string;
+  mediaId?: string;
+}): string | null {
+  if (!ctx?.mediaType) return null;
+  const provider = ctx.mediaType;
+  const serverId = ctx.serverId ?? 0;
+  const seriesKey = ctx.seriesId?.trim() || ctx.seriesName?.trim();
+  if (!seriesKey) return null;
+  return `series:${provider}:${serverId}:${seriesKey}`;
+}
+
+/**
+ * 从当前 MPV track-list 中按语言特征与标题优先级匹配目标轨道：
+ * 1) 语言规范码精确/同族一致 + 标题包含匹配；
+ * 2) 仅语言规范码同族匹配；
+ * 3) 当轨道无 lang 字段或要求精确标题时按标题子串匹配。
+ */
+export function matchTrackByPreference(
+  tracks: ReadonlyArray<MpvTrackInfo>,
+  targetType: 'audio' | 'sub',
+  prefLang?: string | null,
+  prefTitle?: string | null,
+  excludeId?: number
+): MpvTrackInfo | null {
+  const candidates = tracks.filter(
+    (t) => t.type === targetType && Number.isFinite(t.id) && t.id !== excludeId
+  );
+  if (candidates.length === 0) return null;
+
+  const targetLang = canonicalLang(prefLang);
+  const targetTitle = prefTitle?.trim().toLowerCase() ?? '';
+
+  if (targetLang && targetTitle) {
+    const exactBoth = candidates.find(
+      (t) =>
+        canonicalLang(t.lang) === targetLang &&
+        (t.title ?? '').toLowerCase().includes(targetTitle)
+    );
+    if (exactBoth) return exactBoth;
+  }
+
+  if (targetLang) {
+    const langMatch = candidates.find((t) => canonicalLang(t.lang) === targetLang);
+    if (langMatch) return langMatch;
+  }
+
+  if (targetTitle) {
+    const titleMatch = candidates.find((t) =>
+      (t.title ?? '').toLowerCase().includes(targetTitle)
+    );
+    if (titleMatch) return titleMatch;
+  }
+
+  return null;
+}
+
+/**
+ * 构建 uosc `open-menu` JSON 菜单：包含全部可用字幕的「设为主字幕 / 设为双语副字幕 / 关闭副字幕」
+ * 以及字幕延迟 ±0.1s / ±0.5s / 归零选项，兼容 mpv 0.32+ `secondary-sid`。
+ */
+export function buildDualSubUoscMenu(
+  tracks: ReadonlyArray<MpvTrackInfo>,
+  state: { sid?: number; secondarySid?: number | 'no'; subDelay?: number }
+): Record<string, unknown> {
+  const subs = tracks.filter((t) => t.type === 'sub');
+  const secId = typeof state.secondarySid === 'number' ? state.secondarySid : 0;
+  const delay = typeof state.subDelay === 'number' ? state.subDelay : 0;
+  const delayText = `${delay >= 0 ? '+' : ''}${delay.toFixed(1)}s`;
+
+  const items: Array<Record<string, unknown>> = [
+    {
+      title: '关闭双语副字幕',
+      hint: secId === 0 ? '当前' : undefined,
+      active: secId === 0,
+      value: ['script-message', 'qy-set-secondary-sid', '0'],
+    },
+    ...subs.map((sub) => {
+      const isPrimary = sub.id === state.sid || Boolean(sub.selected);
+      const isSecondary = sub.id === secId;
+      const parts = [sub.title?.trim(), sub.lang?.toUpperCase(), sub.codec].filter(Boolean);
+      const label = parts.join(' · ') || `字幕轨 #${sub.id}`;
+      return {
+        title: `副字幕: ${label}`,
+        hint: isSecondary ? '副字幕生效中' : isPrimary ? '主字幕' : undefined,
+        active: isSecondary,
+        value: ['script-message', 'qy-set-secondary-sid', String(sub.id)],
+      };
+    }),
+    {
+      title: `字幕延迟 -0.5s (当前 ${delayText})`,
+      value: ['script-message', 'qy-add-sub-delay', '-0.5'],
+    },
+    {
+      title: '字幕延迟 -0.1s',
+      value: ['script-message', 'qy-add-sub-delay', '-0.1'],
+    },
+    {
+      title: '字幕延迟 +0.1s',
+      value: ['script-message', 'qy-add-sub-delay', '0.1'],
+    },
+    {
+      title: '字幕延迟 +0.5s',
+      value: ['script-message', 'qy-add-sub-delay', '0.5'],
+    },
+    {
+      title: '重置字幕延迟 (0.0s)',
+      value: ['script-message', 'qy-add-sub-delay', 'reset'],
+    },
+  ];
+
+  return {
+    type: 'qy-dual-subtitles',
+    title: '双语副字幕与延迟',
+    items,
+  };
+}
+
+export function createTrackPreferenceStore(db: Database.Database) {
+  return {
+    get(scopeKey: string): SeriesTrackPreference | null {
+      const row = db
+        .prepare(
+          `SELECT scope_key, audio_lang, audio_title, sub_lang, sub_title,
+                  secondary_sub_lang, secondary_sub_title, sub_delay, updated_at
+             FROM track_preferences
+            WHERE scope_key = ?`
+        )
+        .get(scopeKey) as
+        | {
+            scope_key: string;
+            audio_lang: string | null;
+            audio_title: string | null;
+            sub_lang: string | null;
+            sub_title: string | null;
+            secondary_sub_lang: string | null;
+            secondary_sub_title: string | null;
+            sub_delay: number;
+            updated_at: number;
+          }
+        | undefined;
+      if (!row) return null;
+      return {
+        scopeKey: row.scope_key,
+        audioLang: row.audio_lang,
+        audioTitle: row.audio_title,
+        subLang: row.sub_lang,
+        subTitle: row.sub_title,
+        secondarySubLang: row.secondary_sub_lang,
+        secondarySubTitle: row.secondary_sub_title,
+        subDelay: Number(row.sub_delay) || 0,
+        updatedAt: row.updated_at,
+      };
+    },
+
+    upsert(scopeKey: string, patch: TrackPreferencePatch): SeriesTrackPreference {
+      const cur = this.get(scopeKey);
+      const next = {
+        audioLang: patch.audioLang !== undefined ? patch.audioLang : (cur?.audioLang ?? null),
+        audioTitle: patch.audioTitle !== undefined ? patch.audioTitle : (cur?.audioTitle ?? null),
+        subLang: patch.subLang !== undefined ? patch.subLang : (cur?.subLang ?? null),
+        subTitle: patch.subTitle !== undefined ? patch.subTitle : (cur?.subTitle ?? null),
+        secondarySubLang:
+          patch.secondarySubLang !== undefined ? patch.secondarySubLang : (cur?.secondarySubLang ?? null),
+        secondarySubTitle:
+          patch.secondarySubTitle !== undefined ? patch.secondarySubTitle : (cur?.secondarySubTitle ?? null),
+        subDelay: patch.subDelay !== undefined ? patch.subDelay : (cur?.subDelay ?? 0),
+      };
+      db.prepare(
+        `INSERT INTO track_preferences (
+           scope_key, audio_lang, audio_title, sub_lang, sub_title,
+           secondary_sub_lang, secondary_sub_title, sub_delay, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
+         ON CONFLICT(scope_key) DO UPDATE SET
+           audio_lang = excluded.audio_lang,
+           audio_title = excluded.audio_title,
+           sub_lang = excluded.sub_lang,
+           sub_title = excluded.sub_title,
+           secondary_sub_lang = excluded.secondary_sub_lang,
+           secondary_sub_title = excluded.secondary_sub_title,
+           sub_delay = excluded.sub_delay,
+           updated_at = unixepoch()`
+      ).run(
+        scopeKey,
+        next.audioLang,
+        next.audioTitle,
+        next.subLang,
+        next.subTitle,
+        next.secondarySubLang,
+        next.secondarySubTitle,
+        next.subDelay
+      );
+      return this.get(scopeKey)!;
+    },
+  };
+}
+
+export interface PlayerTrackBridge {
+  getTracks(): Promise<unknown[]>;
+  setTrack(type: 'aid' | 'sid' | 'vid', id: number): Promise<void>;
+  setSecondarySubtitle(id: number | 'no'): Promise<{ supported: boolean }>;
+  setSubtitleDelay(delaySeconds: number): Promise<void>;
+  getProperty(name: string): Promise<unknown>;
+  showText(text: string, durationMs?: number): Promise<void>;
+  sendUoscMenu(menuPayload: Record<string, unknown>): Promise<void>;
+}
+
+/**
+ * 切集 file-loaded 后按系列作用域应用记忆的音轨/主字幕/双语副字幕与字幕延迟。
+ */
+export async function applySeriesTrackPreferences(
+  player: PlayerTrackBridge,
+  store: ReturnType<typeof createTrackPreferenceStore>,
+  scopeKey: string | null
+): Promise<void> {
+  // 重置上一条目的双语副字幕残留（mpv secondary-sid 跨 loadfile 持久）
+  await player.setSecondarySubtitle('no').catch(() => {});
+  if (!scopeKey) return;
+  const pref = store.get(scopeKey);
+  if (!pref) return;
+
+  const tracks = (await player.getTracks()) as MpvTrackInfo[];
+  if (!Array.isArray(tracks) || tracks.length === 0) return;
+
+  if (pref.audioLang || pref.audioTitle) {
+    const audioMatch = matchTrackByPreference(tracks, 'audio', pref.audioLang, pref.audioTitle);
+    if (audioMatch) {
+      await player.setTrack('aid', audioMatch.id).catch(() => {});
+    }
+  }
+
+  let primarySubId: number | undefined;
+  if (pref.subLang || pref.subTitle) {
+    const subMatch = matchTrackByPreference(tracks, 'sub', pref.subLang, pref.subTitle);
+    if (subMatch) {
+      primarySubId = subMatch.id;
+      await player.setTrack('sid', subMatch.id).catch(() => {});
+    }
+  }
+
+  if (pref.secondarySubLang || pref.secondarySubTitle) {
+    const secMatch = matchTrackByPreference(
+      tracks,
+      'sub',
+      pref.secondarySubLang,
+      pref.secondarySubTitle,
+      primarySubId
+    );
+    if (secMatch) {
+      await player.setSecondarySubtitle(secMatch.id);
+    }
+  }
+
+  if (Math.abs(pref.subDelay) > 0.001) {
+    await player.setSubtitleDelay(pref.subDelay).catch(() => {});
+  }
+}
+

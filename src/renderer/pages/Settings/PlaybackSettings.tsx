@@ -15,6 +15,8 @@ export default function PlaybackSettings() {
   const [skipOutro, setSkipOutro] = useState<boolean | null>(null);
   const [hwdec, setHwdec] = useState<string>('no');
   const [versionPref, setVersionPref] = useState<VersionPreference>('auto');
+  const [preferredAudioLang, setPreferredAudioLang] = useState<string>('');
+  const [preferredSubLang, setPreferredSubLang] = useState<string>('');
   const [enableNfo, setEnableNfo] = useState<boolean>(true);
   const [preferNfoPoster, setPreferNfoPoster] = useState<boolean>(true);
   const [saving, setSaving] = useState(false);
@@ -49,6 +51,17 @@ export default function PlaybackSettings() {
         setVersionPref(normalizeVersionPreference(savedVersionPref));
       } catch {
         setVersionPref('auto');
+      }
+      try {
+        const [aLang, sLang] = await Promise.all([
+          readSetting<unknown>('playback.preferredAudioLang'),
+          readSetting<unknown>('playback.preferredSubLang'),
+        ]);
+        setPreferredAudioLang(typeof aLang === 'string' ? aLang : '');
+        setPreferredSubLang(typeof sLang === 'string' ? sLang : '');
+      } catch {
+        setPreferredAudioLang('');
+        setPreferredSubLang('');
       }
       try {
         const savedEnableNfo = await readSetting<unknown>('scraper.enableNfo');
@@ -146,6 +159,23 @@ export default function PlaybackSettings() {
       }
     },
     [enableNfo, preferNfoPoster, addToast]
+  );
+
+  const updatePreferredLang = useCallback(
+    async (key: 'playback.preferredAudioLang' | 'playback.preferredSubLang', value: string): Promise<void> => {
+      setSaving(true);
+      try {
+        await window.electronAPI.setSettings(key, value);
+        if (key === 'playback.preferredAudioLang') setPreferredAudioLang(value);
+        else setPreferredSubLang(value);
+        addToast('已更新默认语言偏好', 'success');
+      } catch {
+        addToast('设置保存失败，请重试', 'error');
+      } finally {
+        setSaving(false);
+      }
+    },
+    [addToast]
   );
 
   if (autoNext === null && skipIntro === null && skipOutro === null) return null;
@@ -251,6 +281,74 @@ export default function PlaybackSettings() {
             跳到片尾段结束时将触发自动连播倒数（若已开启）。
           </span>
         </label>
+        <div className="bg-card border border-border rounded-xl p-4 flex flex-col gap-3">
+          <div>
+            <span className="text-sm font-medium">首选语言（音轨与字幕）</span>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              起播剧集或电影时自动匹配对应语言轨道；播放中在 MPV 窗口手动切换后将按剧集单独记忆。
+            </p>
+          </div>
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <span className="text-xs text-muted-foreground">首选音轨语言</span>
+            <div role="radiogroup" aria-label="首选音轨语言" className="flex flex-wrap gap-1.5">
+              {([
+                { value: '', label: '自动（默认）' },
+                { value: 'chi,zh,zho,cmn', label: '中文' },
+                { value: 'eng,en', label: '英语' },
+                { value: 'jpn,ja', label: '日语' },
+              ] as const).map((opt) => {
+                const active = preferredAudioLang === opt.value;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={saving}
+                    onClick={() => void updatePreferredLang('playback.preferredAudioLang', opt.value)}
+                    className={`px-2.5 py-1 text-xs rounded-lg border transition-colors focus-ring ${
+                      active
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-secondary text-foreground border-border hover:bg-accent'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <span className="text-xs text-muted-foreground">首选字幕语言</span>
+            <div role="radiogroup" aria-label="首选字幕语言" className="flex flex-wrap gap-1.5">
+              {([
+                { value: '', label: '自动（默认）' },
+                { value: 'chi,chs,zh-cn,zh-hans,zho,zh', label: '简体中文' },
+                { value: 'cht,zh-tw,zh-hant,chi,zh', label: '繁体中文' },
+                { value: 'eng,en', label: '英语' },
+              ] as const).map((opt) => {
+                const active = preferredSubLang === opt.value;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={saving}
+                    onClick={() => void updatePreferredLang('playback.preferredSubLang', opt.value)}
+                    className={`px-2.5 py-1 text-xs rounded-lg border transition-colors focus-ring ${
+                      active
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-secondary text-foreground border-border hover:bg-accent'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
         <div className="bg-card border border-border rounded-xl p-4 flex flex-col gap-3">
           <div>
             <span className="text-sm font-medium">本地刮削与 NFO 元数据</span>

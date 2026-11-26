@@ -17,6 +17,7 @@ const FIXED_CONF_LINES = [
   '# Track menus (uosc pop-up menus)',
   'a script-binding uosc/audio',
   'c script-binding uosc/subtitles',
+  'S script-message qy-open-dual-sub-menu',
   '# Media stats / codec info toggle',
   'i script-binding stats/display-stats-toggle',
   'I script-binding stats/display-stats-toggle',

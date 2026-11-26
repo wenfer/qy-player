@@ -9,6 +9,13 @@ import { getDatabase, createStorage, closeDatabase } from '../modules/storage/db
 import { createVideoPlaylistService } from '../modules/storage/video-playlists';
 import { decodeConfigValue, encodeConfigValue } from '../modules/storage/config-value';
 import { PlaybackStateManager, extractTitleFromPath } from '../modules/playback-state';
+import {
+  applySeriesTrackPreferences,
+  buildDualSubUoscMenu,
+  buildSeriesPreferenceScope,
+  createTrackPreferenceStore,
+  type MpvTrackInfo,
+} from '../modules/playback-state/track-preferences';
 import { createClient } from '../modules/online-connector';
 import type { JellyfinLibrary } from '../modules/online-connector/jellyfin-client';
 import { lyricsToLrc } from '../modules/online-connector/lyrics';
@@ -1381,22 +1388,149 @@ export function registerIpcHandlers(
       : ok({ applied: true, debounced: true });
   });
 
+  const trackPrefStore = createTrackPreferenceStore(db);
+  let activePreferenceScope: string | null = null;
+  let suppressTrackRecordUntil = 0;
+
+  player.on('track-change', async (evt: { kind: 'aid' | 'sid' | 'secondary-sid' | 'sub-delay'; value: unknown }) => {
+    if (!activePreferenceScope || Date.now() < suppressTrackRecordUntil) return;
+    try {
+      if (evt.kind === 'sub-delay') {
+        if (typeof evt.value === 'number' && Number.isFinite(evt.value)) {
+          trackPrefStore.upsert(activePreferenceScope, { subDelay: evt.value });
+        }
+        return;
+      }
+      const tracks = (await player.getTracks()) as MpvTrackInfo[];
+      if (evt.kind === 'aid' && typeof evt.value === 'number') {
+        const track = tracks.find((t) => t.type === 'audio' && t.id === evt.value);
+        if (track) {
+          trackPrefStore.upsert(activePreferenceScope, {
+            audioLang: track.lang ?? null,
+            audioTitle: track.title ?? null,
+          });
+        }
+      } else if (evt.kind === 'sid') {
+        if (evt.value === false || evt.value === 'no' || evt.value === 0) {
+          trackPrefStore.upsert(activePreferenceScope, { subLang: null, subTitle: null });
+        } else if (typeof evt.value === 'number') {
+          const track = tracks.find((t) => t.type === 'sub' && t.id === evt.value);
+          if (track) {
+            trackPrefStore.upsert(activePreferenceScope, {
+              subLang: track.lang ?? null,
+              subTitle: track.title ?? null,
+            });
+          }
+        }
+      } else if (evt.kind === 'secondary-sid') {
+        if (evt.value === false || evt.value === 'no' || evt.value === 0) {
+          trackPrefStore.upsert(activePreferenceScope, {
+            secondarySubLang: null,
+            secondarySubTitle: null,
+          });
+        } else if (typeof evt.value === 'number') {
+          const track = tracks.find((t) => t.type === 'sub' && t.id === evt.value);
+          if (track) {
+            trackPrefStore.upsert(activePreferenceScope, {
+              secondarySubLang: track.lang ?? null,
+              secondarySubTitle: track.title ?? null,
+            });
+          }
+        }
+      }
+    } catch {
+      // 持久化轨道偏好失败不干扰播放
+    }
+  });
+
+  player.on('client-message', async (args: string[]) => {
+    const cmd = args[0];
+    try {
+      if (cmd === 'qy-open-dual-sub-menu') {
+        const [tracks, sid, secondarySid, subDelay] = await Promise.all([
+          player.getTracks() as Promise<MpvTrackInfo[]>,
+          player.getProperty('sid'),
+          player.getProperty('secondary-sid'),
+          player.getProperty('sub-delay'),
+        ]);
+        await player.sendUoscMenu(
+          buildDualSubUoscMenu(tracks, {
+            sid: typeof sid === 'number' ? sid : undefined,
+            secondarySid: typeof secondarySid === 'number' ? secondarySid : 'no',
+            subDelay: typeof subDelay === 'number' ? subDelay : 0,
+          })
+        );
+      } else if (cmd === 'qy-set-secondary-sid') {
+        const raw = Number(args[1] ?? 0);
+        const res = await player.setSecondarySubtitle(raw > 0 ? raw : 'no');
+        if (res.supported) {
+          await player.showText(raw > 0 ? `已开启双语副字幕 (#${raw})` : '已关闭双语副字幕', 1500);
+          if (activePreferenceScope) {
+            const tracks = (await player.getTracks()) as MpvTrackInfo[];
+            const picked = raw > 0 ? tracks.find((t) => t.type === 'sub' && t.id === raw) : undefined;
+            trackPrefStore.upsert(activePreferenceScope, {
+              secondarySubLang: picked?.lang ?? null,
+              secondarySubTitle: picked?.title ?? null,
+            });
+          }
+        }
+      } else if (cmd === 'qy-add-sub-delay') {
+        const arg = args[1] ?? '0';
+        let nextDelay = 0;
+        if (arg !== 'reset') {
+          const cur = await player.getProperty('sub-delay');
+          const base = typeof cur === 'number' && Number.isFinite(cur) ? cur : 0;
+          const delta = Number.parseFloat(arg);
+          nextDelay = Number.isFinite(delta) ? Math.round((base + delta) * 10) / 10 : base;
+        }
+        await player.setSubtitleDelay(nextDelay);
+        await player.showText(`字幕延迟: ${nextDelay >= 0 ? '+' : ''}${nextDelay.toFixed(1)}s`, 1500);
+        if (activePreferenceScope) {
+          trackPrefStore.upsert(activePreferenceScope, { subDelay: nextDelay });
+        }
+      }
+    } catch {
+      // client-message 容错
+    }
+  });
+
   ipcMain.handle(IPC_CHANNELS.PLAYER.LOAD_FILE, async (
     _event,
     path: string,
     startPosition?: number,
     httpHeaders?: string,
-    mediaContext?: { mediaType: string; mediaId: string; title?: string; seriesName?: string; seasonNumber?: number; episodeNumber?: number; mediaSourceId?: string; serverId?: number },
+    mediaContext?: {
+      mediaType: string;
+      mediaId: string;
+      title?: string;
+      seriesId?: string;
+      seriesName?: string;
+      seasonNumber?: number;
+      episodeNumber?: number;
+      mediaSourceId?: string;
+      serverId?: number;
+    },
     streamSessionId?: string,
     audioChain?: AudioChainPayload
   ) => {
     const rawHwdec = decodeConfigValue(storage.getConfig('playback.hwdec'));
     const hwdec = typeof rawHwdec === 'string' ? rawHwdec : 'no';
+    const rawAlang = decodeConfigValue(storage.getConfig('playback.preferredAudioLang'));
+    const rawSlang = decodeConfigValue(storage.getConfig('playback.preferredSubLang'));
+    const alang = typeof rawAlang === 'string' && rawAlang.trim() ? rawAlang.trim() : '';
+    const slang = typeof rawSlang === 'string' && rawSlang.trim() ? rawSlang.trim() : '';
+    const langExtraArgs = [
+      ...(alang ? [`--alang=${alang}`] : []),
+      ...(slang ? [`--slang=${slang}`] : []),
+    ];
     if (!player.isReady()) {
-      await player.start({ hwdec });
+      await player.start({ hwdec, extraArgs: langExtraArgs });
     } else {
       void player.setHwdec(hwdec);
+      if (alang) void player.setProperty('alang', alang).catch(() => {});
+      if (slang) void player.setProperty('slang', slang).catch(() => {});
     }
+    activePreferenceScope = audioChain ? null : buildSeriesPreferenceScope(mediaContext);
 
     // 音乐音频链（QYP3-012 + P2 ReplayGain 高级）：仅音乐加载时设置，
     // 视频加载复位（af 跨 loadfile 持久）。必须在 mpv 启动后设置。
@@ -1495,6 +1629,10 @@ export function registerIpcHandlers(
           // Timeout fallback: attempt subtitle attachment once regardless
         }
         await injectAttachedSubtitles(player, catalogRepo, 'local', path).catch(() => {});
+        if (!audioChain) {
+          suppressTrackRecordUntil = Date.now() + 1200;
+          await applySeriesTrackPreferences(player, trackPrefStore, activePreferenceScope).catch(() => {});
+        }
       })();
     } else {
       // Online streaming: key progress by the ITEM id (not the stream URL,
@@ -1573,16 +1711,21 @@ export function registerIpcHandlers(
       skipController.begin(
         mediaContext?.seriesName ? mediaId : null
       );
-      // QYP2-021: WebDAV streams accept local subtitles too (plan §13);
-      // same file-loaded gate as the local branch.
-      if (mediaType === 'webdav') {
+      // QYP2-021 & QYP4-008: file-loaded gate for WebDAV sidecar subs and series track preferences
+      if (mediaType === 'webdav' || !audioChain) {
         void (async () => {
           try {
             await player.waitForFileLoaded(5000);
           } catch {
-            // Timeout fallback: attempt subtitle attachment once regardless
+            // Timeout fallback: attempt attachment/preferences once regardless
           }
-          await injectAttachedSubtitles(player, catalogRepo, mediaType, mediaId).catch(() => {});
+          if (mediaType === 'webdav') {
+            await injectAttachedSubtitles(player, catalogRepo, mediaType, mediaId).catch(() => {});
+          }
+          if (!audioChain) {
+            suppressTrackRecordUntil = Date.now() + 1200;
+            await applySeriesTrackPreferences(player, trackPrefStore, activePreferenceScope).catch(() => {});
+          }
         })();
       }
     }
@@ -1846,6 +1989,40 @@ export function registerIpcHandlers(
     }
   );
 
+  ipcMain.handle(
+    IPC_CHANNELS.PLAYER.SET_SECONDARY_SUB,
+    async (_event, id: number | 'no') => {
+      const res = await player.setSecondarySubtitle(id);
+      if (res.supported && activePreferenceScope) {
+        const tracks = (await player.getTracks().catch(() => [])) as MpvTrackInfo[];
+        const picked = typeof id === 'number' && id > 0 ? tracks.find((t) => t.type === 'sub' && t.id === id) : undefined;
+        trackPrefStore.upsert(activePreferenceScope, {
+          secondarySubLang: picked?.lang ?? null,
+          secondarySubTitle: picked?.title ?? null,
+        });
+      }
+      return ok(res);
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.PLAYER.OPEN_DUAL_SUB_MENU, async () => {
+    if (!player.isReady()) return err('UNAVAILABLE', '播放器未启动');
+    const [tracks, sid, secondarySid, subDelay] = await Promise.all([
+      player.getTracks() as Promise<MpvTrackInfo[]>,
+      player.getProperty('sid'),
+      player.getProperty('secondary-sid'),
+      player.getProperty('sub-delay'),
+    ]);
+    await player.sendUoscMenu(
+      buildDualSubUoscMenu(tracks, {
+        sid: typeof sid === 'number' ? sid : undefined,
+        secondarySid: typeof secondarySid === 'number' ? secondarySid : 'no',
+        subDelay: typeof subDelay === 'number' ? subDelay : 0,
+      })
+    );
+    return ok(true);
+  });
+
   ipcMain.handle(IPC_CHANNELS.PLAYER.GET_TRACKS, async () => {
     if (!player.isReady()) return [];
     try {
@@ -1948,6 +2125,12 @@ export function registerIpcHandlers(
     storage.setConfig(key, encodeConfigValue(value));
     if (key === 'playback.hwdec' && typeof value === 'string') {
       void player.setHwdec(value);
+    }
+    if (key === 'playback.preferredAudioLang' && typeof value === 'string' && player.isReady()) {
+      void player.setProperty('alang', value).catch(() => {});
+    }
+    if (key === 'playback.preferredSubLang' && typeof value === 'string' && player.isReady()) {
+      void player.setProperty('slang', value).catch(() => {});
     }
     if (key === 'ui.theme') {
       nativeTheme.themeSource =

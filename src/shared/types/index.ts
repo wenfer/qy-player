@@ -17,6 +17,7 @@ export interface MediaContext {
   mediaType: string;
   mediaId: string;
   title?: string;
+  seriesId?: string;
   seriesName?: string;
   seasonNumber?: number;
   episodeNumber?: number;

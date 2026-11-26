@@ -485,6 +485,20 @@ const MIGRATIONS = [
   CREATE INDEX IF NOT EXISTS idx_video_playlist_items_pos
     ON video_playlist_items(playlist_id, position);
   `,
+  // Migration 017: QYP4-008 智能音轨/字幕按剧记忆与双语副字幕偏好
+  `
+  CREATE TABLE IF NOT EXISTS track_preferences (
+    scope_key TEXT PRIMARY KEY,
+    audio_lang TEXT,
+    audio_title TEXT,
+    sub_lang TEXT,
+    sub_title TEXT,
+    secondary_sub_lang TEXT,
+    secondary_sub_title TEXT,
+    sub_delay REAL NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+  );
+  `,
 ];
 
 

@@ -133,6 +133,10 @@ export class PlayerCore extends EventEmitter {
     this.ipc.observeProperty('mute');
     this.ipc.observeProperty('fullscreen');
     this.ipc.observeProperty('eof-reached');
+    this.ipc.observeProperty('aid');
+    this.ipc.observeProperty('sid');
+    this.ipc.observeProperty('secondary-sid');
+    this.ipc.observeProperty('sub-delay');
 
     this.ipc.on('property-change:time-pos', (data) => {
       // null = no file loaded (initial observe / fired again on unload at
@@ -177,12 +181,27 @@ export class PlayerCore extends EventEmitter {
       }
     });
 
+    this.ipc.on('property-change:aid', (data) => {
+      this.emit('track-change', { kind: 'aid', value: data });
+    });
+    this.ipc.on('property-change:sid', (data) => {
+      this.emit('track-change', { kind: 'sid', value: data });
+    });
+    this.ipc.on('property-change:secondary-sid', (data) => {
+      this.emit('track-change', { kind: 'secondary-sid', value: data });
+    });
+    this.ipc.on('property-change:sub-delay', (data) => {
+      this.emit('track-change', { kind: 'sub-delay', value: data });
+    });
+
     this.ipc.on('event', (msg: { event?: string; args?: string[] }) => {
       if (msg.event === 'client-message' && Array.isArray(msg.args)) {
         if (msg.args[0] === 'qy-prev-episode') {
           this.emit('prev-episode');
         } else if (msg.args[0] === 'qy-next-episode') {
           this.emit('next-episode');
+        } else if (typeof msg.args[0] === 'string' && msg.args[0].startsWith('qy-')) {
+          this.emit('client-message', msg.args);
         }
       }
     });
@@ -499,6 +518,39 @@ export class PlayerCore extends EventEmitter {
   async setSubtitleDelay(delaySeconds: number): Promise<void> {
     if (!this.ipc) throw new Error('Player not started');
     await this.ipc.setProperty('sub-delay', delaySeconds);
+  }
+
+  async getProperty(name: string): Promise<unknown> {
+    if (!this.ipc) return undefined;
+    try {
+      const res = (await this.ipc.command('get_property', name)) as { data?: unknown };
+      return res?.data;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * 设置 MPV 原生双语副字幕（`secondary-sid`，MPV 0.32+）。
+   * 对不支持该属性的老版本 MPV 0.29 自动捕获错误、弹出 OSD 降级提示并返回 supported=false。
+   */
+  async setSecondarySubtitle(id: number | 'no'): Promise<{ supported: boolean }> {
+    if (!this.ipc) return { supported: false };
+    const value = id === 0 || id === 'no' ? 'no' : id;
+    try {
+      await this.ipc.setProperty('secondary-sid', value);
+      return { supported: true };
+    } catch {
+      await this.showText('当前 MPV 版本不支持双语副字幕（需 0.32+）', 2500);
+      return { supported: false };
+    }
+  }
+
+  async sendUoscMenu(menuPayload: Record<string, unknown>): Promise<void> {
+    if (!this.ipc) return;
+    await this.ipc
+      .command('script-message-to', 'uosc', 'open-menu', JSON.stringify(menuPayload))
+      .catch(() => {});
   }
 
   getState(): PlayerState {
