@@ -46,8 +46,6 @@ vi.stubGlobal('electronAPI', {
   playerGetState: vi.fn().mockResolvedValue({ ok: true, data: {} }),
 });
 
-/* eslint-disable @typescript-eslint/no-unused-vars */
-
 beforeEach(() => {
   vi.clearAllMocks();
   getServers.mockResolvedValue([

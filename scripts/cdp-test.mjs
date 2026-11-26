@@ -108,14 +108,18 @@ class MpvSocket {
   close() {
     try {
       this.socket?.destroy();
-    } catch {}
+    } catch {
+      // ignore socket close error
+    }
   }
 }
 
 async function killMpv() {
   try {
     execSync('pkill -x mpv', { stdio: 'pipe' });
-  } catch {}
+  } catch {
+    // no mpv process running
+  }
   for (let i = 0; i < 10; i++) {
     if (!isMpvRunning()) return true;
     await sleep(500);
@@ -284,7 +288,7 @@ window.__qy = {
   waitFor: (fn, timeout = 5000) => new Promise((resolve, reject) => {
     const start = Date.now();
     const tick = () => {
-      try { if (fn()) return resolve(true); } catch {}
+      try { if (fn()) return resolve(true); } catch { /* retry on next tick */ }
       if (Date.now() - start > timeout) return reject(new Error('waitFor timeout'));
       setTimeout(tick, 200);
     };
@@ -496,7 +500,9 @@ async function main() {
     let frameSize = 0;
     try {
       frameSize = statSync(shotFile).size;
-    } catch {}
+    } catch {
+      // screenshot file may not exist
+    }
     check('画面非黑屏（帧截图大小合理）', frameSize > 30000, `${(frameSize / 1024).toFixed(1)} KB（<30KB 视为黑屏）, 文件: ${shotFile}`);
   });
 

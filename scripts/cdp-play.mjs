@@ -135,7 +135,9 @@ class MpvSocket {
             if (msg.error && msg.error !== 'success') reject(new Error(msg.error));
             else resolve(msg.data);
           }
-        } catch {}
+        } catch {
+          // ignore malformed mpv JSON line
+        }
       }
     });
   }
@@ -337,7 +339,9 @@ async function main() {
     let frameSize = 0;
     try {
       frameSize = statSync(shotFile).size;
-    } catch {}
+    } catch {
+      // screenshot file may not exist
+    }
     check('画面非黑屏（帧截图 > 30KB）', frameSize > 30000, `${(frameSize / 1024).toFixed(1)} KB，文件: ${shotFile}`);
   }
 
@@ -348,7 +352,9 @@ async function main() {
   }
   try {
     execSync('pkill -x mpv', { stdio: 'pipe' });
-  } catch {}
+  } catch {
+    // no lingering mpv process
+  }
   await sleep(1500);
   check('MPV 已清理', !isMpvRunning());
 
@@ -377,6 +383,8 @@ main().catch((err) => {
   console.error('❌ 场景测试错误:', err.message);
   try {
     execSync('pkill -x mpv', { stdio: 'pipe' });
-  } catch {}
+  } catch {
+    // ignore cleanup error
+  }
   process.exit(1);
 });

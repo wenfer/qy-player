@@ -76,7 +76,6 @@ export default function SkipOverrideDialog({
   // 关闭后焦点回到触发按钮（键盘导航可用性）
   useEffect(() => {
     if (!open) returnFocusRef?.current?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const parseRange = useCallback((r: RangeInput): { start: number; end: number } | null | 'invalid' => {

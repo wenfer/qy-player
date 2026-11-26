@@ -50,7 +50,6 @@ export default function WindowProfileHost() {
       cancelled = true;
     };
     // 挂载时恢复一次；navigate 经 ref 捕获，见上方 QYP3-056 说明
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return null;
 }

@@ -210,7 +210,6 @@ export default function MusicMiniBar() {
     return () => {
       if (typeof off === 'function') off();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // QYP3-053：恢复态（engine 为 null 但已有上次的曲目与进度）也要显示——
