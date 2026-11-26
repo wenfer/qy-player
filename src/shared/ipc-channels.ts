@@ -117,6 +117,7 @@ export const IPC_CHANNELS = {
     GET_LIBRARIES: 'online:get-libraries',
     GET_ITEMS: 'online:get-items',
     GET_ITEM_DETAILS: 'online:get-item-details',
+    GET_GENRES: 'online:get-genres',
     /** 服务器歌单条目（P2 只读）：`/Playlists/{id}/Items`。 */
     GET_PLAYLIST_ITEMS: 'online:get-playlist-items',
   },

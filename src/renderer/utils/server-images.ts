@@ -83,6 +83,20 @@ export function resolveItemThumbImage(
   return undefined;
 }
 
+export function resolveItemBackdropImage(
+  item: ServerMediaItemLike | undefined | null
+): { itemId: string; tag?: string } | undefined {
+  if (!item) return undefined;
+  const selfId = item.Id ?? item.id;
+  if (item.BackdropImageTags && item.BackdropImageTags.length > 0 && selfId) {
+    return { itemId: selfId, tag: item.BackdropImageTags[0] };
+  }
+  if (item.ImageTags?.Backdrop && selfId) {
+    return { itemId: selfId, tag: item.ImageTags.Backdrop };
+  }
+  return resolveItemThumbImage(item);
+}
+
 /**
  * Build a Primary/backdrop image URL for an item.
  * Routes through the local qy-file://image-cache disk cache by default,
@@ -121,11 +135,20 @@ export function buildItemImageUrl(
   serverId: number | undefined,
   serverType: string,
   item: ServerMediaItemLike | undefined | null,
-  imageType: 'Primary' | 'Thumb' = 'Primary',
+  imageType: 'Primary' | 'Thumb' | 'Backdrop' = 'Primary',
   maxHeight = 500,
   useCache = true
 ): string | undefined {
-  const target = imageType === 'Thumb' ? resolveItemThumbImage(item) : resolveItemPrimaryImage(item);
+  const target =
+    imageType === 'Backdrop'
+      ? resolveItemBackdropImage(item)
+      : imageType === 'Thumb'
+        ? resolveItemThumbImage(item)
+        : resolveItemPrimaryImage(item);
   if (!target) return undefined;
-  return buildImageUrl(serverMap, serverId, serverType, target.itemId, imageType, target.tag, maxHeight, useCache);
+  const resolvedType =
+    imageType === 'Backdrop' && !item?.BackdropImageTags?.length && !item?.ImageTags?.Backdrop
+      ? 'Thumb'
+      : imageType;
+  return buildImageUrl(serverMap, serverId, serverType, target.itemId, resolvedType, target.tag, maxHeight, useCache);
 }

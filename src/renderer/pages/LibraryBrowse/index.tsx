@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronLeft, Loader2, Film, AlertCircle, Play, Search, Star, Tv, Clapperboard } from 'lucide-react';
 import PosterCard from '../../components/PosterCard';
@@ -10,6 +10,22 @@ import type { MediaItem } from '../../components/HorizontalRow';
 import type { CatalogItemSummary, CatalogItemDetail } from '../../../shared/types/catalog';
 import { getCachedLibraryItems, setCachedLibraryItems } from '../../utils/media-cache';
 import { formatDuration } from '../../utils/format';
+import { readSetting } from '../../utils/read-setting';
+import type { MediaSourceLike } from '../../../shared/media-version';
+import {
+  DEFAULT_LIBRARY_FILTERS,
+  buildCatalogFilterParams,
+  buildOnlineFilterParams,
+  countActiveLibraryFilters,
+  extractBadgeSpecsFromSources,
+  filterOnlineItemsFallback,
+  normalizeGridDensity,
+  normalizeViewMode,
+  type LibraryFilterState,
+  type LibraryGridDensity,
+  type LibraryViewMode,
+} from '../../../shared/library-filter';
+import LibraryToolbar from './LibraryToolbar';
 
 const PAGE_SIZE = 60;
 
@@ -19,9 +35,11 @@ interface RawItem {
   Type: string;
   ProductionYear?: number;
   CommunityRating?: number;
-  ImageTags?: { Primary?: string; Thumb?: string };
+  ImageTags?: { Primary?: string; Thumb?: string; Backdrop?: string };
   PrimaryImageItemId?: string;
   PrimaryImageTag?: string;
+  BackdropImageTags?: string[];
+  MediaSources?: MediaSourceLike[];
 }
 
 // Renderer consumes the shared resolution contract (QYP2-015/016).
@@ -349,6 +367,19 @@ function episodesOfFirstSeason(detail: CatalogItemDetail): CatalogItemSummary[] 
   return detail.children.filter((c) => c.kind === 'episode' && c.seasonNumber === firstSeason.seasonNumber);
 }
 
+const GRID_CLASSES: Record<'poster' | 'backdrop', Record<LibraryGridDensity, string>> = {
+  poster: {
+    compact: 'grid-cols-4 sm:grid-cols-6 md:grid-cols-7 lg:grid-cols-8 xl:grid-cols-10 gap-2.5',
+    standard: 'grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-x-3 gap-y-4',
+    comfortable: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4',
+  },
+  backdrop: {
+    compact: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3',
+    standard: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 gap-4',
+    comfortable: 'grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-5',
+  },
+};
+
 export default function LibraryBrowse() {
   const { serverId, viewId, sourceId: sourceIdParam, itemId: itemParam } = useParams<{
     serverId: string;
@@ -376,6 +407,15 @@ export default function LibraryBrowse() {
   const [error, setError] = useState<string | null>(null);
   const [searchText, setSearchText] = useState('');
   const [searching, setSearching] = useState(false);
+
+  const [viewMode, setViewMode] = useState<LibraryViewMode>('poster');
+  const [gridDensity, setGridDensity] = useState<LibraryGridDensity>('standard');
+  const [showResolutionBadge, setShowResolutionBadge] = useState(true);
+  const [showRatingBadge, setShowRatingBadge] = useState(true);
+  const [showYear, setShowYear] = useState(true);
+  const [filters, setFilters] = useState<LibraryFilterState>(DEFAULT_LIBRARY_FILTERS);
+  const [genres, setGenres] = useState<string[]>(['动作', '科幻', '剧情', '动画', '悬疑', '冒险', '喜剧', '惊悚', '奇幻']);
+
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const startIndexRef = useRef(0);
@@ -386,10 +426,95 @@ export default function LibraryBrowse() {
     (location.state as { collectionType?: string } | null)?.collectionType
   );
 
+  useEffect(() => {
+    if (typeof window.electronAPI?.getSettings !== 'function') return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [vm, gd, resB, ratB, yrB] = await Promise.all([
+          readSetting<unknown>('library.viewMode'),
+          readSetting<unknown>('library.gridDensity'),
+          readSetting<unknown>('library.showResolutionBadge'),
+          readSetting<unknown>('library.showRatingBadge'),
+          readSetting<unknown>('library.showYear'),
+        ]);
+        if (cancelled) return;
+        setViewMode(normalizeViewMode(vm));
+        setGridDensity(normalizeGridDensity(gd));
+        if (typeof resB === 'boolean') setShowResolutionBadge(resB);
+        if (typeof ratB === 'boolean') setShowRatingBadge(ratB);
+        if (typeof yrB === 'boolean') setShowYear(yrB);
+      } catch {
+        // 保持默认显示偏好
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isCatalog || !viewId || !serverId || typeof window.electronAPI?.getGenres !== 'function') return;
+    let cancelled = false;
+    void window.electronAPI
+      .getGenres(viewId, Number(serverId))
+      .then((list) => {
+        if (!cancelled && Array.isArray(list) && list.length > 0) {
+          setGenres(list);
+        }
+      })
+      .catch(() => {
+        // 保留预设类型列表
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCatalog, viewId, serverId]);
+
+  const persistSetting = useCallback((key: string, value: unknown) => {
+    if (typeof window.electronAPI?.setSettings === 'function') {
+      void Promise.resolve(window.electronAPI.setSettings(key, value)).catch(() => {
+        // ignore persistence error
+      });
+    }
+  }, []);
+
+  const handleViewModeChange = useCallback(
+    (next: LibraryViewMode) => {
+      setViewMode(next);
+      persistSetting('library.viewMode', next);
+    },
+    [persistSetting]
+  );
+
+  const handleGridDensityChange = useCallback(
+    (next: LibraryGridDensity) => {
+      setGridDensity(next);
+      persistSetting('library.gridDensity', next);
+    },
+    [persistSetting]
+  );
+
+  const handleToggleBadge = useCallback(
+    (key: 'showResolutionBadge' | 'showRatingBadge' | 'showYear', current: boolean, setter: (v: boolean) => void) => {
+      const next = !current;
+      setter(next);
+      persistSetting(`library.${key}`, next);
+    },
+    [persistSetting]
+  );
+
+  const activeFilterCount = useMemo(() => countActiveLibraryFilters(filters), [filters]);
+  const isDefaultFilters =
+    filters.sortBy === DEFAULT_LIBRARY_FILTERS.sortBy &&
+    filters.sortOrder === DEFAULT_LIBRARY_FILTERS.sortOrder &&
+    activeFilterCount === 0;
+
   const mapItem = useCallback(
     (item: RawItem): MediaItem => {
       const server = serverMapRef.current.get(Number(serverId));
       const serverType = server?.type || 'jellyfin';
+      const specs = extractBadgeSpecsFromSources(item.MediaSources);
       return {
         id: item.Id,
         name: item.Name || '未知',
@@ -400,9 +525,19 @@ export default function LibraryBrowse() {
           item,
           'Primary'
         ),
+        backdropUrl: buildItemImageUrl(
+          serverMapRef.current,
+          Number(serverId),
+          serverType,
+          item,
+          'Backdrop',
+          500
+        ),
         year: item.ProductionYear,
         rating: item.CommunityRating,
         type: item.Type,
+        resolution: specs.resolution,
+        hdr: specs.hdr,
         serverId: Number(serverId),
         serverType,
       };
@@ -439,11 +574,11 @@ export default function LibraryBrowse() {
           }
         }
         const colType = collectionTypeRef.current;
-        const data = await window.electronAPI.getItems(
+        const filterParams = buildOnlineFilterParams(filters);
+        const data = (await window.electronAPI.getItems(
           viewId,
           {
-            sortBy: 'SortName',
-            sortOrder: 'Ascending',
+            ...filterParams,
             limit: PAGE_SIZE,
             startIndex: startIndexRef.current,
             recursive: true,
@@ -454,12 +589,13 @@ export default function LibraryBrowse() {
               : {}),
           },
           Number(serverId)
-        );
-        const page = (data as RawItem[]).map(mapItem);
+        )) as RawItem[];
+        const filteredRaw = filterOnlineItemsFallback(data, filters);
+        const page = filteredRaw.map(mapItem);
         setItems((prev) => (replace ? page : [...prev, ...page]));
-        setHasMore(page.length === PAGE_SIZE);
-        startIndexRef.current += page.length;
-        if (replace && page.length > 0) {
+        setHasMore(data.length === PAGE_SIZE);
+        startIndexRef.current += data.length;
+        if (replace && page.length > 0 && isDefaultFilters) {
           setCachedLibraryItems(Number(serverId), viewId, page);
         }
       } catch (err) {
@@ -471,7 +607,7 @@ export default function LibraryBrowse() {
         setLoadingMore(false);
       }
     },
-    [serverId, viewId, mapItem, addToast]
+    [serverId, viewId, mapItem, addToast, filters, isDefaultFilters]
   );
 
   // Catalog browse: paged, parent-scoped listing with progress overlay.
@@ -487,11 +623,13 @@ export default function LibraryBrowse() {
       }
       setError(null);
       try {
+        const catParams = buildCatalogFilterParams(filters);
         const result = (await window.electronAPI.browseCatalog({
           sourceId: catalogSourceId,
           parentId: null,
           page: target,
           pageSize: PAGE_SIZE,
+          ...catParams,
         })) as { ok: boolean; data?: { items: CatalogItemSummary[]; nextCursor?: string }; error?: { message: string } };
         if (!result.ok || !result.data) {
           throw new Error(result.error?.message ?? '加载失败');
@@ -521,7 +659,7 @@ export default function LibraryBrowse() {
         setLoadingMore(false);
       }
     },
-    [isCatalog, catalogSourceId, addToast]
+    [isCatalog, catalogSourceId, addToast, filters]
   );
 
   const runCatalogSearch = useCallback(
@@ -691,6 +829,29 @@ export default function LibraryBrowse() {
         )}
       </header>
 
+      <LibraryToolbar
+        isCatalog={isCatalog}
+        viewMode={viewMode}
+        onViewModeChange={handleViewModeChange}
+        gridDensity={gridDensity}
+        onGridDensityChange={handleGridDensityChange}
+        showResolutionBadge={showResolutionBadge}
+        onToggleResolutionBadge={() =>
+          handleToggleBadge('showResolutionBadge', showResolutionBadge, setShowResolutionBadge)
+        }
+        showRatingBadge={showRatingBadge}
+        onToggleRatingBadge={() =>
+          handleToggleBadge('showRatingBadge', showRatingBadge, setShowRatingBadge)
+        }
+        showYear={showYear}
+        onToggleYear={() => handleToggleBadge('showYear', showYear, setShowYear)}
+        filters={filters}
+        onFiltersChange={setFilters}
+        onResetFilters={() => setFilters(DEFAULT_LIBRARY_FILTERS)}
+        activeFilterCount={activeFilterCount}
+        genres={genres}
+      />
+
       {error && (
         <div className="flex flex-col items-center justify-center py-20" role="alert">
           <AlertCircle size={40} className="text-muted-foreground mb-3" />
@@ -710,30 +871,100 @@ export default function LibraryBrowse() {
         <div className="flex flex-col items-center justify-center py-20">
           <Film size={40} className="text-muted-foreground/40 mb-3" />
           <p className="text-sm text-muted-foreground">
-            {isCatalog ? '该来源尚未扫描或暂无内容' : '该媒体库暂无内容'}
+            {activeFilterCount > 0
+              ? '暂无符合筛选条件的内容'
+              : isCatalog
+                ? '该来源尚未扫描或暂无内容'
+                : '该媒体库暂无内容'}
           </p>
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-x-3 gap-y-4">
-            {items.map((item) => (
-              <div key={item.id} className="min-w-0">
-                <PosterCard
-                  id={item.id}
-                  name={item.name}
-                  imageUrl={item.imageUrl}
-                  year={item.year}
-                  rating={item.rating}
-                  type={item.type}
-                  onClick={() => handleItemClick(item)}
-                  onPlay={() => handlePlayClick(item)}
-                />
-                {item.serverType === 'local' && item.catalogProgress && (
-                  <ProgressBadge progress={item.catalogProgress} />
-                )}
-              </div>
-            ))}
-          </div>
+          {viewMode === 'list' ? (
+            <div className="flex flex-col gap-2" data-testid="library-list-view">
+              {items.map((item) => {
+                const specText = [item.resolution, item.hdr].filter(Boolean).join(' · ');
+                return (
+                  <div
+                    key={item.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleItemClick(item)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleItemClick(item);
+                      }
+                    }}
+                    className="flex items-center gap-3 p-2.5 bg-card border border-border rounded-lg hover:border-primary/40 transition-colors cursor-pointer focus-ring"
+                  >
+                    <div className="w-10 h-14 rounded overflow-hidden bg-muted flex-shrink-0 flex items-center justify-center">
+                      {item.imageUrl ? (
+                        <img src={item.imageUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
+                      ) : (
+                        <Film size={16} className="text-muted-foreground/40" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium truncate">{item.name}</div>
+                      <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-muted-foreground">
+                        {showYear && item.year && <span>{item.year}</span>}
+                        {showRatingBadge && item.rating !== undefined && item.rating > 0 && (
+                          <span className="inline-flex items-center gap-0.5 text-yellow-500">
+                            <Star size={11} fill="currentColor" />
+                            {item.rating.toFixed(1)}
+                          </span>
+                        )}
+                        {showResolutionBadge && specText && (
+                          <span className="px-1.5 py-0.5 bg-secondary text-foreground rounded text-[10px] font-medium">
+                            {specText}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePlayClick(item);
+                      }}
+                      aria-label={`播放 ${item.name}`}
+                      className="p-2 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground transition-colors focus-ring flex-shrink-0"
+                    >
+                      <Play size={14} fill="currentColor" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className={`grid ${GRID_CLASSES[viewMode][gridDensity]}`} data-testid={`library-${viewMode}-view`}>
+              {items.map((item) => (
+                <div key={item.id} className="min-w-0">
+                  <PosterCard
+                    id={item.id}
+                    name={item.name}
+                    imageUrl={item.imageUrl}
+                    backdropUrl={item.backdropUrl}
+                    layout={viewMode}
+                    year={item.year}
+                    rating={item.rating}
+                    type={item.type}
+                    resolution={item.resolution}
+                    hdr={item.hdr}
+                    showResolutionBadge={showResolutionBadge}
+                    showRatingBadge={showRatingBadge}
+                    showYear={showYear}
+                    onClick={() => handleItemClick(item)}
+                    onPlay={() => handlePlayClick(item)}
+                  />
+                  {item.serverType === 'local' && item.catalogProgress && (
+                    <ProgressBadge progress={item.catalogProgress} />
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           {hasMore && (
             <div className="flex justify-center mt-8">

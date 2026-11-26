@@ -125,6 +125,8 @@ const electronAPI = {
   getLibraries: (serverId?: number) => ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_LIBRARIES, serverId),
   getItems: (parentId: string, options?: unknown, serverId?: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_ITEMS, parentId, options, serverId),
+  getGenres: (parentId?: string, serverId?: number): Promise<string[]> =>
+    ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_GENRES, parentId, serverId),
   getItemDetails: (itemId: string, serverId?: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_ITEM_DETAILS, itemId, serverId),
   /** 服务器歌单条目（P2 只读）：歌单 id 必须配它的 serverId。 */

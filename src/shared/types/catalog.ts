@@ -225,7 +225,7 @@ export interface SourceListEntry extends SourceSummary {
 // Browse / search / detail queries (QYP2-011)
 // ---------------------------------------------------------------------------
 
-/** Query for catalog:list — one source, one parent level, optional kind. */
+/** Query for catalog:list — one source, one parent level, optional kind & filters. */
 export interface CatalogBrowseQuery {
   sourceId: number;
   /** Null = the source's top level. */
@@ -233,6 +233,13 @@ export interface CatalogBrowseQuery {
   kind?: CatalogKind;
   page?: number;
   pageSize?: number;
+  sortBy?: 'SortName' | 'DateCreated' | 'CommunityRating' | 'PremiereDate';
+  sortOrder?: 'Ascending' | 'Descending';
+  genre?: string;
+  status?: 'all' | 'unplayed' | 'played';
+  yearFrom?: number;
+  yearTo?: number;
+  minRating?: number;
 }
 
 /** Query for catalog:search — full-text over one or all sources. */

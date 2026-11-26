@@ -2043,6 +2043,22 @@ export function registerIpcHandlers(
     return [];
   });
 
+  ipcMain.handle(IPC_CHANNELS.ONLINE.GET_GENRES, async (_event, parentId?: string, serverId?: number) => {
+    if (!Number.isInteger(serverId) || (serverId as number) <= 0) return [];
+    try {
+      const binding = bindServerById(storage, secretStore, serverId as number);
+      const client = createClient({
+        type: binding.type,
+        baseUrl: binding.baseUrl,
+        apiKey: binding.apiKey,
+        userId: binding.userId,
+      });
+      return await client.getGenres(parentId);
+    } catch {
+      return [];
+    }
+  });
+
   ipcMain.handle(IPC_CHANNELS.ONLINE.GET_ITEM_DETAILS, async (_event, itemId: string, serverId?: number) => {
     // QYP2-015: when the caller knows the server, route strictly to it
     // (bindOnlineServer throws on mismatch; no cross-server fallthrough).

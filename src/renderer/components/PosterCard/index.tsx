@@ -6,10 +6,17 @@ interface PosterCardProps {
   id: string;
   name: string;
   imageUrl?: string;
+  backdropUrl?: string;
+  layout?: 'poster' | 'backdrop';
   year?: number;
   rating?: number;
   type: string;
   progress?: number;
+  resolution?: string;
+  hdr?: string;
+  showResolutionBadge?: boolean;
+  showRatingBadge?: boolean;
+  showYear?: boolean;
   /** 剧集条目才有的三项：用来显示 SxxExx 与剧名。 */
   seriesName?: string;
   seasonNumber?: number;
@@ -33,10 +40,17 @@ const TYPE_LABELS: Record<string, string> = {
 const PosterCard = memo(function PosterCard({
   name,
   imageUrl,
+  backdropUrl,
+  layout = 'poster',
   year,
   rating,
   type,
   progress,
+  resolution,
+  hdr,
+  showResolutionBadge = true,
+  showRatingBadge = true,
+  showYear = true,
   seriesName,
   seasonNumber,
   episodeNumber,
@@ -51,6 +65,8 @@ const PosterCard = memo(function PosterCard({
   // 剧名只在没把剧名当标题时才需要单独占一行
   const seriesLine = seriesName && seriesName !== name ? seriesName : undefined;
   const metaLine = [seriesLine, code].filter(Boolean).join(' · ');
+  const activeImg = layout === 'backdrop' ? (backdropUrl || imageUrl) : imageUrl;
+  const specLabel = [resolution, hdr].filter(Boolean).join(' · ');
 
   return (
     <article
@@ -67,10 +83,10 @@ const PosterCard = memo(function PosterCard({
       }}
     >
       {/* Image container */}
-      <div className="aspect-[2/3] relative bg-muted">
-        {imageUrl && !error ? (
+      <div className={`${layout === 'backdrop' ? 'aspect-video' : 'aspect-[2/3]'} relative bg-muted`}>
+        {activeImg && !error ? (
           <img
-            src={imageUrl}
+            src={activeImg}
             alt=""
             loading="lazy"
             decoding="async"
@@ -108,10 +124,17 @@ const PosterCard = memo(function PosterCard({
         )}
 
         {/* Rating badge */}
-        {rating !== undefined && rating > 0 && (
+        {showRatingBadge && rating !== undefined && rating > 0 && (
           <span className="absolute top-1.5 left-1.5 flex items-center gap-0.5 px-1.5 py-0.5 bg-black/70 text-yellow-400 text-[9px] font-medium rounded">
             <Star size={9} fill="currentColor" />
             {rating.toFixed(1)}
+          </span>
+        )}
+
+        {/* Resolution / HDR badge */}
+        {showResolutionBadge && specLabel && (
+          <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 bg-black/75 text-white text-[9px] font-medium rounded">
+            {specLabel}
           </span>
         )}
 
@@ -135,7 +158,7 @@ const PosterCard = memo(function PosterCard({
             {metaLine}
           </p>
         ) : (
-          year && <p className="mt-0.5 text-[11px] text-muted-foreground">{year}</p>
+          showYear && year && <p className="mt-0.5 text-[11px] text-muted-foreground">{year}</p>
         )}
       </div>
     </article>

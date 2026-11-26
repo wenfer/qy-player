@@ -236,22 +236,53 @@ export class JellyfinClient {
       limit?: number;
       startIndex?: number;
       searchTerm?: string;
+      genres?: string;
+      filters?: string;
+      minPremiereDate?: string;
+      maxPremiereDate?: string;
+      minCommunityRating?: number;
     }
   ): Promise<JellyfinItem[]> {
+    const {
+      genres,
+      filters,
+      minPremiereDate,
+      maxPremiereDate,
+      minCommunityRating,
+      ...rest
+    } = options ?? {};
     const params: Record<string, unknown> = {
       UserId: this.userId,
       // Fields is a whitelist - poster year/rating and the home page's
       // "recently added" (DateCreated sort) all depend on these being present
-      Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Path,MediaSources,DateCreated,ProductionYear,CommunityRating,Overview',
+      Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Path,MediaSources,DateCreated,ProductionYear,CommunityRating,Overview,Genres',
       ImageTypeLimit: 1,
       EnableImageTypes: 'Primary,Backdrop,Thumb',
-      ...options,
+      ...rest,
+      ...(genres ? { Genres: genres } : {}),
+      ...(filters ? { Filters: filters } : {}),
+      ...(minPremiereDate ? { MinPremiereDate: minPremiereDate } : {}),
+      ...(maxPremiereDate ? { MaxPremiereDate: maxPremiereDate } : {}),
+      ...(minCommunityRating !== undefined ? { MinCommunityRating: minCommunityRating } : {}),
     };
     if (parentId) {
       params.ParentId = parentId;
     }
     const response = await this.client.get(`${this.apiPrefix}/Users/${this.userId}/Items`, { params });
     return response.data.Items || [];
+  }
+
+  async getGenres(parentId?: string): Promise<string[]> {
+    const response = await this.client.get(`${this.apiPrefix}/Genres`, {
+      params: {
+        UserId: this.userId,
+        ...(parentId ? { ParentId: parentId } : {}),
+      },
+    });
+    const items = (response.data?.Items || []) as Array<{ Name?: string }>;
+    return items
+      .map((item) => item.Name?.trim())
+      .filter((name): name is string => Boolean(name));
   }
 
   protected detailsCache = new Map<string, { time: number; data: JellyfinItem }>();

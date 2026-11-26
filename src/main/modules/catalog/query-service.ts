@@ -142,6 +142,13 @@ export function createCatalogQueryService(db: Database.Database): CatalogQuerySe
           sourceId: query.sourceId,
           parentId: query.parentId ?? null,
           ...(query.kind ? { kind: query.kind } : {}),
+          ...(query.sortBy ? { sortBy: query.sortBy } : {}),
+          ...(query.sortOrder ? { sortOrder: query.sortOrder } : {}),
+          ...(query.genre ? { genre: query.genre } : {}),
+          ...(query.status ? { status: query.status } : {}),
+          ...(query.yearFrom !== undefined ? { yearFrom: query.yearFrom } : {}),
+          ...(query.yearTo !== undefined ? { yearTo: query.yearTo } : {}),
+          ...(query.minRating !== undefined ? { minRating: query.minRating } : {}),
         },
         pageSize,
         (page - 1) * pageSize

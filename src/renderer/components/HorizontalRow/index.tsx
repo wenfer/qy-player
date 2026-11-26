@@ -4,10 +4,13 @@ export interface MediaItem {
   id: string;
   name: string;
   imageUrl?: string;
+  backdropUrl?: string;
   year?: number;
   rating?: number;
   type: string;
   progress?: number;
+  resolution?: string;
+  hdr?: string;
   serverId?: number;
   serverType?: string;
   /** Raw ISO date from the server, used for cross-library "recently added" sorting. */

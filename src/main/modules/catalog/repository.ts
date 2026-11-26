@@ -1120,6 +1120,13 @@ export function createCatalogRepository(db: Database.Database) {
         parentId?: number | null;
         kind?: CatalogKind;
         search?: string;
+        sortBy?: 'SortName' | 'DateCreated' | 'CommunityRating' | 'PremiereDate';
+        sortOrder?: 'Ascending' | 'Descending';
+        genre?: string;
+        status?: 'all' | 'unplayed' | 'played';
+        yearFrom?: number;
+        yearTo?: number;
+        minRating?: number;
       },
       limit: number,
       offset: number
@@ -1146,12 +1153,46 @@ export function createCatalogRepository(db: Database.Database) {
         );
         values.push(filter.search, filter.search);
       }
+      if (filter.genre) {
+        const escapedGenre = filter.genre.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+        where.push(
+          `id IN (SELECT item_id FROM catalog_metadata_sources WHERE field = 'genres' AND value LIKE ? ESCAPE '\\')`
+        );
+        values.push(`%${escapedGenre}%`);
+      }
+      if (filter.status === 'played') {
+        where.push(`id IN (SELECT item_id FROM catalog_user_state WHERE is_finished = 1)`);
+      } else if (filter.status === 'unplayed') {
+        where.push(`id NOT IN (SELECT item_id FROM catalog_user_state WHERE is_finished = 1)`);
+      }
+      if (typeof filter.yearFrom === 'number' && Number.isFinite(filter.yearFrom)) {
+        where.push('year >= ?');
+        values.push(filter.yearFrom);
+      }
+      if (typeof filter.yearTo === 'number' && Number.isFinite(filter.yearTo)) {
+        where.push('year <= ?');
+        values.push(filter.yearTo);
+      }
+      if (typeof filter.minRating === 'number' && Number.isFinite(filter.minRating)) {
+        where.push(
+          `id IN (SELECT item_id FROM catalog_metadata_sources WHERE field = 'rating' AND CAST(value AS REAL) >= ?)`
+        );
+        values.push(filter.minRating);
+      }
       const whereSql = where.join(' AND ');
-      // Episodes sort by season/episode; everything else by title (NOCASE).
-      const orderSql =
-        filter.kind === 'episode'
-          ? 'season_number, episode_number, title COLLATE NOCASE'
-          : 'title COLLATE NOCASE, season_number, episode_number';
+      const dir = filter.sortOrder === 'Descending' ? 'DESC' : 'ASC';
+      let orderSql: string;
+      if (filter.sortBy === 'DateCreated') {
+        orderSql = `created_at ${dir}, title COLLATE NOCASE ASC, id ASC`;
+      } else if (filter.sortBy === 'PremiereDate') {
+        orderSql = `COALESCE(year, 0) ${dir}, title COLLATE NOCASE ASC, id ASC`;
+      } else if (filter.sortBy === 'CommunityRating') {
+        orderSql = `COALESCE((SELECT CAST(m.value AS REAL) FROM catalog_metadata_sources m WHERE m.item_id = catalog_items.id AND m.field = 'rating' LIMIT 1), 0) ${dir}, title COLLATE NOCASE ASC, id ASC`;
+      } else if (filter.kind === 'episode' && !filter.sortBy) {
+        orderSql = 'season_number, episode_number, title COLLATE NOCASE';
+      } else {
+        orderSql = `title COLLATE NOCASE ${dir}, season_number, episode_number, id ASC`;
+      }
       const rows = db
         .prepare(`SELECT * FROM catalog_items WHERE ${whereSql} ORDER BY ${orderSql} LIMIT ? OFFSET ?`)
         .all(...values, limit, offset) as CatalogItemRow[];
