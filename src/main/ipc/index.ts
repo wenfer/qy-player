@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron';
 import { open as openFile, readFile } from 'node:fs/promises';
+import { totalmem } from 'node:os';
 import { randomUUID } from 'crypto';
 import { join } from 'path';
 import { app, nativeTheme } from 'electron';
@@ -30,6 +31,16 @@ import {
 } from '../modules/playback-state/bookmarks';
 import { getQualityPreset } from '../../shared/quality-presets';
 import { normalizeSubtitleStyle, toMpvSubtitleProperties } from '../../shared/subtitle-style';
+import {
+  buildMpvVideoTuningProperties,
+  normalizeAudioSpdif,
+  normalizeBufferPreset,
+  normalizeToneMapping,
+  normalizeVideoAudioChannels,
+  normalizeVideoAudioFx,
+  videoAudioFilterFromMode,
+  type VideoPlaybackTuning,
+} from '../../shared/video-playback-prefs';
 import {
   attachOnlineLocalSubtitle,
   injectOnlineLocalSubtitles,
@@ -372,6 +383,7 @@ export function registerIpcHandlers(
 
   // Skip intro/outro settings (剧集限定；main 侧每次命中实时读取)。
   ipcMain.handle(IPC_CHANNELS.APP.GET_VERSION, () => ok({ version: app.getVersion() }));
+  ipcMain.handle(IPC_CHANNELS.APP.GET_MEMORY, () => ok(totalmem()));
 
   // 音乐库（QYP3-008/055）：范围 = 音乐域来源（purpose='music'，见
   // listMusicSourceIds）——域与用途绑定，影视来源（含 QYP3-041 拆域遗留）
@@ -1450,10 +1462,30 @@ export function registerIpcHandlers(
   });
 
   /** 视频加载：把音乐留下的 af / replaygain 一起复位（afHot 也一起归零）。 */
-  const clearMusicChain = (): void => {
+  const clearMusicChain = async (nextAf = ''): Promise<void> => {
     afHot.reset();
     musicChainApplied = false;
-    void player.applyMusicAudioChain('', null);
+    await player.applyMusicAudioChain(nextAf, null).catch(() => {});
+  };
+
+  const readVideoTuning = (): VideoPlaybackTuning => ({
+    bufferPreset: normalizeBufferPreset(decodeConfigValue(storage.getConfig('playback.bufferPreset'))),
+    toneMapping: normalizeToneMapping(decodeConfigValue(storage.getConfig('playback.toneMapping'))),
+    audioChannels: normalizeVideoAudioChannels(decodeConfigValue(storage.getConfig('playback.videoAudioChannels'))),
+    audioSpdif: normalizeAudioSpdif(decodeConfigValue(storage.getConfig('playback.audioSpdif'))),
+    videoAudioFx: normalizeVideoAudioFx(decodeConfigValue(storage.getConfig('playback.videoAudioFx'))),
+  });
+
+  /** 视频会话应用缓冲预设/HDR色调映射/声道/夜间对白增强（与音乐 EQ 严格隔离）。 */
+  const applyVideoTuningToMpv = async (): Promise<void> => {
+    const tuning = readVideoTuning();
+    const videoAf = videoAudioFilterFromMode(tuning.videoAudioFx);
+    if (musicChainApplied || videoAf) {
+      await clearMusicChain(videoAf);
+    }
+    for (const [prop, val] of Object.entries(buildMpvVideoTuningProperties(tuning))) {
+      await player.setProperty(prop, val).catch(() => {});
+    }
   };
 
   ipcMain.handle(IPC_CHANNELS.MUSIC.APPLY_AUDIO_CHAIN, (_event, raw: unknown) => {
@@ -1864,7 +1896,7 @@ export function registerIpcHandlers(
       // QYP3-032：音乐经 mpv 解码时压掉 mpv 窗口（含内嵌封面 video 轨）
       void player.setVideoWindowForMusic(true);
     } else {
-      if (musicChainApplied) clearMusicChain();
+      await applyVideoTuningToMpv();
       // QYP3-026：非音乐加载即结束音乐会话。否则音乐控制条会一直挂在
       // 视频上，且 renderer 引擎的音乐还在继续出声（两者同时播放）。
       if (isMusicSessionActive()) {
@@ -2622,6 +2654,20 @@ export function registerIpcHandlers(
     }
     if (key === 'playback.preferredSubLang' && typeof value === 'string' && player.isReady()) {
       void player.setProperty('slang', value).catch(() => {});
+    }
+    if (
+      (key === 'playback.bufferPreset' ||
+        key === 'playback.toneMapping' ||
+        key === 'playback.videoAudioChannels' ||
+        key === 'playback.audioSpdif' ||
+        key === 'playback.videoAudioFx') &&
+      player.isReady() &&
+      !isMpvMusicActive()
+    ) {
+      void applyVideoTuningToMpv();
+      if (key === 'playback.videoAudioFx') {
+        void player.setProperty('af', videoAudioFilterFromMode(normalizeVideoAudioFx(value))).catch(() => {});
+      }
     }
     if (key === 'ui.theme') {
       nativeTheme.themeSource =

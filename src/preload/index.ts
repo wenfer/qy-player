@@ -240,6 +240,7 @@ const electronAPI = {
   getAutoNextEnabled: () => ipcRenderer.invoke(IPC_CHANNELS.AUTO_NEXT.GET_ENABLED),
   setAutoNextEnabled: (enabled: boolean) => ipcRenderer.invoke(IPC_CHANNELS.AUTO_NEXT.SET_ENABLED, enabled),
   getAppVersion: () => ipcRenderer.invoke(IPC_CHANNELS.APP.GET_VERSION),
+  getSystemMemoryBytes: () => ipcRenderer.invoke(IPC_CHANNELS.APP.GET_MEMORY),
   // Skip intro/outro (剧集；segments 主进程拉取，开关仅控制命中行为)
   // 音乐库（QYP3-008）：专辑聚合/专辑曲目/全部曲目（分页 ≤200）
   getMusicAlbums: (limit = 200) => ipcRenderer.invoke(IPC_CHANNELS.MUSIC.GET_ALBUMS, { limit }),

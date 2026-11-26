@@ -253,6 +253,7 @@ export const IPC_CHANNELS = {
   },
   APP: {
     GET_VERSION: 'app:get-version',
+    GET_MEMORY: 'app:get-memory',
   },
   SKIP_SEGMENTS: {
     GET_SETTINGS: 'skip-segments:get-settings',
