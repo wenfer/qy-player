@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.7.0（全新品牌视觉形象与免费/Pro 授权体系）
+
+### 新增与升级
+- **免费基础版 + Pro 付费全解锁授权体系**：
+  - 采用 **Ed25519 在线激活 + 本地离线验签（Signed Lease）** 与多产品解耦协议（`lic1` + `pid: qy-player`），单激活码默认支持最多 **6 台设备**，日常启动全离线毫秒级验签，断网绝不误锁正版用户。
+  - 支持在线激活、离线凭证粘贴 / `.lic` 文件导入、本机自助解绑与 7 天后台非阻塞软检查；本地凭证直存 SQLite `app_config`，完全兼容老版本 Linux 环境。
+  - 接入主进程权威 Feature Gate（涵盖多媒体服务器上限、WebDAV/OpenList/115 远程挂载、双语与在线字幕、弹幕、纯听剧、清晰度切换、DLNA 投屏、Trakt 同步、参量 EQ/声场、桌面歌词、高帧率频谱、精简浮窗、Subsonic/自定义音源、NFO 元数据编辑、离线下载与两阶段安全删除），并在设置页、侧栏、音乐工具条与全局授权弹窗提供完整激活管理界面。
+  - 配套提供本地 Ed25519 密钥生成与离线发码 CLI（`scripts/license-keygen.mjs`）及独立多产品激活服务端立项规格书（`docs/LICENSE-SERVER-SPEC.md`）。
+- **全新品牌视觉形象（Brand Kit v1.0）**：
+  - 全面替换 Linux / Windows / macOS 应用打包图标（`build/icon.png`、`build/icons/*`）、窗口图标、macOS 单色模板托盘图标（`resources/icon-tray-Template.png`）与页面 Favicon。
+  - 新增自适应明暗主题与小尺寸简化策略的 `BrandMark` / `BrandLogo` 组件，整合至无边框标题栏、授权激活弹窗（接入状态化深色圆角插画头图）及设置页「存储与关于」品牌横幅。
+
 ## 1.6.0（四期全量升级：QYP4-001 ~ QYP4-026）
 
 ### 里程碑 M1：外观主题、片库管理与统一聚合搜索（QYP4-001 ~ QYP4-007）
