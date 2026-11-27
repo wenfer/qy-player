@@ -87,6 +87,7 @@ import {
   SubsonicClient,
 } from '../modules/music-source/subsonic-client';
 import { buildStreamUrl } from '../modules/playback-engine/stream-protocol';
+import { OfflineDownloadManager } from '../modules/downloads/download-manager';
 import {
   attachOnlineLocalSubtitle,
   injectOnlineLocalSubtitles,
@@ -4213,6 +4214,107 @@ export function registerIpcHandlers(
       }
     }
   );
+
+  // ---- QYP4-023: 离线下载中心 ----
+  const defaultDownloadsDir = join(app.getPath('userData'), 'offline-downloads');
+  const downloadManager = new OfflineDownloadManager(db, {
+    getDownloadDir: () => {
+      const configured = decodeConfigValue(storage.getConfig('downloads.dir'));
+      return typeof configured === 'string' && configured.trim() ? configured.trim() : defaultDownloadsDir;
+    },
+    getQuotaBytes: () => {
+      const raw = Number(decodeConfigValue(storage.getConfig('downloads.maxQuotaBytes')));
+      return Number.isFinite(raw) && raw > 0 ? raw : 0;
+    },
+    resolveTarget: async ({ ref, mediaSourceId }) => {
+      const resolved = await resolvePlayback(
+        {
+          db,
+          storage,
+          secretStore,
+          streamHeaders,
+          streamRoutes,
+          getResumePosition: () => 0,
+          createOnlineClient: createClient,
+        },
+        { ref, mode: 'direct', ...(mediaSourceId ? { mediaSourceId } : {}) }
+      );
+      if (resolved.kind === 'local-file') {
+        throw new Error('该条目已存在本地或离线文件，无需重复下载');
+      }
+      const stashed = resolved.streamSessionId ? streamHeaders.take(resolved.streamSessionId) : undefined;
+      return {
+        url: resolved.url,
+        headers: headerLinesToRecord(stashed ? stashed.split(/[\r\n,]+/).filter(Boolean) : undefined),
+        title: resolved.mediaContext.title,
+      };
+    },
+    onProgress: (record) => {
+      const win = getMainWindow?.();
+      if (win && !win.isDestroyed()) {
+        win.webContents.send(IPC_CHANNELS.DOWNLOADS.ON_PROGRESS, record);
+      }
+    },
+  });
+  downloadManager.reconcileInterrupted();
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.LIST, () => ok(downloadManager.list()));
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.STATS, () => ok(downloadManager.getStats()));
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.ENQUEUE, (_event, items: unknown[]) => {
+    if (!Array.isArray(items) || items.length === 0) {
+      return err('VALIDATION_FAILED', '下载队列为空');
+    }
+    try {
+      const valid = items.filter(
+        (item): item is Parameters<OfflineDownloadManager['enqueue']>[0][number] =>
+          Boolean(item && typeof item === 'object' && isMediaRef((item as { ref?: unknown }).ref))
+      );
+      if (valid.length === 0) return err('VALIDATION_FAILED', '未提供合法媒体引用');
+      return ok(downloadManager.enqueue(valid));
+    } catch (e) {
+      return err('CONFLICT', e instanceof Error ? e.message : '加入下载队列失败');
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.PAUSE, (_event, id: number) => {
+    if (!Number.isInteger(id) || id <= 0) return err('VALIDATION_FAILED', '无效任务 ID');
+    return ok(downloadManager.pause(id));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.RESUME, (_event, id: number) => {
+    if (!Number.isInteger(id) || id <= 0) return err('VALIDATION_FAILED', '无效任务 ID');
+    return ok(downloadManager.resume(id));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.REMOVE, (_event, id: number) => {
+    if (!Number.isInteger(id) || id <= 0) return err('VALIDATION_FAILED', '无效任务 ID');
+    return ok(downloadManager.remove(id));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.PICK_DIR, async () => {
+    const { dialog } = await import('electron');
+    const result = await dialog.showOpenDialog({
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (result.canceled || !result.filePaths?.[0]) return ok(null);
+    const chosen = result.filePaths[0];
+    storage.setConfig('downloads.dir', encodeConfigValue(chosen));
+    return ok(chosen);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.SET_DIR, (_event, dirPath: string) => {
+    const trimmed = typeof dirPath === 'string' ? dirPath.trim() : '';
+    if (!trimmed) return err('VALIDATION_FAILED', '目录路径不能为空');
+    storage.setConfig('downloads.dir', encodeConfigValue(trimmed));
+    return ok(trimmed);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DOWNLOADS.SET_QUOTA, (_event, quotaBytes: number) => {
+    const clean = typeof quotaBytes === 'number' && Number.isFinite(quotaBytes) && quotaBytes >= 0 ? quotaBytes : 0;
+    storage.setConfig('downloads.maxQuotaBytes', encodeConfigValue(clean));
+    return ok({ quotaBytes: clean });
+  });
 
   registerCatalogHandlers(db, secretStore, catalogRepo);
 }

@@ -5,6 +5,7 @@ import Detail from './pages/Detail';
 import Settings from './pages/Settings';
 import MediaSources from './pages/MediaSources';
 import MediaSourcesPage from './pages/MediaSources/MediaSourcesPage';
+import DownloadsPage from './pages/Downloads';
 import Search from './pages/Search';
 import Local from './pages/Local';
 import MusicPage from './pages/Music';
@@ -199,6 +200,7 @@ function Shell() {
             <Route path="/music-sources" element={<MediaSourcesPage mode="music" />} />
             <Route path="/search" element={<Search />} />
             <Route path="/local" element={<Local />} />
+            <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/music" element={<MusicPage />} />
             <Route path="/playlists" element={<PlaylistsPage />} />
             <Route path="/history" element={<History />} />

@@ -1,7 +1,7 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import {
-  Home, FolderOpen, Library, Settings, History,
+  Home, FolderOpen, Library, Settings, History, Download,
   Music, ListMusic, Clapperboard,
 } from 'lucide-react';
 import { useAppModeStore, MODE_HOME, type AppMode } from '../../stores/app-mode-store';
@@ -17,6 +17,7 @@ interface NavItem {
 const VIDEO_NAV: NavItem[] = [
   { path: '/', label: '首页', icon: Home },
   { path: '/local', label: '本地', icon: FolderOpen },
+  { path: '/downloads', label: '下载中心', icon: Download },
   { path: '/history', label: '历史', icon: History },
   { path: '/media-sources', label: '媒体源', icon: Library },
   { path: '/settings', label: '设置', icon: Settings },

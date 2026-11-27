@@ -540,6 +540,30 @@ const MIGRATIONS = [
     updated_at INTEGER DEFAULT (unixepoch())
   );
   `,
+  // Migration 021: QYP4-023 离线下载中心（断点续传队列与离线优先播放映射）
+  `
+  CREATE TABLE IF NOT EXISTS offline_downloads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT NOT NULL,
+    owner_id INTEGER NOT NULL DEFAULT 0,
+    item_id TEXT NOT NULL,
+    series_id TEXT,
+    series_name TEXT,
+    season_number INTEGER,
+    episode_number INTEGER,
+    title TEXT NOT NULL,
+    file_path TEXT NOT NULL,
+    total_bytes INTEGER NOT NULL DEFAULT 0,
+    downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'queued'
+      CHECK(status IN ('queued', 'downloading', 'paused', 'completed', 'failed', 'canceled')),
+    error_message TEXT,
+    created_at INTEGER DEFAULT (unixepoch()),
+    updated_at INTEGER DEFAULT (unixepoch()),
+    UNIQUE(provider, owner_id, item_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_offline_downloads_status ON offline_downloads(status, created_at);
+  `,
 ];
 
 

@@ -17,6 +17,7 @@ import {
   resolvePan115PlaybackInfo,
 } from '../remote-mounts/tree-service';
 import { createSubsonicStore } from '../music-source/subsonic-client';
+import { getCompletedOfflineFile } from '../downloads/download-manager';
 import { parseWebDavBaseUrl, relativePathToRequestPath } from '../library-sources/url-guard';
 import { resolveServerApiKey, type SecretStore, type StreamHeaderCache } from '../security/secret-store';
 import type { StreamRouteCache } from '../security/stream-route-cache';
@@ -411,6 +412,39 @@ export async function resolvePlayback(
   input: ResolvePlaybackInput
 ): Promise<PlaybackResolution> {
   const ref = input.ref;
+
+  // -- 离线缓存优先（QYP4-023）：命中本地已完成文件时零网络直连秒播，断网亦可用 --
+  if (ref.provider !== 'music') {
+    const offline = getCompletedOfflineFile(deps.db, ref);
+    if (offline) {
+      const mediaType =
+        ref.provider === 'catalog'
+          ? 'local'
+          : (ref.provider as 'jellyfin' | 'emby' | 'openlist' | 'webdav-tree' | '115');
+      const mediaId =
+        ref.provider === 'jellyfin' || ref.provider === 'emby'
+          ? offline.itemId
+          : ref.provider === 'catalog'
+            ? offline.filePath
+            : `${offline.ownerId}:${offline.itemId}`;
+      return {
+        kind: 'local-file',
+        url: offline.filePath,
+        seekable: true,
+        startPosition: deps.getResumePosition(mediaType, mediaId),
+        mediaContext: {
+          mediaType,
+          mediaId,
+          title: offline.title,
+          ...(offline.seriesId ? { seriesId: offline.seriesId } : {}),
+          ...(offline.seriesName ? { seriesName: offline.seriesName } : {}),
+          ...(offline.seasonNumber !== undefined ? { seasonNumber: offline.seasonNumber } : {}),
+          ...(offline.episodeNumber !== undefined ? { episodeNumber: offline.episodeNumber } : {}),
+          ...(ref.provider === 'jellyfin' || ref.provider === 'emby' ? { serverId: ref.serverId } : {}),
+        },
+      };
+    }
+  }
 
   // -- 音乐（三期 QYP3-011/014）：music_tracks 按 id 解析 -------------------
   if (ref.provider === 'music') {

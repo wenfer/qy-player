@@ -245,6 +245,21 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.REMOTE.POLL_115_QR, input),
   test115Mount: (input: { mountId?: number; cookies?: string }) =>
     ipcRenderer.invoke(IPC_CHANNELS.REMOTE.TEST_115, input),
+  // 离线下载中心（QYP4-023）
+  listDownloads: () => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.LIST),
+  getDownloadStats: () => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.STATS),
+  enqueueDownloads: (items: unknown[]) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.ENQUEUE, items),
+  pauseDownload: (id: number) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.PAUSE, id),
+  resumeDownload: (id: number) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.RESUME, id),
+  removeDownload: (id: number) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.REMOVE, id),
+  pickDownloadDir: () => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.PICK_DIR),
+  setDownloadDir: (dirPath: string) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.SET_DIR, dirPath),
+  setDownloadQuota: (quotaBytes: number) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.SET_QUOTA, quotaBytes),
+  onDownloadProgress: (cb: (item: unknown) => void) => {
+    const listener = (_event: unknown, item: unknown): void => cb(item);
+    ipcRenderer.on(IPC_CHANNELS.DOWNLOADS.ON_PROGRESS, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.DOWNLOADS.ON_PROGRESS, listener);
+  },
   // Danmaku (QYP4-017)
   getDanmakuSettings: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.GET_SETTINGS),
   setDanmakuSettings: (patch: Record<string, unknown>) =>

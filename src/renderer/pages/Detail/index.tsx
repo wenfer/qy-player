@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Play, Star, Calendar, Clock, ChevronLeft, Film, Users, Clapperboard, Tv, Heart, Loader2, ArrowUpDown, LayoutGrid, List, Layers } from 'lucide-react';
+import { Play, Star, Calendar, Clock, ChevronLeft, Film, Users, Clapperboard, Tv, Heart, Loader2, ArrowUpDown, LayoutGrid, List, Layers, Download } from 'lucide-react';
 import {
   normalizeVersionPreference,
   rankMediaVersions,
@@ -828,6 +828,42 @@ export default function Detail() {
                 mediaSourceId={selectedMediaSourceId}
               />
             )}
+            {Number.isInteger(serverId) && details.Type !== 'Series' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = (await window.electronAPI.enqueueDownloads?.([
+                    {
+                      ref: {
+                        provider: serverType === 'jellyfin' ? 'jellyfin' : 'emby',
+                        serverId,
+                        itemId: details.Id,
+                      },
+                      title: details.Name,
+                      seriesId: details.SeriesId,
+                      seriesName: details.SeriesName,
+                      seasonNumber: details.ParentIndexNumber,
+                      episodeNumber: details.IndexNumber,
+                      mediaSourceId: selectedMediaSourceId,
+                    },
+                  ])) as { ok?: boolean; data?: { enqueued?: unknown[] }; error?: { message: string } };
+                  if (res?.ok) {
+                    addToast(
+                      (res.data?.enqueued?.length ?? 0) > 0
+                        ? `已加入离线下载队列：${details.Name}`
+                        : `${details.Name} 已在缓存队列或已缓存`,
+                      'success'
+                    );
+                  } else {
+                    addToast(res?.error?.message ?? '加入离线队列失败', 'error');
+                  }
+                }}
+                className="w-full mt-2 flex items-center justify-center gap-1.5 px-3 py-2 bg-card text-foreground font-medium border border-border shadow-xs rounded-lg hover:bg-accent text-xs focus-ring"
+              >
+                <Download size={13} />
+                离线缓存
+              </button>
+            )}
           </div>
 
           {/* Info */}
@@ -1002,6 +1038,39 @@ export default function Detail() {
                       {episodeViewMode === 'grid' ? <List size={12} /> : <LayoutGrid size={12} />}
                       {episodeViewMode === 'grid' ? '列表' : '网格'}
                     </button>
+                    {Number.isInteger(serverId) && episodes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = (await window.electronAPI.enqueueDownloads?.(
+                            episodes.map((ep) => ({
+                              ref: {
+                                provider: serverType === 'jellyfin' ? 'jellyfin' : 'emby',
+                                serverId,
+                                itemId: ep.Id,
+                              },
+                              title: ep.Name,
+                              seriesId: details.Id,
+                              seriesName: details.Name,
+                              seasonNumber: ep.ParentIndexNumber ?? selectedSeason,
+                              episodeNumber: ep.IndexNumber,
+                            }))
+                          )) as { ok?: boolean; data?: { enqueued?: unknown[]; skipped?: number }; error?: { message: string } };
+                          if (res?.ok) {
+                            addToast(
+                              `已批量入队 ${res.data?.enqueued?.length ?? 0} 集${res.data?.skipped ? `（跳过 ${res.data.skipped} 集已存在任务）` : ''}`,
+                              'success'
+                            );
+                          } else {
+                            addToast(res?.error?.message ?? '整季批量缓存失败', 'error');
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent transition-colors focus-ring"
+                      >
+                        <Download size={12} />
+                        缓存本季
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2 mb-4">

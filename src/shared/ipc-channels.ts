@@ -330,4 +330,17 @@ export const IPC_CHANNELS = {
     SEARCH: 'subsonic:search',
     SCROBBLE: 'subsonic:scrobble',
   },
+  /** 离线下载中心（QYP4-023）。 */
+  DOWNLOADS: {
+    LIST: 'downloads:list',
+    STATS: 'downloads:stats',
+    ENQUEUE: 'downloads:enqueue',
+    PAUSE: 'downloads:pause',
+    RESUME: 'downloads:resume',
+    REMOVE: 'downloads:remove',
+    PICK_DIR: 'downloads:pick-dir',
+    SET_DIR: 'downloads:set-dir',
+    SET_QUOTA: 'downloads:set-quota',
+    ON_PROGRESS: 'downloads:on-progress',
+  },
 } as const;
