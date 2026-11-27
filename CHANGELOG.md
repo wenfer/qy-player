@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.6.0-dev（四期全量升级：QYP4-001 ~ QYP4-026）
+
+### 里程碑 M1：外观主题、片库管理与统一聚合搜索（QYP4-001 ~ QYP4-007）
+- **多版本智能选源与主题引擎**：支持深/浅色与跟随系统同步（`nativeTheme`），优先自动规避单层 Dolby Vision Profile 5，并允许详情页手动切源（QYP4-001）。
+- **片库高级视图与筛选**：新增海报/横版剧照/紧凑列表切换、卡片密度、徽章显隐、年份/分辨率/标签筛选排序、卡片右键与批量已看/播单整理（QYP4-002 / QYP4-003）。
+- **统一继续观看、合集与全局搜索**：首页合并本地/WebDAV/Emby/Jellyfin 下一集与合集行，`Ctrl+K` 即搜直达（QYP4-004 / QYP4-005 / QYP4-007）。
+- **服务器智能探测**：自动协议/端口补全、UDP + 局域网段探测与 HTTP RTT 测速角标（QYP4-006）。
+
+### 里程碑 M2：MPV 深度观影体验重构（QYP4-008 ~ QYP4-012, QYP4-014 ~ QYP4-016）
+- **多轨道与双语字幕**：支持 `secondary-sid` 次字幕与按剧集维度自动记忆首选音轨/字幕语言，在线条目支持挂载远程与本地字幕并实时热更新字幕样式（QYP4-008 / QYP4-010）。
+- **6 档画质与单次自动降级**：`direct` / `1080p-10m` ~ `480p-1.5m` uosc 菜单热切换与直连失败单次自动转码兜底（QYP4-009）。
+- **设置重构与高光书签**：设置页重构为四大清晰分区；新增 `media_bookmarks` 与 MPV 章节/书签（`B` 键快速打点与 uosc 菜单直跳）（QYP4-011 / QYP4-012）。
+- **音画质与播控细节**：支持网络缓冲预设、HDR 色调映射、声道与仅音频模式、视频色彩滤镜预设、旋转镜像与长按右方向键 3x 临时倍速（`hold-speed.lua`）、3-15s 可调自动连播倒计时与 `end-of-item` 睡眠定时（QYP4-014 ~ QYP4-016）。
+
+### 里程碑 M3：免扫远程挂载、弹幕系统、Trickplay 与投屏生态（QYP4-013, QYP4-017 ~ QYP4-019）
+- **OpenList 与 WebDAV 免扫树状浏览**：新增 `remote_mounts` 与 `/remote/:provider/:sourceId` 面包屑浏览，播放前自动探测同级字幕与 `.nfo`（QYP4-013）。
+- **MPV 原生 libass 弹幕与扩展交互**：B 站/XML/JSON 弹幕解析与 30 天强缓存、`mp.create_osd_overlay("ass-events")` 碰撞排布（`D` 键开关），支持 Jellyfin Trickplay 雪碧图预览、thumbfast 高码率流节流保护、`qy-pip.lua` 画中画与 `?` 快捷键速查（QYP4-017 / QYP4-018）。
+- **外部播放器、复制直链与 DLNA 投屏**：跨平台探测 VLC/IINA/PotPlayer/Celluloid/SMPlayer，支持复制直链及纯 Node `dgram` SSDP + UPnP AVTransport 投屏（含本地/认证流 LAN Range 中继）（QYP4-019）。
+
+### 里程碑 M4：Subsonic 音乐生态与系统媒体集成（QYP4-020 ~ QYP4-021）
+- **Subsonic / OpenSubsonic (Navidrome) 接入**：`v1.16.1` MD5+Salt 签名认证（密码严格存 `SecretStore`），经 `qy-stream://` 代理无损音频进入 Web Audio 实时频谱与参量 EQ；补全 Jellyfin/Emby 与 Subsonic 远程曲库搜索（QYP4-020）。
+- **系统播控与沉浸音乐体验**：新增 `media-session-bridge.ts`（仅活跃音乐会话注册 MPRIS/SMTC/Now Playing，恢复态不抢键）、`MusicQueueDrawer` 双引擎一致队列操作、点击歌词精确跳转与高负载自动降帧/停转的沉浸黑胶/大频谱视图（QYP4-021）。
+
+### 里程碑 M5：115 云盘、离线下载中心与平台联动（QYP4-022 ~ QYP4-026）
+- **115 云盘挂载**：官方扫码与手动 Cookie 加密持久化，内置限流队列、目录浏览、同级字幕探测及 pickcode 直链与匹配请求头透传 MPV 播放（QYP4-022）。
+- **离线下载中心**：SQLite Migration 021 新增 `offline_downloads`，实现 `.part` + HTTP `Range` 断点续传队列（并发 ≤ 2、单片/整季批量入队、配额与目录配置）及 `playback-resolver.ts` 断网本地优先秒播（QYP4-023）。
+- **Trakt 同步、豆瓣实验插件与受控音源沙箱**：接入 Trakt OAuth 与 5s 超时非阻塞旁路 scrobble（QYP4-024）；实现严格遵守 ADR-0006 的默认关闭豆瓣只读实验插件（QYP4-025）；实现 `worker_threads + vm` 最小白名单自定义音源沙箱，禁止 `fs`/`process`/内网 IP 并强制 5s 超时强杀（QYP4-026）。
+
 ## 1.5.11（界面质感升级、杜比视界智能选源、字幕快搜与全局性能优化）
 
 ### 新增与优化

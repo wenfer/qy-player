@@ -572,6 +572,11 @@ npm run dist:mac     # macOS（dmg x64+arm64；需在 mac 上跑，自动收集 
 
 ## 文档索引
 
+- 四期规划（QYP4-001 ~ QYP4-026，M1～M5 已完成）：`docs/PHASE4-PLAN.md`
+  - 新增迁移（015～021）：`video_playlists`/`video_playlist_items`、`series_track_preferences`、`media_bookmarks`、`remote_mounts`、`subsonic_servers`、`offline_downloads`。
+  - 新增主进程模块：`remote-mounts/`（OpenList / WebDAV / 115 云盘）、`danmaku/`（XML/JSON 解析 + libass 碰撞分配 + `danmaku.lua` OSD 渲染）、`dlna/ssdp-soap`（纯 Node `dgram` SSDP + UPnP SOAP + 本地 Range 中继）、`platform/external-players`、`music-source/subsonic-client`（`qy-stream://` 代理封面/无损音频）、`music-source/custom-source-sandbox`（`worker_threads` + `vm` 5s 超时/SSRF 白名单沙箱）、`downloads/download-manager`（`.part` + HTTP `Range` 断点续传与离线优先解析）、`sync/trakt-service`（非阻塞 5s 旁路 scrobble）、`plugins/douban`（严格遵守 ADR-0006，默认关闭实验插件）。
+  - MPV 脚本扩展（`resources/mpv-config/scripts/`）：`hold-speed.lua`、`danmaku.lua`、`qy-pip.lua`、`thumbfast.lua` 负载抑制与 `?` 快捷键速查（兼顾 0.29/0.32 降级）。
+  - 系统集成与新页面：`media-session-bridge.ts`（仅 `engine !== null` 注册，绝不在 `restored` 恢复态抢键）、`MusicQueueDrawer`、`ImmersiveMusicView`（高负载暂停黑胶旋转）、`DownloadsPage`、主题引擎（`ui.theme` + `nativeTheme` 同步）与远程浏览 `/remote/:provider/:sourceId`。
 - 三期规划（音乐播放，001～023、025、026 及 020b 已完成，024 发布门禁待人工批准）：
   `docs/PHASE3-PLAN.md` + `tasks/todo.md`
   + ADR-0007（音乐引擎）/ADR-0008（桌面歌词）
