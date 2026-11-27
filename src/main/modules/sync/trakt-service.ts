@@ -29,6 +29,8 @@ export interface TraktScrobbleItem {
   seasonNumber?: number;
   episodeNumber?: number;
   providerIds?: Record<string, string | undefined>;
+  seriesProviderIds?: Record<string, string | undefined>;
+  episodeProviderIds?: Record<string, string | undefined>;
 }
 
 export interface TraktStatus {
@@ -93,14 +95,19 @@ export function buildTraktScrobblePayload(
   );
 
   if (isEpisode) {
+    const showIds = extractTraktProviderIds(
+      item.seriesProviderIds ?? (item.episodeProviderIds ? undefined : item.providerIds)
+    );
+    const epIds = extractTraktProviderIds(item.episodeProviderIds);
     return {
       show: {
         title: item.seriesName || item.title,
-        ...(Object.keys(ids).length > 0 ? { ids } : {}),
+        ...(Object.keys(showIds).length > 0 ? { ids: showIds } : {}),
       },
       episode: {
         season: item.seasonNumber ?? 1,
         number: item.episodeNumber ?? 1,
+        ...(Object.keys(epIds).length > 0 ? { ids: epIds } : {}),
       },
       progress,
     };

@@ -744,6 +744,29 @@ export default function Detail() {
                   onChange={(e) => {
                     const next = e.target.value as QualityPresetId;
                     setQualityPreset(next);
+                    if (
+                      typeof window.electronAPI?.getMediaContext === 'function' &&
+                      typeof window.electronAPI?.setPlaybackQuality === 'function'
+                    ) {
+                      void (async () => {
+                        try {
+                          const snap = await window.electronAPI.getMediaContext();
+                          const sameMedia =
+                            snap &&
+                            (snap.mediaId === id ||
+                              (details.Type === 'Series' && snap.seriesName === details.Name));
+                          if (!sameMedia) return;
+                          const res = await window.electronAPI.setPlaybackQuality(next);
+                          if (res && !res.ok) {
+                            addToast(res.error?.message || '切换清晰度失败', 'error');
+                          } else {
+                            addToast('正在切换播放清晰度...', 'info');
+                          }
+                        } catch {
+                          // ignore
+                        }
+                      })();
+                    }
                   }}
                   className="w-full bg-secondary text-foreground text-xs rounded-md px-2 py-1.5 border border-border focus-ring cursor-pointer"
                 >

@@ -564,6 +564,10 @@ const MIGRATIONS = [
   );
   CREATE INDEX IF NOT EXISTS idx_offline_downloads_status ON offline_downloads(status, created_at);
   `,
+  // Migration 022: QYP4-023 离线下载记录所选多版本 mediaSourceId
+  `
+  ALTER TABLE offline_downloads ADD COLUMN media_source_id TEXT;
+  `,
 ];
 
 

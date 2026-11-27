@@ -6,6 +6,12 @@ export interface CompiledDanmakuEvent {
   end: number;
   ass: string;
   row: number;
+  mode: 'scroll' | 'top' | 'bottom';
+  startX?: number;
+  endX?: number;
+  y: number;
+  stylePrefix?: string;
+  escapedText?: string;
 }
 
 const VIRTUAL_WIDTH = 1920;
@@ -87,7 +93,8 @@ export function compileDanmakuAssEvents(
   const fixedDuration = Math.min(4.5, Math.max(2.5, scrollDuration * 0.6));
 
   const ordered = [...comments]
-    .map((c) => ({ ...c, start: Math.max(0, c.time + settings.timeOffset) }))
+    .map((c) => ({ ...c, start: c.time + settings.timeOffset }))
+    .filter((c) => c.start >= 0)
     .sort((a, b) => a.start - b.start);
 
   const compiled: CompiledDanmakuEvent[] = [];
@@ -122,6 +129,8 @@ export function compileDanmakuAssEvents(
         start: item.start,
         end,
         row: chosen,
+        mode: 'top',
+        y,
         ass: `{${baseStyle}\\an8\\pos(${VIRTUAL_WIDTH / 2},${y})}${text}`,
       });
     } else if (item.mode === 'bottom') {
@@ -145,19 +154,22 @@ export function compileDanmakuAssEvents(
         start: item.start,
         end,
         row: chosen,
+        mode: 'bottom',
+        y,
         ass: `{${baseStyle}\\an2\\pos(${VIRTUAL_WIDTH / 2},${y})}${text}`,
       });
     } else {
       const estW = estimateDanmakuTextWidth(item.text, settings.fontSize);
       const velocity = (VIRTUAL_WIDTH + estW) / scrollDuration;
       const tailEnterAt = item.start + estW / velocity + 0.12;
+      const headReachLeftAt = item.start + VIRTUAL_WIDTH / velocity;
       const end = item.start + scrollDuration;
 
-      // 碰撞检测：前一发必须已完全进入右边界，且本条不会在离屏前追尾前一条
+      // 碰撞检测：前一发必须已完全进入右边界，且本条头部到达左边界前不会追尾前一条
       let chosen = -1;
       for (let r = 0; r < maxRows; r++) {
         const slot = scrollTracks[r];
-        if (slot.tailEnteredAt <= item.start && end >= slot.endAt) {
+        if (slot.tailEnteredAt <= item.start && headReachLeftAt >= slot.endAt) {
           chosen = r;
           break;
         }
@@ -174,20 +186,33 @@ export function compileDanmakuAssEvents(
       const y = topMargin + chosen * lineHeight;
       const startX = VIRTUAL_WIDTH + Math.round(estW / 2);
       const endX = -Math.round(estW / 2);
+      const stylePrefix = `${baseStyle}\\an8`;
       compiled.push({
         start: item.start,
         end,
         row: chosen,
-        ass: `{${baseStyle}\\an8\\move(${startX},${y},${endX},${y})}${text}`,
+        mode: 'scroll',
+        startX,
+        endX,
+        y,
+        stylePrefix,
+        escapedText: text,
+        ass: `{${stylePrefix}\\move(${startX},${y},${endX},${y})}${text}`,
       });
     }
   }
   return compiled;
 }
 
-/** 将编译后的事件序列化为轻量 TSV，供 danmaku.lua 按时间窗极速加载。 */
+/** 将编译后的事件序列化为轻量 TSV，供 danmaku.lua 按时间窗实时插值渲染。 */
 export function serializeDanmakuTsv(events: ReadonlyArray<CompiledDanmakuEvent>): string {
   return events
-    .map((ev) => `${ev.start.toFixed(3)}\t${ev.end.toFixed(3)}\t${ev.ass.replace(/\t/g, ' ')}`)
+    .map((ev) => {
+      const safeAss = ev.ass.replace(/\t/g, ' ');
+      if (ev.mode === 'scroll' && ev.startX !== undefined && ev.endX !== undefined && ev.stylePrefix) {
+        return `${ev.start.toFixed(3)}\t${ev.end.toFixed(3)}\tS\t${ev.startX}\t${ev.endX}\t${ev.y}\t${ev.stylePrefix}\t${(ev.escapedText ?? '').replace(/\t/g, ' ')}`;
+      }
+      return `${ev.start.toFixed(3)}\t${ev.end.toFixed(3)}\tF\t0\t0\t${ev.y}\t${safeAss}\t`;
+    })
     .join('\n');
 }

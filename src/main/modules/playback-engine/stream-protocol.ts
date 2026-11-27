@@ -30,22 +30,38 @@ const streamHttpsAgent = new HttpsAgent({ keepAlive: true, maxSockets: 8 });
 
 export const STREAM_SCHEME = 'qy-stream';
 const HOST_SEGMENT = 'audio';
+const ASSET_HOST_SEGMENT = 'asset';
 
 /** 渲染层可见的播放 URL；id 由主进程 randomUUID 生成，不可猜测。 */
 export function buildStreamUrl(routeId: string): string {
   return `${STREAM_SCHEME}://${HOST_SEGMENT}/${routeId}`;
 }
 
+/** 渲染层可见的静态资源代理 URL（封面 / Trickplay 雪碧图），走独立路由池避免挤掉音频流。 */
+export function buildAssetStreamUrl(routeId: string): string {
+  return `${STREAM_SCHEME}://${ASSET_HOST_SEGMENT}/${routeId}`;
+}
+
 /**
  * 手工切片而非 `new URL()`：standard scheme 会把第二段当 host，路径段的
  * 编码处理在 Electron 各版本间有差异（沿用 qy-file 的做法最稳）。
  */
+export function parseStreamRoute(rawUrl: string): { kind: 'audio' | 'asset'; id: string } | null {
+  if (typeof rawUrl !== 'string') return null;
+  for (const kind of [HOST_SEGMENT, ASSET_HOST_SEGMENT] as const) {
+    const prefix = `${STREAM_SCHEME}://${kind}/`;
+    if (rawUrl.startsWith(prefix)) {
+      const id = rawUrl.slice(prefix.length);
+      if (!id || id.includes('/') || id.includes('?') || id.includes('#')) return null;
+      return { kind, id };
+    }
+  }
+  return null;
+}
+
 export function parseStreamUrl(rawUrl: string): string | null {
-  const prefix = `${STREAM_SCHEME}://${HOST_SEGMENT}/`;
-  if (typeof rawUrl !== 'string' || !rawUrl.startsWith(prefix)) return null;
-  const id = rawUrl.slice(prefix.length);
-  if (!id || id.includes('/') || id.includes('?') || id.includes('#')) return null;
-  return id;
+  const parsed = parseStreamRoute(rawUrl);
+  return parsed?.kind === 'audio' ? parsed.id : null;
 }
 
 /** 下游透传的上游响应头白名单（Range/缓存相关，其余一律丢弃）。 */
@@ -103,6 +119,7 @@ export type StreamProtocolHandler = (
 
 export interface StreamProtocolDeps {
   routes: StreamRouteCache;
+  assetRoutes?: StreamRouteCache;
 }
 
 /**
@@ -112,8 +129,9 @@ export interface StreamProtocolDeps {
  */
 export function createStreamProtocolHandler(deps: StreamProtocolDeps): StreamProtocolHandler {
   return (request, callback) => {
-    const id = parseStreamUrl(request.url);
-    const route = id ? deps.routes.get(id) : undefined;
+    const parsed = parseStreamRoute(request.url);
+    const cache = parsed?.kind === 'asset' ? (deps.assetRoutes ?? deps.routes) : deps.routes;
+    const route = parsed ? cache.get(parsed.id) : undefined;
     if (!route) {
       // 不区分「不存在」与「已过期」：不给探测者任何信息
       callback({ error: -6 }); // net::ERR_FILE_NOT_FOUND

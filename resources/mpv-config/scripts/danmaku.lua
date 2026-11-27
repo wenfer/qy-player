@@ -12,10 +12,17 @@ overlay.res_y = 1080
 
 local events = {}
 local enabled = true
+local paused = false
+local overlay_shown = false
+local last_data = ""
 local MAX_VISIBLE = 80
 
 local function clear_overlay()
-  overlay:remove()
+  if overlay_shown then
+    overlay:remove()
+    overlay_shown = false
+    last_data = ""
+  end
 end
 
 local function load_tsv(file_path)
@@ -29,12 +36,42 @@ local function load_tsv(file_path)
     return
   end
   for line in f:lines() do
-    local s, e, ass = line:match("^([^\t]+)\t([^\t]+)\t(.+)$")
-    if s and e and ass then
+    local s, e, kind, x1, x2, y, prefix, text = line:match(
+      "^([^\t]+)\t([^\t]+)\t([SF])\t([^\t]+)\t([^\t]+)\t([^\t]+)\t([^\t]*)\t(.*)$"
+    )
+    if s and e and kind then
       local start_sec = tonumber(s)
       local end_sec = tonumber(e)
       if start_sec and end_sec then
-        events[#events + 1] = { s = start_sec, e = end_sec, ass = ass }
+        if kind == "S" then
+          events[#events + 1] = {
+            s = start_sec,
+            e = end_sec,
+            mode = "S",
+            x1 = tonumber(x1) or 1920,
+            x2 = tonumber(x2) or 0,
+            y = tonumber(y) or 18,
+            prefix = prefix or "",
+            text = text or "",
+          }
+        else
+          events[#events + 1] = {
+            s = start_sec,
+            e = end_sec,
+            mode = "F",
+            ass = prefix or "",
+          }
+        end
+      end
+    else
+      -- 向后兼容旧 3 列格式: s \t e \t ass
+      local s3, e3, ass3 = line:match("^([^\t]+)\t([^\t]+)\t(.+)$")
+      if s3 and e3 and ass3 then
+        local start_sec = tonumber(s3)
+        local end_sec = tonumber(e3)
+        if start_sec and end_sec then
+          events[#events + 1] = { s = start_sec, e = end_sec, mode = "F", ass = ass3 }
+        end
       end
     end
   end
@@ -74,7 +111,22 @@ local function render_frame()
       break
     end
     if ev.e >= pos then
-      lines[#lines + 1] = ev.ass
+      if ev.mode == "S" then
+        local dur = ev.e - ev.s
+        local frac = 0
+        if dur > 0 then
+          frac = (pos - ev.s) / dur
+          if frac < 0 then
+            frac = 0
+          elseif frac > 1 then
+            frac = 1
+          end
+        end
+        local x = math.floor(ev.x1 + (ev.x2 - ev.x1) * frac + 0.5)
+        lines[#lines + 1] = string.format("{%s\\pos(%d,%d)}%s", ev.prefix, x, ev.y, ev.text)
+      else
+        lines[#lines + 1] = ev.ass
+      end
       if #lines >= MAX_VISIBLE then
         break
       end
@@ -83,25 +135,56 @@ local function render_frame()
   if #lines == 0 then
     clear_overlay()
   else
-    overlay.data = table.concat(lines, "\n")
-    overlay:update()
+    local payload = table.concat(lines, "\n")
+    if payload ~= last_data or not overlay_shown then
+      last_data = payload
+      overlay.data = payload
+      overlay:update()
+      overlay_shown = true
+    end
   end
 end
 
-local render_timer = mp.add_periodic_timer(0.05, render_frame)
+local render_timer = mp.add_periodic_timer(0.04, render_frame)
+render_timer:stop()
+
+local function sync_timer()
+  if enabled and not paused and #events > 0 then
+    render_timer:resume()
+  else
+    render_timer:stop()
+  end
+end
+
+mp.observe_property("pause", "bool", function(_, val)
+  paused = (val == true)
+  sync_timer()
+  if not paused and enabled and #events > 0 then
+    render_frame()
+  end
+end)
+
+mp.register_event("seek", function()
+  if enabled and #events > 0 then
+    render_frame()
+  end
+end)
 
 mp.register_script_message("qy-danmaku-load", function(tsv_path)
   load_tsv(tsv_path)
+  sync_timer()
   render_frame()
 end)
 
 mp.register_script_message("qy-danmaku-clear", function()
   events = {}
+  sync_timer()
   clear_overlay()
 end)
 
 mp.register_script_message("qy-danmaku-enable", function(flag)
   enabled = (flag == "1" or flag == "true")
+  sync_timer()
   if not enabled then
     clear_overlay()
   else
@@ -111,5 +194,6 @@ end)
 
 mp.register_event("end-file", function()
   events = {}
+  sync_timer()
   clear_overlay()
 end)

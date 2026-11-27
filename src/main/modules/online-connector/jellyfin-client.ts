@@ -452,7 +452,9 @@ export class JellyfinClient {
     mediaSourceId: string,
     mode: 'direct' | 'transcode' = 'direct',
     playSessionId?: string,
-    maxBitrate?: number
+    maxBitrate?: number,
+    maxWidth?: number,
+    maxHeight?: number
   ): string {
     if (mode === 'transcode') {
       // Server-side transcode to HLS (see emby-client for the auth note)
@@ -464,6 +466,8 @@ export class JellyfinClient {
         SegmentContainer: 'ts',
         VideoCodec: 'h264',
         AudioCodec: 'aac',
+        ...(maxWidth && maxWidth > 0 ? { MaxWidth: String(Math.floor(maxWidth)) } : {}),
+        ...(maxHeight && maxHeight > 0 ? { MaxHeight: String(Math.floor(maxHeight)) } : {}),
         ...(this.apiPrefix === '/emby' ? { TranscodingMaxAudioChannels: '2' } : {}),
       });
       return `${this.baseUrl}${this.apiPrefix}/Videos/${itemId}/master.m3u8?${params.toString()}`;

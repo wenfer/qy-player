@@ -71,13 +71,14 @@ describe('QYP4-024 Trakt sync service & PlaybackStateManager non-blocking hook',
         seriesName: 'Breaking Bad',
         seasonNumber: 1,
         episodeNumber: 1,
-        providerIds: { Tvdb: '81189' },
+        seriesProviderIds: { Tvdb: '81189' },
+        episodeProviderIds: { Imdb: 'tt0959621' },
       },
       95.2
     );
     expect(epPayload).toEqual({
       show: { title: 'Breaking Bad', ids: { tvdb: 81189 } },
-      episode: { season: 1, number: 1 },
+      episode: { season: 1, number: 1, ids: { imdb: 'tt0959621' } },
       progress: 95,
     });
   });
@@ -153,11 +154,12 @@ describe('QYP4-024 Trakt sync service & PlaybackStateManager non-blocking hook',
     storage.upsertLocalMedia({ path: '/movies/test.mkv', title: 'Test Film' });
     const lm = storage.getLocalMediaByPath('/movies/test.mkv');
     manager.setCurrentMedia('local', '/movies/test.mkv', 'Test Film', undefined, lm?.id);
-    fakePlayer.emit('pause');
+    fakePlayer.emit('pause', true);
+    fakePlayer.emit('pause', false);
     fakePlayer.emit('eof');
 
     expect(storage.getProgress('local', '/movies/test.mkv')?.position).toBe(240);
-    expect(events).toEqual(['start', 'pause', 'stop']);
+    expect(events).toEqual(['start', 'pause', 'start', 'stop']);
     manager.destroy();
   });
 });

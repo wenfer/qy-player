@@ -15,6 +15,7 @@ import {
   createRemoteMountStore,
   resolveOpenListPlaybackInfo,
   resolvePan115PlaybackInfo,
+  resolveWebDavTreeSidecars,
 } from '../remote-mounts/tree-service';
 import { createSubsonicStore } from '../music-source/subsonic-client';
 import { getCompletedOfflineFile } from '../downloads/download-manager';
@@ -749,7 +750,7 @@ export async function resolvePlayback(
     }
     const newId = deps.newSessionId ?? randomUUID;
     const streamSessionId = newId();
-    deps.streamHeaders.stash(streamSessionId, resolvedInfo.headerLines.join(','));
+    deps.streamHeaders.stash(streamSessionId, resolvedInfo.headerLines.join('\n'));
     const mediaId = `${mount.id}:${ref.itemId}`;
     return {
       kind: 'online-direct',
@@ -791,6 +792,7 @@ export async function resolvePlayback(
     }
     const mediaId = `${sourceId}:${relPath}`;
     const rawName = relPath.split('/').pop() || relPath;
+    const sidecars = await resolveWebDavTreeSidecars({ id: sourceId, root: sourceRoot }, deps.secretStore, relPath);
     return {
       kind: 'webdav-stream',
       url,
@@ -800,7 +802,8 @@ export async function resolvePlayback(
       mediaContext: {
         mediaType: 'webdav-tree',
         mediaId,
-        title: rawName.replace(/\.[^/.]+$/, '').replace(/[._]/g, ' ').trim() || rawName,
+        title: sidecars.title || rawName.replace(/\.[^/.]+$/, '').replace(/[._]/g, ' ').trim() || rawName,
+        ...(sidecars.sidecarSubtitles.length > 0 ? { sidecarSubtitles: sidecars.sidecarSubtitles } : {}),
       },
     };
   }
@@ -840,9 +843,11 @@ export async function resolvePlayback(
         engine: { engine: 'webaudio', reason: 'direct-codec' },
       };
     }
+    const mpvRouteId = newId();
+    deps.streamRoutes.put(mpvRouteId, { url: upstream, headers: {} });
     return {
       kind: 'online-direct',
-      url: upstream,
+      url: buildStreamUrl(mpvRouteId),
       seekable: true,
       startPosition: 0,
       mediaContext: {
@@ -968,7 +973,9 @@ export async function resolvePlayback(
     target.mediaSourceId,
     effectiveMode,
     playSessionId,
-    effectiveMaxBitrate
+    effectiveMaxBitrate,
+    preset?.mode === 'transcode' ? preset.maxWidth : undefined,
+    preset?.mode === 'transcode' ? preset.maxHeight : undefined
   );
   let streamSessionId: string | undefined;
   if (effectiveMode === 'transcode') {

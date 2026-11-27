@@ -35,6 +35,8 @@ export type DoubanLookupResult =
   | { ok: true; data: DoubanDetailData | null; fromCache: boolean }
   | { ok: false; code: 'DISABLED' | 'UPSTREAM_CHANGED' | 'RATE_LIMITED' | 'NETWORK_ERROR'; message: string };
 
+const DOUBAN_MAX_RESPONSE_BYTES = 1024 * 1024;
+
 async function defaultHttpGetText(
   urlStr: string,
   headers: Record<string, string>,
@@ -45,8 +47,30 @@ async function defaultHttpGetText(
       urlStr,
       { headers, timeout: timeoutMs },
       (res) => {
+        if ((res.statusCode ?? 0) >= 300 && (res.statusCode ?? 0) < 400) {
+          const loc = res.headers.location ?? '';
+          res.resume();
+          try {
+            const nextHost = new URL(loc, urlStr).hostname.toLowerCase();
+            if (nextHost !== 'movie.douban.com') {
+              reject(new Error('豆瓣公开页禁止跳转到外部域名'));
+              return;
+            }
+          } catch {
+            reject(new Error('豆瓣公开页重定向无效'));
+            return;
+          }
+        }
         const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        let bytes = 0;
+        res.on('data', (chunk: Buffer) => {
+          bytes += chunk.length;
+          if (bytes > DOUBAN_MAX_RESPONSE_BYTES) {
+            req.destroy(new Error('豆瓣响应体积超过 1MB 上限'));
+            return;
+          }
+          chunks.push(chunk);
+        });
         res.on('end', () => {
           resolve({
             status: res.statusCode ?? 0,
@@ -227,8 +251,13 @@ export class DoubanExperimentalProvider {
       }
       const best =
         (input.year ? candidates.find((c) => c.year === String(input.year)) : undefined) ?? candidates[0];
+      if (!/^\d+$/.test(best.id)) {
+        const reason = `豆瓣条目 ID 格式异常: ${best.id}`;
+        this.tripCircuitBreaker(reason);
+        return { ok: false, code: 'UPSTREAM_CHANGED', message: reason };
+      }
 
-      const detailRes = await this.serializedGet(`https://movie.douban.com/subject/${encodeURIComponent(best.id)}/`);
+      const detailRes = await this.serializedGet(`https://movie.douban.com/subject/${best.id}/`);
       if (detailRes.status === 403 || detailRes.status === 429) {
         return { ok: false, code: 'RATE_LIMITED', message: `豆瓣详情页限流 (HTTP ${detailRes.status})` };
       }

@@ -78,10 +78,10 @@ export class PlaybackStateManager {
       this.saveCurrentProgress();
     }, 10000);
 
-    // Save immediately on pause
-    this.player.on('pause', () => {
+    // Save immediately on pause / resume
+    this.player.on('pause', (paused?: boolean) => {
       this.saveCurrentProgress();
-      this.emitTraktScrobble('pause');
+      this.emitTraktScrobble(paused === false ? 'start' : 'pause');
     });
 
     // Save on playback end (natural EOF only)

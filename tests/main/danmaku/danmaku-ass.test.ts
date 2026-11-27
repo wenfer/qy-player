@@ -84,7 +84,21 @@ describe('QYP4-017: danmaku parser, collision-free ASS compiler & Lua 5.1/5.2 sc
 
     const tsv = serializeDanmakuTsv(simultaneous);
     expect(tsv.split('\n')).toHaveLength(5);
-    expect(tsv).toContain('\\move(');
+    expect(tsv).toContain('\tS\t');
+    expect(tsv).toContain('\\an8');
+  });
+
+  it('prevents rear-end collision when a longer faster comment follows a short comment and drops negative shifted times', () => {
+    const compiled = compileDanmakuAssEvents(
+      [
+        { id: 'short', time: 10, text: '短', mode: 'scroll', color: '#FFFFFF' },
+        { id: 'long', time: 10.3, text: '这是一条非常非常长而且速度很快肯定会追尾的弹幕文本内容', mode: 'scroll', color: '#FFFFFF' },
+        { id: 'neg', time: 2, text: '负偏移应丢弃', mode: 'scroll', color: '#FFFFFF' },
+      ],
+      { ...DEFAULT_DANMAKU_SETTINGS, displayArea: 'full', timeOffset: -5 }
+    );
+    expect(compiled).toHaveLength(2);
+    expect(new Set(compiled.map((e) => e.row)).size).toBe(2);
   });
 
   it('validates settings clamping, uosc menu and Lua 5.1/5.2 danmaku overlay safety', () => {
@@ -101,6 +115,8 @@ describe('QYP4-017: danmaku parser, collision-free ASS compiler & Lua 5.1/5.2 sc
     expect(lua).toContain('mp.create_osd_overlay("ass-events")');
     expect(lua).toContain('qy-danmaku-load');
     expect(lua).toContain('qy-danmaku-enable');
+    expect(lua).toContain('observe_property("pause"');
+    expect(lua).toContain('\\pos(%d,%d)');
     expect(lua).not.toMatch(/\bgoto\b/);
   });
 });

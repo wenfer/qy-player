@@ -194,8 +194,7 @@ export class OpenListClient {
       // fallback to /d route
     }
     const normalizedPath = filePath.startsWith('/') ? filePath : `/${filePath}`;
-    const directUrl = `${this.baseUrl}/d${normalizedPath}`;
-    return this.token ? `${directUrl}?sign=${encodeURIComponent(this.token)}` : directUrl;
+    return `${this.baseUrl}/d${normalizedPath}`;
   }
 
   async search(keyword: string, parentPath = '/'): Promise<OpenListFileItem[]> {

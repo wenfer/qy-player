@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Disc3, Music2, Search } from 'lucide-react';
+import { Disc3, ListPlus, Music2, Search } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
 import { buildImageUrl, getServerMap, type ServerEntry } from '../../utils/server-images';
@@ -22,6 +22,7 @@ const fmtDuration = (sec: number | null): string => formatDuration(sec, { forceM
 export default function ServerMusicBrowser({ library }: { library: MusicLibraryRef }) {
   const addToast = useToastStore((s) => s.addToast);
   const playQueue = useMusicPlaybackStore((s) => s.playQueue);
+  const enqueueNext = useMusicPlaybackStore((s) => s.enqueueNext);
   const [serverMap, setServerMap] = useState<Map<number, ServerEntry>>(new Map());
   const [albums, setAlbums] = useState<ServerAlbum[] | null>(null);
   const [openAlbum, setOpenAlbum] = useState<ServerAlbum | null>(null);
@@ -180,19 +181,47 @@ export default function ServerMusicBrowser({ library }: { library: MusicLibraryR
           ) : (
             <div className="flex flex-col gap-1">
               {searchTracks.map((t) => (
-                <button
+                <div
                   key={t.id}
-                  type="button"
-                  onClick={() => void playFrom(searchTracks, t.id)}
-                  className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-accent transition-colors text-left w-full focus-ring"
+                  className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-accent transition-colors"
                 >
-                  <Music2 size={14} className="text-muted-foreground flex-shrink-0" />
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-xs truncate">{t.name}</span>
-                    {t.artist && <span className="block text-[10px] text-muted-foreground truncate">{t.artist}</span>}
-                  </span>
-                  <span className="text-[10px] text-muted-foreground">{fmtDuration(t.duration)}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => void playFrom(searchTracks, t.id)}
+                    className="flex items-center gap-3 flex-1 min-w-0 text-left focus-ring rounded"
+                  >
+                    <Music2 size={14} className="text-muted-foreground flex-shrink-0" />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-xs truncate">{t.name}</span>
+                      {t.artist && <span className="block text-[10px] text-muted-foreground truncate">{t.artist}</span>}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground flex-shrink-0">{fmtDuration(t.duration)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      enqueueNext({
+                        trackId: 0,
+                        sourceId: 0,
+                        serverId: library.serverId,
+                        provider: library.serverType === 'emby' ? 'emby' : 'jellyfin',
+                        itemId: t.id,
+                        title: t.name,
+                        artist: t.artist,
+                        albumartist: t.artist,
+                        duration: t.duration,
+                        path: '',
+                        codec: null,
+                      });
+                      addToast('已加入下一首播放', 'info');
+                    }}
+                    aria-label={`下一首播放 ${t.name}`}
+                    title="下一首播放"
+                    className="p-1 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground focus-ring flex-shrink-0"
+                  >
+                    <ListPlus size={13} />
+                  </button>
+                </div>
               ))}
             </div>
           )}
@@ -213,20 +242,48 @@ export default function ServerMusicBrowser({ library }: { library: MusicLibraryR
           </p>
           <div className="flex flex-col gap-1">
             {(tracks ?? []).map((t) => (
-              <button
+              <div
                 key={t.id}
-                type="button"
-                onClick={() => void playFrom(tracks ?? [], t.id)}
-                className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-accent transition-colors text-left w-full focus-ring"
+                className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-accent transition-colors"
               >
-                <span className="text-xs text-muted-foreground w-6 text-right">{t.index ?? '–'}</span>
-                <Music2 size={14} className="text-muted-foreground" />
-                <span className="flex-1 min-w-0">
-                  <span className="block text-xs truncate">{t.name}</span>
-                  {t.artist && <span className="block text-[10px] text-muted-foreground truncate">{t.artist}</span>}
-                </span>
-                <span className="text-[10px] text-muted-foreground">{fmtDuration(t.duration)}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => void playFrom(tracks ?? [], t.id)}
+                  className="flex items-center gap-3 flex-1 min-w-0 text-left focus-ring rounded"
+                >
+                  <span className="text-xs text-muted-foreground w-6 text-right flex-shrink-0">{t.index ?? '–'}</span>
+                  <Music2 size={14} className="text-muted-foreground flex-shrink-0" />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-xs truncate">{t.name}</span>
+                    {t.artist && <span className="block text-[10px] text-muted-foreground truncate">{t.artist}</span>}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground flex-shrink-0">{fmtDuration(t.duration)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    enqueueNext({
+                      trackId: 0,
+                      sourceId: 0,
+                      serverId: library.serverId,
+                      provider: library.serverType === 'emby' ? 'emby' : 'jellyfin',
+                      itemId: t.id,
+                      title: t.name,
+                      artist: t.artist,
+                      albumartist: t.artist,
+                      duration: t.duration,
+                      path: '',
+                      codec: null,
+                    });
+                    addToast('已加入下一首播放', 'info');
+                  }}
+                  aria-label={`下一首播放 ${t.name}`}
+                  title="下一首播放"
+                  className="p-1 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground focus-ring flex-shrink-0"
+                >
+                  <ListPlus size={13} />
+                </button>
+              </div>
             ))}
           </div>
         </div>

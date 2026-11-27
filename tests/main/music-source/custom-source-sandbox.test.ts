@@ -12,9 +12,16 @@ describe('QYP4-026 custom music source worker + vm allowlist sandbox', () => {
     expect(isPrivateOrReservedIp('10.0.0.5')).toBe(true);
     expect(isPrivateOrReservedIp('169.254.169.254')).toBe(true);
     expect(isPrivateOrReservedIp('::1')).toBe(true);
+    expect(isPrivateOrReservedIp('100.64.0.1')).toBe(true);
+    expect(isPrivateOrReservedIp('::ffff:7f00:1')).toBe(true);
+    expect(isPrivateOrReservedIp('fe90::1')).toBe(true);
     expect(isPrivateOrReservedIp('8.8.8.8')).toBe(false);
 
     await expect(assertSafePublicHttpUrl('http://localhost:8096/Items')).rejects.toThrow(/本机|内网/);
+    await expect(assertSafePublicHttpUrl('http://[::1]/api')).rejects.toThrow(/内网|回环/);
+    await expect(assertSafePublicHttpUrl('http://100.64.0.1/api')).rejects.toThrow(/内网|回环/);
+    await expect(assertSafePublicHttpUrl('http://[::ffff:7f00:1]/api')).rejects.toThrow(/内网|回环/);
+    await expect(assertSafePublicHttpUrl('http://[fe90::1]/api')).rejects.toThrow(/内网|回环/);
     await expect(assertSafePublicHttpUrl('http://192.168.1.5/api')).rejects.toThrow(/内网/);
     await expect(assertSafePublicHttpUrl('file:///etc/passwd')).rejects.toThrow(/http/);
     await expect(
@@ -68,6 +75,19 @@ describe('QYP4-026 custom music source worker + vm allowlist sandbox', () => {
     expect(infiniteRes.ok).toBe(false);
     if (!infiniteRes.ok) {
       expect(infiniteRes.error).toMatch(/超时|execution timed out|Script execution/i);
+    }
+  });
+
+  it('blocks prototype-chain constructor.constructor RCE escapes', async () => {
+    const vectors = [
+      `module.exports = { search() { return Object.constructor('return process')().version; } };`,
+      `module.exports = { search() { return this.constructor.constructor('return process')().version; } };`,
+      `module.exports = { search() { return qySource.fetchJson.constructor('return process')().version; } };`,
+      `module.exports = { search() { try { null.x(); } catch (e) { return e.constructor.constructor('return process')().version; } } };`,
+    ];
+    for (const code of vectors) {
+      const res = await executeCustomSourceAction(code, 'search', [], { timeoutMs: 1000 });
+      expect(res.ok).toBe(false);
     }
   });
 });

@@ -1,4 +1,6 @@
 import { extname, posix } from 'node:path';
+import http from 'node:http';
+import https from 'node:https';
 import type Database from 'better-sqlite3';
 import { OpenListClient, type OpenListFileItem } from './openlist-client';
 import {
@@ -9,6 +11,7 @@ import {
 } from './pan115-client';
 import type { SecretStore } from '../security/secret-store';
 import { loadWebDavSecret, WebDavSourceAdapter } from '../library-sources/webdav-source';
+import { parseWebDavBaseUrl, relativePathToRequestPath } from '../library-sources/url-guard';
 import { parseNfo } from '../metadata/nfo-parser';
 import type { UnifiedCard } from '../catalog/unified-query';
 
@@ -312,21 +315,39 @@ export async function resolvePan115PlaybackInfo(
   const client = clientOverride ?? new Pan115Client(secret?.cookies ?? '');
   const { pickcode, parentCid, displayName } = parsePan115ItemId(itemId);
   const { downloadUrl, headerLines } = await client.getFileDownloadUrl(pickcode);
-  const title = displayName.replace(/\.[^/.]+$/, '').replace(/[._]/g, ' ').trim() || displayName;
+  let title = displayName.replace(/\.[^/.]+$/, '').replace(/[._]/g, ' ').trim() || displayName;
   const sidecarSubtitles: string[] = [];
 
   if (parentCid) {
     try {
       const siblings = await client.getFiles(parentCid, 0, 100);
-      const { subtitles } = probeSiblingSidecars(client.toTreeEntries(siblings, ''), displayName);
+      const { subtitles, nfo } = probeSiblingSidecars(client.toTreeEntries(siblings, ''), displayName);
       for (const sub of subtitles.slice(0, 4)) {
         const subMeta = parsePan115ItemId(sub.path);
         if (!subMeta.pickcode) continue;
         const subUrl = await client.getFileDownloadUrl(subMeta.pickcode);
         if (subUrl.downloadUrl) sidecarSubtitles.push(subUrl.downloadUrl);
       }
+      if (nfo) {
+        const nfoMeta = parsePan115ItemId(nfo.path);
+        if (nfoMeta.pickcode) {
+          const nfoRes = await client.getFileDownloadUrl(nfoMeta.pickcode);
+          if (nfoRes.downloadUrl) {
+            const hdrs: Record<string, string> = {};
+            for (const line of nfoRes.headerLines) {
+              const sep = line.indexOf(':');
+              if (sep > 0) hdrs[line.slice(0, sep).trim()] = line.slice(sep + 1).trim();
+            }
+            const xml = await fetchSmallText(nfoRes.downloadUrl, hdrs);
+            if (xml) {
+              const parsed = parseNfo(Buffer.from(xml, 'utf8'));
+              if (parsed.title) title = parsed.title;
+            }
+          }
+        }
+      }
     } catch {
-      // 字幕探测失败不阻断 115 视频直链播放
+      // 字幕与 NFO 探测失败不阻断 115 视频直链播放
     }
   }
 
@@ -494,4 +515,82 @@ export async function searchOpenListMounts(
     if (r.status === 'fulfilled') cards.push(...r.value);
   }
   return cards;
+}
+
+function fetchSmallText(urlStr: string, headers: Record<string, string>, maxBytes = 256 * 1024): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(urlStr);
+    const transport = parsed.protocol === 'https:' ? https : http;
+    const req = transport.get(parsed, { headers, timeout: 5000 }, (res) => {
+      const chunks: Buffer[] = [];
+      let total = 0;
+      res.on('data', (c: Buffer) => {
+        total += c.length;
+        if (total > maxBytes) {
+          req.destroy();
+          resolve(Buffer.concat(chunks).toString('utf8'));
+          return;
+        }
+        chunks.push(c);
+      });
+      res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+  });
+}
+
+export async function searchOpenListTree(
+  mount: RemoteMountRecord,
+  secretStore: SecretStore,
+  keyword: string,
+  dirPath = '/'
+): Promise<RemoteTreeEntry[]> {
+  const client = await createAuthedOpenListClient(mount, secretStore);
+  const hits = await client.search(keyword, dirPath || '/');
+  return hits.map(toTreeEntry);
+}
+
+export async function resolveWebDavTreeSidecars(
+  source: { id: number; root: string },
+  secretStore: SecretStore,
+  relPath: string
+): Promise<{ sidecarSubtitles: string[]; title?: string; year?: number }> {
+  const cleanRel = relPath.replace(/^\/+/, '');
+  const dir = posix.dirname(cleanRel);
+  const parentDir = dir === '.' ? '' : dir;
+  const fileName = posix.basename(cleanRel);
+  const sidecarSubtitles: string[] = [];
+  let title: string | undefined;
+  let year: number | undefined;
+  try {
+    const tree = await listWebDavTree(source, secretStore, parentDir);
+    const { subtitles, nfo } = probeSiblingSidecars(tree.entries, fileName);
+    const base = parseWebDavBaseUrl(source.root);
+    const origin = new URL(base.url).origin;
+    for (const sub of subtitles.slice(0, 6)) {
+      const subRel = sub.path.replace(/^\/+/, '');
+      const reqPath = relativePathToRequestPath(subRel, base);
+      sidecarSubtitles.push(`${origin}${reqPath}`);
+    }
+    if (nfo) {
+      const secret = loadWebDavSecret(secretStore, source.id);
+      const nfoRel = nfo.path.replace(/^\/+/, '');
+      const nfoUrl = `${origin}${relativePathToRequestPath(nfoRel, base)}`;
+      const hdrs: Record<string, string> = {};
+      if (secret) {
+        const token = Buffer.from(`${secret.username}:${secret.password}`).toString('base64');
+        hdrs.Authorization = `Basic ${token}`;
+      }
+      const xml = await fetchSmallText(nfoUrl, hdrs);
+      if (xml) {
+        const parsed = parseNfo(Buffer.from(xml, 'utf8'));
+        if (parsed.title) title = parsed.title;
+        if (parsed.year) year = parsed.year;
+      }
+    }
+  } catch {
+    // WebDAV 侧车探测失败静默兜底
+  }
+  return { sidecarSubtitles, title, year };
 }

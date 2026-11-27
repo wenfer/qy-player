@@ -116,9 +116,15 @@ export function parsePan115ItemId(itemId: string): {
   };
 }
 
+const sharedPan115Throttle = {
+  lastCallAt: 0,
+  gate: Promise.resolve(),
+};
+
 /**
  * 115 云盘客户端（QYP4-022）：
- * 内置串行请求限流队列（默认 >=350ms 间隔防风控），支持二维码登录、Cookie 校验、目录与 pickcode 直链解析。
+ * 内置串行请求限流队列（默认 >=350ms 间隔防风控，默认跨实例共享防多次实例化绕过限流），
+ * 支持二维码登录、Cookie 校验、目录与 pickcode 直链解析。
  */
 export class Pan115Client {
   private cookies: string;
@@ -126,8 +132,7 @@ export class Pan115Client {
   private readonly minIntervalMs: number;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
-  private lastCallAt = 0;
-  private gate: Promise<void> = Promise.resolve();
+  private readonly throttleState: { lastCallAt: number; gate: Promise<void> };
 
   constructor(cookies = '', deps?: Pan115ClientDeps) {
     this.cookies = cookies.trim();
@@ -135,6 +140,8 @@ export class Pan115Client {
     this.minIntervalMs = deps?.minIntervalMs ?? 350;
     this.now = deps?.now ?? (() => Date.now());
     this.sleep = deps?.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    const usesCustomTimer = Boolean(deps?.now || deps?.sleep || deps?.minIntervalMs === 0);
+    this.throttleState = usesCustomTimer ? { lastCallAt: 0, gate: Promise.resolve() } : sharedPan115Throttle;
   }
 
   getCookies(): string {
@@ -150,12 +157,13 @@ export class Pan115Client {
   }
 
   private async throttledGet(url: string, withAuth = true): Promise<{ data: unknown; setCookie?: string[] }> {
+    const state = this.throttleState;
     const run = async (): Promise<{ data: unknown; setCookie?: string[] }> => {
       if (this.minIntervalMs > 0) {
-        const wait = this.minIntervalMs - (this.now() - this.lastCallAt);
+        const wait = this.minIntervalMs - (this.now() - state.lastCallAt);
         if (wait > 0) await this.sleep(wait);
       }
-      this.lastCallAt = this.now();
+      state.lastCallAt = this.now();
       const headers: Record<string, string> = {
         'User-Agent': PAN115_WEB_UA,
       };
@@ -165,8 +173,8 @@ export class Pan115Client {
       return this.httpGetJson(url, headers);
     };
 
-    const next = this.gate.then(run, run);
-    this.gate = next.then(
+    const next = state.gate.then(run, run);
+    state.gate = next.then(
       () => undefined,
       () => undefined
     );
@@ -224,7 +232,10 @@ export class Pan115Client {
           .join('; ');
       }
       if (!cookieString && res.setCookie) {
-        cookieString = res.setCookie.join('; ');
+        cookieString = res.setCookie
+          .map((c) => c.split(';')[0].trim())
+          .filter((kv) => kv.includes('='))
+          .join('; ');
       }
       if (cookieString) this.setCookies(cookieString);
       return {

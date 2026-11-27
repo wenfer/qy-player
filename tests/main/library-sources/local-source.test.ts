@@ -210,6 +210,12 @@ describe('root containment', () => {
     expect(adapter.resolveInside('../../etc/passwd')).toBe(realPasswd);
   });
 
+  it('keeps Windows drive root intact with trailing separator', () => {
+    const adapter = LocalSourceAdapter.fromSource(1, 'D:\\');
+    const resolved = adapter.resolveInside('movies/avatar.mp4');
+    expect(resolved).toMatch(/D:[/\\]movies[/\\]avatar\.mp4/);
+  });
+
   it('accepts legal dot-segment paths that normalize inside the root', async () => {
     write('show/e01.mkv');
     const created = createLocalSourceFromSelection(db, root);

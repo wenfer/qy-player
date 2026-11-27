@@ -22,7 +22,7 @@ local function restore_speed(should_osd)
     active_2x = false
     mp.set_property_number("speed", prev_speed)
     if should_osd then
-      mp.osd_message(string.format("恢复 %.2gx 倍速", prev_speed), 1200)
+      mp.osd_message(string.format("恢复 %.2gx 倍速", prev_speed), 1.2)
     end
     return true
   end

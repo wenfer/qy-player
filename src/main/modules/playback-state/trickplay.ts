@@ -98,8 +98,9 @@ export function shouldThrottleThumbfast(opts: {
   isRemote: boolean;
   streamHeight?: number;
   hasTrickplay?: boolean;
+  trickplayRendererActive?: boolean;
 }): boolean {
-  if (opts.hasTrickplay && opts.isRemote) return true;
+  if (opts.hasTrickplay && opts.trickplayRendererActive && opts.isRemote) return true;
   if (!opts.isRemote) return false;
   const isHighRes = (opts.streamHeight ?? 0) >= 1800;
   return isHighRes && (opts.pressure === 'busy' || opts.pressure === 'critical');

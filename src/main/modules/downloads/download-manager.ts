@@ -31,6 +31,7 @@ export interface OfflineDownloadRecord {
   seriesName?: string;
   seasonNumber?: number;
   episodeNumber?: number;
+  mediaSourceId?: string;
   title: string;
   filePath: string;
   totalBytes: number;
@@ -85,6 +86,7 @@ interface RawDownloadRow {
   series_name: string | null;
   season_number: number | null;
   episode_number: number | null;
+  media_source_id?: string | null;
   title: string;
   file_path: string;
   total_bytes: number;
@@ -105,6 +107,7 @@ function rowToRecord(row: RawDownloadRow): OfflineDownloadRecord {
     ...(row.series_name ? { seriesName: row.series_name } : {}),
     ...(row.season_number !== null ? { seasonNumber: row.season_number } : {}),
     ...(row.episode_number !== null ? { episodeNumber: row.episode_number } : {}),
+    ...(row.media_source_id ? { mediaSourceId: row.media_source_id } : {}),
     title: row.title,
     filePath: row.file_path,
     totalBytes: row.total_bytes,
@@ -319,18 +322,18 @@ export class OfflineDownloadManager {
         this.db
           .prepare(
             `UPDATE offline_downloads
-                SET title = ?, file_path = ?, status = 'queued', error_message = NULL, updated_at = unixepoch()
+                SET title = ?, file_path = ?, media_source_id = ?, status = 'queued', error_message = NULL, updated_at = unixepoch()
               WHERE id = ?`
           )
-          .run(item.title, filePath, existing.id);
+          .run(item.title, filePath, item.mediaSourceId ?? null, existing.id);
         const updated = this.get(existing.id);
         if (updated) enqueued.push(updated);
       } else {
         const res = this.db
           .prepare(
             `INSERT INTO offline_downloads
-              (provider, owner_id, item_id, series_id, series_name, season_number, episode_number, title, file_path, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')`
+              (provider, owner_id, item_id, series_id, series_name, season_number, episode_number, media_source_id, title, file_path, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')`
           )
           .run(
             provider,
@@ -340,6 +343,7 @@ export class OfflineDownloadManager {
             item.seriesName ?? null,
             item.seasonNumber ?? null,
             item.episodeNumber ?? null,
+            item.mediaSourceId ?? null,
             item.title,
             filePath
           );
@@ -428,7 +432,10 @@ export class OfflineDownloadManager {
     const existingBytes = existsSync(partPath) ? statSync(partPath).size : 0;
 
     try {
-      const target = await this.deps.resolveTarget({ ref });
+      const target = await this.deps.resolveTarget({
+        ref,
+        ...(row.mediaSourceId ? { mediaSourceId: row.mediaSourceId } : {}),
+      });
       if (controller.signal.aborted) return;
 
       const openStream = this.deps.openStream ?? defaultOpenStream;

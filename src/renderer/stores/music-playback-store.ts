@@ -363,6 +363,22 @@ function loadLyricsFor(source: MusicSourceRef | null): void {
 }
 
 let bridgeAttached = false;
+let dynamicEnqueueId = -100_000;
+
+async function consumeEndOfItemSleepIfActive(): Promise<boolean> {
+  try {
+    const res = (await window.electronAPI?.getSleepTimer?.()) as
+      | { ok?: boolean; data?: { mode?: string } }
+      | undefined;
+    if (res?.ok && res.data?.mode === 'end-of-item') {
+      void window.electronAPI?.setSleepTimer?.(0);
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
 
 /**
  * mpv 引擎位置源（QYP3-026）。
@@ -411,7 +427,16 @@ export function attachMusicMpvBridge(): void {
       // 自然结束：队列内推进（队尾 next() 内部 stop，不回卷）
       // 自然结束：队列内推进（队尾 next() 内部 stop，不回卷）。
       // QYP3-068d：本地 mpv 队列（mpvQueue）同样自动推进
-      if (s.eof && (store.serverQueue.length > 0 || store.mpvQueue.length > 0)) void store.next();
+      if (s.eof && (store.serverQueue.length > 0 || store.mpvQueue.length > 0)) {
+        void (async () => {
+          if (await consumeEndOfItemSleepIfActive()) {
+            void window.electronAPI.playerControl('stop');
+            store.endSession();
+            return;
+          }
+          await store.next();
+        })();
+      }
       return;
     }
     // 视频接管 mpv（非音乐加载）：只在本 store 认为 mpv 在放音乐时收尾。
@@ -465,8 +490,14 @@ function getEngine(): WebAudioEngine {
       }
     };
     engineSingleton.onEnded = () => {
-      // 收尾保存上一曲（final=false 已在 onTime 覆盖；这里只推进）
-      void useMusicPlaybackStore.getState().next();
+      // 收尾保存上一曲（final=false 已在 onTime 覆盖；先检查播完本曲睡眠定时，再决定是否下一曲）
+      void (async () => {
+        if (await consumeEndOfItemSleepIfActive()) {
+          useMusicPlaybackStore.getState().stop();
+          return;
+        }
+        await useMusicPlaybackStore.getState().next();
+      })();
     };
     engineSingleton.onPlaying = (isPlaying) => {
       const s = useMusicPlaybackStore.getState();
@@ -1200,7 +1231,11 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
       // 下一曲不再是一条"队尾 stop"的死路。
       if (s.serverQueue.length > 0) {
         if (s.repeat === 'one') await get().playServerAt(s.serverIndex);
-        else if (s.serverIndex + 1 < s.serverQueue.length) await get().playServerAt(s.serverIndex + 1);
+        else if (s.shuffle && s.serverQueue.length > 1) {
+          let pick = Math.floor(Math.random() * s.serverQueue.length);
+          if (pick === s.serverIndex) pick = (pick + 1) % s.serverQueue.length;
+          await get().playServerAt(pick);
+        } else if (s.serverIndex + 1 < s.serverQueue.length) await get().playServerAt(s.serverIndex + 1);
         else if (s.repeat === 'all') await get().playServerAt(0);
         else void window.electronAPI.playerControl('stop');
       } else if (s.mpvQueue.length > 0) {
@@ -1512,7 +1547,7 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
       const insertIdx = Math.min(s.queueSnapshot.length, Math.max(0, s.queueIndex + 1));
       const isServer = Boolean(track.serverId && track.itemId);
       const extTrack: EngineExtTrack = {
-        id: queueIdFor(track, s.queueSnapshot.length),
+        id: track.trackId > 0 ? track.trackId : dynamicEnqueueId--,
         title: track.title,
         artist: track.artist,
         album: null,
@@ -1531,7 +1566,11 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
       engineSingleton.insertNext(extTrack);
       const nextSnap = [...s.queueSnapshot];
       nextSnap.splice(insertIdx, 0, extTrack);
-      set({ queueSnapshot: nextSnap, queueLength: nextSnap.length });
+      const nextSrv = s.serverQueue.length > 0 ? [...s.serverQueue] : s.serverQueue;
+      if (s.serverQueue.length > 0) {
+        nextSrv.splice(Math.min(nextSrv.length, insertIdx), 0, track);
+      }
+      set({ queueSnapshot: nextSnap, queueLength: nextSnap.length, serverQueue: nextSrv });
       return;
     }
     if (s.engine === 'mpv') {
@@ -1565,10 +1604,16 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
         : index < s.queueIndex
           ? s.queueIndex - 1
           : s.queueIndex;
+      let nextSrv = s.serverQueue;
+      if (s.serverQueue.length > 0 && index < s.serverQueue.length) {
+        nextSrv = [...s.serverQueue];
+        nextSrv.splice(index, 1);
+      }
       set({
         queueSnapshot: nextSnap,
         queueLength: nextSnap.length,
         queueIndex: nextIdx,
+        serverQueue: nextSrv,
       });
       if (res.removedCurrent) syncFromEngine(engineSingleton);
       return;

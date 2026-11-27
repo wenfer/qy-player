@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Disc3, ListMusic, Music2, Search, User, AlertCircle } from 'lucide-react';
+import { Disc3, ListMusic, ListPlus, Music2, Search, User, AlertCircle } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
 import { formatDuration } from '../../utils/format';
@@ -57,6 +57,7 @@ const fmtDuration = (sec: number | null): string => formatDuration(sec, { forceM
 export default function SubsonicMusicBrowser({ server }: { server: SubsonicServerSummary }) {
   const addToast = useToastStore((s) => s.addToast);
   const playQueue = useMusicPlaybackStore((s) => s.playQueue);
+  const enqueueNext = useMusicPlaybackStore((s) => s.enqueueNext);
 
   const [tab, setTab] = useState<SubsonicTab>('albums');
   const [albums, setAlbums] = useState<SubsonicAlbumItem[]>([]);
@@ -196,24 +197,53 @@ export default function SubsonicMusicBrowser({ server }: { server: SubsonicServe
   const renderSongRows = (list: SubsonicSongItem[]) => (
     <div className="flex flex-col gap-0.5">
       {list.map((song, idx) => (
-        <button
+        <div
           key={song.id}
-          type="button"
-          onClick={() => void playSongList(list, song.id)}
-          className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-accent transition-colors text-left w-full focus-ring"
+          className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-accent transition-colors"
         >
-          <span className="text-xs text-muted-foreground w-5 text-right">{song.track ?? idx + 1}</span>
-          <Music2 size={13} className="text-muted-foreground flex-shrink-0" />
-          <span className="flex-1 min-w-0">
-            <span className="block text-xs truncate">{song.title}</span>
-            <span className="block text-[10px] text-muted-foreground truncate">
-              {[song.artist, song.album].filter(Boolean).join(' · ') || '未知歌手'}
+          <button
+            type="button"
+            onClick={() => void playSongList(list, song.id)}
+            className="flex items-center gap-2.5 flex-1 min-w-0 text-left focus-ring rounded"
+          >
+            <span className="text-xs text-muted-foreground w-5 text-right flex-shrink-0">{song.track ?? idx + 1}</span>
+            <Music2 size={13} className="text-muted-foreground flex-shrink-0" />
+            <span className="flex-1 min-w-0">
+              <span className="block text-xs truncate">{song.title}</span>
+              <span className="block text-[10px] text-muted-foreground truncate">
+                {[song.artist, song.album].filter(Boolean).join(' · ') || '未知歌手'}
+              </span>
             </span>
-          </span>
-          <span className="text-[10px] text-muted-foreground">
-            {fmtDuration(typeof song.duration === 'number' ? song.duration : null)}
-          </span>
-        </button>
+            <span className="text-[10px] text-muted-foreground flex-shrink-0">
+              {fmtDuration(typeof song.duration === 'number' ? song.duration : null)}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              enqueueNext({
+                trackId: 0,
+                sourceId: 0,
+                serverId: server.id,
+                provider: 'subsonic',
+                itemId: song.id,
+                title: song.title,
+                artist: song.artist ?? null,
+                albumartist: song.artist ?? null,
+                duration: song.duration ?? null,
+                path: '',
+                codec: song.suffix ?? null,
+                ...(song.coverUrl ? { coverUrl: song.coverUrl } : {}),
+              });
+              addToast('已加入下一首播放', 'info');
+            }}
+            aria-label={`下一首播放 ${song.title}`}
+            title="下一首播放"
+            className="p-1 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground focus-ring flex-shrink-0"
+          >
+            <ListPlus size={13} />
+          </button>
+        </div>
       ))}
     </div>
   );

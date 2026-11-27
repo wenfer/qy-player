@@ -81,6 +81,7 @@ describe('QYP4-019 external players & DLNA casting', () => {
         '--start=120',
         '--force-media-title=Movie Title',
         '--http-header-fields=Authorization: Basic abc',
+        '--',
         'https://emby.local/stream.mkv',
       ]);
 
@@ -104,7 +105,7 @@ describe('QYP4-019 external players & DLNA casting', () => {
       expect(result).toEqual({ ok: true, path: '/usr/bin/vlc', pid: 4321 });
       expect(spawnProc).toHaveBeenCalledWith(
         '/usr/bin/vlc',
-        ['--start-time=45', '--meta-title=Episode 1', 'https://jellyfin.local/v/1'],
+        ['--start-time=45', '--meta-title=Episode 1', '--', 'https://jellyfin.local/v/1'],
         { detached: true, stdio: 'ignore', windowsHide: true }
       );
       expect(unref).toHaveBeenCalledOnce();
@@ -116,6 +117,10 @@ describe('QYP4-019 external players & DLNA casting', () => {
         code: 'VALIDATION_FAILED',
       });
       expect(launchExternalPlayer({ playerId: 'vlc', url: 'http://a\nb' })).toMatchObject({
+        ok: false,
+        code: 'VALIDATION_FAILED',
+      });
+      expect(launchExternalPlayer({ playerId: 'mpv', url: '--script=/evil.lua' })).toMatchObject({
         ok: false,
         code: 'VALIDATION_FAILED',
       });

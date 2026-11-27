@@ -99,16 +99,16 @@ export class MpvProcessManager extends EventEmitter {
       '--fs=no',
       // 默认窗口化播放尺寸与自适应比例（参考主流播放器 IINA / PotPlayer / VLC 规范）：
       // 1. geometry=50%:50% 居中在屏幕中央显示
-      // 2. autofit=1920x1080 调大 50% 基准尺寸（由 1280x720 升至 1920x1080），按视频原生宽高比自适应充满
-      // 3. autofit-larger=95%x95% 屏幕防溢出保护，上限放宽至 95%（在笔记本视网膜屏与高分屏上充分舒展，实现真正扩大 50% 观影视野）
-      // 4. autofit-smaller=1600x900 扩大 50% 默认播放基准下限（由 1280x720 升至 1600x900，面积增大 56%），确保低清与高分视频均拥有沉浸窗口尺寸
+      // 2. autofit=1920x1080 调大基准尺寸，按视频原生宽高比自适应充满
+      // 3. autofit-larger=95%x95% 屏幕防溢出保护，上限放宽至 95%（在视网膜屏与高分屏上舒展观影视野）
+      // 4. autofit-smaller=854x480 播放基准下限（480p 16:9），兼顾低清视频沉浸感与 768p/800p 老旧低分屏防溢出
       // 5. auto-window-resize=yes 开始播放或切换不同分辨率/比例视频时，自适应调整窗口大小
       // 6. keepaspect-window=yes 强制窗口比例与视频画面比例完全一致（杜绝黑边，实现自适应比例）
       // 7. hidpi-window-scale=yes 在 macOS Retina / 高分屏上以逻辑点阵适配，防止高分屏下窗口微小
       '--geometry=50%:50%',
       '--autofit=1920x1080',
       '--autofit-larger=95%x95%',
-      '--autofit-smaller=1600x900',
+      '--autofit-smaller=854x480',
       '--auto-window-resize=yes',
       '--keepaspect-window=yes',
       '--hidpi-window-scale=yes',
@@ -132,14 +132,6 @@ export class MpvProcessManager extends EventEmitter {
       '--cache-pause-wait=1',
       '--cache-pause-initial=no',
       '--user-agent=QYPlayer/1.5.11 (MPV; Linux/Darwin/Windows)',
-      // 动态色调映射与广色域管理配置：
-      // 1. tone-mapping=auto 自动根据显示设备能力执行动态色调映射，防止 HDR 过曝或发暗
-      // 2. gamut-mapping-mode=auto 自动映射广色域（DCI-P3 / BT.2020 到屏幕色域）
-      // 3. target-colorspace-hint=yes 向现代显示系统提示真实色彩空间，由系统色彩管理保真
-      // 注：不要硬编码 --vo=gpu-next，避免破坏老版本 Linux（Deepin 20.9 glibc 2.28）与 macOS 默认的 libmpv 原生视频输出
-      '--tone-mapping=auto',
-      '--gamut-mapping-mode=auto',
-      '--target-colorspace-hint=yes',
       ...(existsSync(configDir) ? [`--config-dir=${configDir}`] : []),
       ...(existsSync(fontsDir) ? [`--sub-fonts-dir=${fontsDir}`] : []),
       hasUosc ? '--osc=no' : '--osc',

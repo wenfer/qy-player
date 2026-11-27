@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Loader2, Film, AlertCircle, Play, Search, Star, Tv, Clapperboard, CheckSquare, ArrowUpDown, LayoutGrid, List } from 'lucide-react';
+import { ChevronLeft, Loader2, Film, AlertCircle, Play, Search, Star, Tv, Clapperboard, CheckSquare, ArrowUpDown, LayoutGrid, List, Check, MoreHorizontal } from 'lucide-react';
 import PosterCard from '../../components/PosterCard';
 import PosterSkeleton from '../../components/Skeleton/PosterSkeleton';
 import CardContextMenu from '../../components/CardContextMenu';
@@ -1297,22 +1297,52 @@ export default function LibraryBrowse() {
         <>
           {viewMode === 'list' ? (
             <div className="flex flex-col gap-2" data-testid="library-list-view">
-              {items.map((item) => {
+              {items.map((item, idx) => {
                 const specText = [item.resolution, item.hdr].filter(Boolean).join(' · ');
+                const isSelected = selectedIds.has(item.id);
                 return (
                   <div
                     key={item.id}
                     role="button"
                     tabIndex={0}
-                    onClick={() => handleItemClick(item)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
+                    onClick={(e) => {
+                      if (batchMode) {
+                        handleSelectToggle(idx, item.id, e.shiftKey);
+                      } else {
                         handleItemClick(item);
                       }
                     }}
-                    className="flex items-center gap-3 p-2.5 bg-card border border-border rounded-lg hover:border-primary/40 transition-colors cursor-pointer focus-ring"
+                    onContextMenu={(e) => {
+                      if (batchMode) return;
+                      e.preventDefault();
+                      setContextMenu({ item, x: e.clientX, y: e.clientY });
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        if (batchMode) {
+                          handleSelectToggle(idx, item.id, e.shiftKey);
+                        } else {
+                          handleItemClick(item);
+                        }
+                      }
+                    }}
+                    className={`flex items-center gap-3 p-2.5 bg-card border rounded-lg transition-colors cursor-pointer focus-ring ${
+                      batchMode && isSelected ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40'
+                    }`}
                   >
+                    {batchMode && (
+                      <span
+                        aria-hidden="true"
+                        className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 ${
+                          isSelected
+                            ? 'bg-primary border-primary text-primary-foreground'
+                            : 'border-muted-foreground/50 bg-background'
+                        }`}
+                      >
+                        {isSelected && <Check size={12} />}
+                      </span>
+                    )}
                     <div className="w-10 h-14 rounded overflow-hidden bg-muted flex-shrink-0 flex items-center justify-center">
                       {item.imageUrl ? (
                         <img src={item.imageUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
@@ -1337,17 +1367,33 @@ export default function LibraryBrowse() {
                         )}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handlePlayClick(item);
-                      }}
-                      aria-label={`播放 ${item.name}`}
-                      className="p-2 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground transition-colors focus-ring flex-shrink-0"
-                    >
-                      <Play size={14} fill="currentColor" />
-                    </button>
+                    {!batchMode && (
+                      <div className="flex items-center gap-1 flex-shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlePlayClick(item);
+                          }}
+                          aria-label={`播放 ${item.name}`}
+                          className="p-2 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground transition-colors focus-ring"
+                        >
+                          <Play size={14} fill="currentColor" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setContextMenu({ item, x: rect.left, y: rect.bottom + 4 });
+                          }}
+                          aria-label={`更多操作 ${item.name}`}
+                          className="p-2 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground transition-colors focus-ring"
+                        >
+                          <MoreHorizontal size={14} />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}

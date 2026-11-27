@@ -86,11 +86,15 @@ import {
   createSubsonicStore,
   SubsonicClient,
 } from '../modules/music-source/subsonic-client';
-import { buildStreamUrl } from '../modules/playback-engine/stream-protocol';
+import {
+  buildAssetStreamUrl,
+  parseStreamUrl,
+} from '../modules/playback-engine/stream-protocol';
 import { OfflineDownloadManager } from '../modules/downloads/download-manager';
 import { TraktSyncService } from '../modules/sync/trakt-service';
 import { DoubanExperimentalProvider } from '../plugins/douban/provider';
 import {
+  assertSafePublicHttpUrl,
   executeCustomSourceAction,
   type CustomMusicSourceScript,
 } from '../modules/music-source/custom-source-sandbox';
@@ -131,6 +135,7 @@ import {
   listPan115Tree,
   listWebDavTree,
   searchOpenListMounts,
+  searchOpenListTree,
   searchPan115Tree,
 } from '../modules/remote-mounts/tree-service';
 import type { SourceAdapter } from '../modules/library-sources/types';
@@ -364,6 +369,13 @@ export interface IpcHandlerDeps {
    * 未注入时自查一份（测试/独立启动场景）。
    */
   streamRoutes?: StreamRouteCache;
+  /** 静态资源路由池（Subsonic 封面 / Trickplay 雪碧图），与音频池隔离防 LRU 驱逐。 */
+  assetRoutes?: StreamRouteCache;
+}
+
+let notifyPressureToPlayer: ((pressure: 'normal' | 'busy' | 'critical') => void) | null = null;
+export function syncResourcePressureToActivePlayer(pressure: 'normal' | 'busy' | 'critical'): void {
+  notifyPressureToPlayer?.(pressure);
 }
 
 export function registerIpcHandlers(
@@ -390,6 +402,8 @@ export function registerIpcHandlers(
   // qy-stream 路由表（QYP3-037）：可重复读取（一首歌多次 Range 请求），
   // 与 mpv 用的单次消费 streamHeaders 是两套语义。
   const streamRoutes: StreamRouteCache = deps.streamRoutes ?? createStreamRouteCache();
+  const assetRoutes: StreamRouteCache =
+    deps.assetRoutes ?? createStreamRouteCache({ maxEntries: 512, ttlMs: 2 * 60 * 60 * 1000 });
 
   // QYP3-019：歌词缓存目录（扫描期从标签透传落盘，人工可编辑 → 受保护）
   const lyricsDir = join(app.getPath('userData'), 'lyrics');
@@ -751,6 +765,18 @@ export function registerIpcHandlers(
 
   // 纯听剧省电模式（QYP4-016）：动态切换视频渲染 vid=no/auto，保持音频与 10s 进度同步
   let audioOnlyVideoMode = false;
+  const resetAudioOnlyVideoMode = (): void => {
+    if (!audioOnlyVideoMode) return;
+    audioOnlyVideoMode = false;
+    const win = getMainWindow?.();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(IPC_CHANNELS.PLAYER.ON_AUDIO_ONLY_CHANGE, { active: false, title: null });
+    }
+  };
+  player.on('eof', resetAudioOnlyVideoMode);
+  player.on('disconnect', resetAudioOnlyVideoMode);
+  player.on('crashed', resetAudioOnlyVideoMode);
+
   const setAudioOnlyVideoMode = async (enabled: boolean): Promise<boolean> => {
     const snap = playbackStateManager?.getMediaSnapshot();
     if (enabled && (!player.isReady() || isMpvMusicActive() || !snap)) {
@@ -1591,15 +1617,8 @@ export function registerIpcHandlers(
         if (input.provider === 'openlist') {
           const mount = remoteMountStore.get(input.sourceId);
           if (!mount) return err('NOT_FOUND', 'OpenList 挂载不存在');
-          const cards = await searchOpenListMounts([mount], secretStore, input.keyword.trim());
           return ok(
-            cards.map((c) => ({
-              name: c.title,
-              path: c.ref.itemId,
-              isDir: false,
-              kind: 'video' as const,
-              size: 0,
-            }))
+            await searchOpenListTree(mount, secretStore, input.keyword.trim(), input.dirPath ?? '/')
           );
         }
         if (input.provider === '115') {
@@ -1876,13 +1895,6 @@ export function registerIpcHandlers(
 
   // Player handlers
   /**
-   * af / replaygain 都是跨 loadfile 持久的 mpv 属性：音乐加载时设过，视频加载
-   * 就必须复位。这个标记的语义是**"音乐链路动过"**，不是"af 现在非空"——
-   * 用户把音效拖回全直通（af 变成空链）之后 `replaygain` 可能还挂着，按 af
-   * 是否为空来判定会把 ReplayGain 漏到视频上（音量莫名被改）。
-   */
-  let musicChainApplied = false;
-  /**
    * loadfile 时设下的 ReplayGain（QYP3-068v）。音效热更新要原样带回去——
    * `applyMusicAudioChain` 收到 null 会顺手设 `replaygain=no`，等于调一次
    * 音效就把用户的 ReplayGain 关了。
@@ -1894,14 +1906,12 @@ export function registerIpcHandlers(
   // 错误分支，独立成单元才有用例）。这里只负责门禁与 mpv 调用。
   const MPV_AF_DEBOUNCE_MS = 120;
   const afHot = createAfHotUpdate(MPV_AF_DEBOUNCE_MS, (chain) => {
-    musicChainApplied = true;
     void player.applyMusicAudioChain(chain, lastMusicReplayGain);
   });
 
   /** 视频加载：把音乐留下的 af / replaygain 一起复位（afHot 也一起归零）。 */
   const clearMusicChain = async (nextAf = ''): Promise<void> => {
     afHot.reset();
-    musicChainApplied = false;
     await player.applyMusicAudioChain(nextAf, null).catch(() => {});
   };
 
@@ -1917,9 +1927,7 @@ export function registerIpcHandlers(
   const applyVideoTuningToMpv = async (): Promise<void> => {
     const tuning = readVideoTuning();
     const videoAf = videoAudioFilterFromMode(tuning.videoAudioFx);
-    if (musicChainApplied || videoAf) {
-      await clearMusicChain(videoAf);
-    }
+    await clearMusicChain(videoAf);
     const colorPreset = normalizeColorFilterPreset(decodeConfigValue(storage.getConfig('playback.colorPreset')));
     const rotate = normalizeVideoRotate(decodeConfigValue(storage.getConfig('playback.videoRotate')));
     const hflip = decodeConfigValue(storage.getConfig('playback.videoHflip')) === true;
@@ -2047,6 +2055,28 @@ export function registerIpcHandlers(
             updated.playSessionId ?? undefined,
             updated.serverId
           );
+          if (updated.serverId && updated.playSessionId) {
+            try {
+              const binding = bindServerById(storage, secretStore, updated.serverId);
+              const client = createClient({
+                type: binding.type,
+                baseUrl: binding.baseUrl,
+                apiKey: binding.apiKey,
+                userId: binding.userId,
+              });
+              const curPreset = getQualityPreset(updated.qualityPreset);
+              void client
+                .reportPlayingStart(
+                  updated.mediaId,
+                  updated.mediaSourceId || updated.mediaId,
+                  updated.playSessionId,
+                  curPreset.mode === 'transcode' ? 'Transcode' : 'DirectPlay'
+                )
+                .catch(() => {});
+            } catch {
+              // 静默：上报失败不阻塞切流
+            }
+          }
           const mediaTitle = formatMediaTitle(updated.mediaContext, url);
           await player.loadFile(url, posSec, httpHeaders, mediaTitle);
         },
@@ -2607,7 +2637,7 @@ export function registerIpcHandlers(
       activeDanmakuComments = [];
       activeDanmakuLabel = null;
       void player.sendScriptMessage('qy-danmaku-clear');
-      // 音乐会话复位视频调色/变换/倍速属性
+      // 音乐会话复位视频调色/变换/倍速及声道属性（防止与视频直通/下混串扰）
       for (const [k, v] of Object.entries({
         speed: 1,
         'video-rotate': 0,
@@ -2617,6 +2647,8 @@ export function registerIpcHandlers(
         contrast: 0,
         saturation: 0,
         gamma: 0,
+        'audio-channels': 'auto-safe',
+        'audio-spdif': '',
       })) {
         void player.setProperty(k, v).catch(() => {});
       }
@@ -2646,7 +2678,16 @@ export function registerIpcHandlers(
     // Real headers never cross the IPC boundary: the renderer hands back the
     // opaque session id it received from GET_STREAM_URL.
     const stashedHeaders = streamSessionId ? streamHeaders.take(streamSessionId) : undefined;
-    const effectiveHeaders = stashedHeaders ?? httpHeaders;
+    const streamRouteId = parseStreamUrl(path);
+    const resolvedStreamRoute = streamRouteId ? streamRoutes.get(streamRouteId) : undefined;
+    const effectivePath = resolvedStreamRoute ? resolvedStreamRoute.url : path;
+    const routeHeaderStr = resolvedStreamRoute
+      ? Object.entries(resolvedStreamRoute.headers)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join('\n')
+      : undefined;
+    const effectiveHeaders =
+      [stashedHeaders ?? httpHeaders, routeHeaderStr].filter(Boolean).join('\n') || undefined;
 
     // 离线频谱（QYP3-050）：只有"音乐且走 mpv"才需要（renderer 引擎有实时频谱）。
     // 这里复用**同一份** URL 与认证头——绝不再 take 一次 streamHeaders（单次
@@ -2659,7 +2700,7 @@ export function registerIpcHandlers(
         // 时间轴建，渲染层才能直接用播放进度索引。
         musicSpectrum?.setCurrent({
           mediaId: `${mediaContext?.mediaType ?? 'local'}:${mediaContext?.mediaId ?? path}`,
-          url: path,
+          url: effectivePath,
           headers: effectiveHeaders,
         });
       }
@@ -2669,20 +2710,36 @@ export function registerIpcHandlers(
     }
 
     // Determine if this is a local file
-    const isLocal = isLocalFilePath(path);
+    const isLocal = isLocalFilePath(effectivePath);
 
     if (isLocal) {
-      // Ensure local_media record exists
-      const title = extractTitleFromPath(path);
-      storage.upsertLocalMedia({ path, title });
-      const localMedia = storage.getLocalMediaByPath(path);
-      const localMediaId = localMedia?.id;
+      const isOfflineOnlineItem =
+        mediaContext?.mediaType === 'jellyfin' || mediaContext?.mediaType === 'emby';
+      const title = mediaContext?.title || extractTitleFromPath(effectivePath);
+      const trackMediaType = isOfflineOnlineItem ? mediaContext.mediaType! : 'local';
+      const trackMediaId = isOfflineOnlineItem && mediaContext.mediaId ? mediaContext.mediaId : effectivePath;
+      let localMediaId: number | undefined;
+      if (!isOfflineOnlineItem) {
+        storage.upsertLocalMedia({ path: effectivePath, title });
+        localMediaId = storage.getLocalMediaByPath(effectivePath)?.id;
+      }
 
-      // Set current media for progress tracking
-      playbackStateManager!.setCurrentMedia('local', path, title, undefined, localMediaId);
+      // Set current media for progress tracking (离线优先命中在线条目时保留原在线键，统一进度与历史)
+      playbackStateManager!.setCurrentMedia(
+        trackMediaType,
+        trackMediaId,
+        title,
+        mediaContext?.seriesName,
+        localMediaId,
+        mediaContext?.seasonNumber,
+        mediaContext?.episodeNumber,
+        mediaContext?.mediaSourceId,
+        undefined,
+        mediaContext?.serverId
+      );
 
       // Query resume position
-      const resumePosition = playbackStateManager!.getResumePosition('local', path);
+      const resumePosition = playbackStateManager!.getResumePosition(trackMediaType, trackMediaId);
       // Explicit 0 = 从头播放（§12.1：不清历史、不回退旧位置）；
       // undefined = 未指定 → 走续播解析。
       const finalPosition = startPosition !== undefined
@@ -2695,16 +2752,22 @@ export function registerIpcHandlers(
         hasPrev: (mediaContext as any)?.hasPrev,
         hasNext: (mediaContext as any)?.hasNext,
       };
-      const mediaTitle = formatMediaTitle(mediaContext, path);
+      const mediaTitle = formatMediaTitle(mediaContext, effectivePath);
       activeVideoSession = null;
       if (!audioChain) {
         qosMetrics.markLoadStart();
         qosMetrics.recordPlaybackProfile({ transcode: false, hwdec });
       }
-      await player.loadFile(path, finalPosition, effectiveHeaders, mediaTitle, episodeNav);
+      await player.loadFile(effectivePath, finalPosition, effectiveHeaders, mediaTitle, episodeNav);
       // Auto-next dedupe anchor only after the load actually succeeded
       // (a failed loadfile must not re-point the eof gate).
-      autoNext.markLoaded({ mediaType: 'local', mediaId: path });
+      autoNext.markLoaded({
+        mediaType: trackMediaType,
+        mediaId: trackMediaId,
+        seriesName: mediaContext?.seriesName ?? null,
+        seasonNumber: mediaContext?.seasonNumber ?? null,
+        episodeNumber: mediaContext?.episodeNumber ?? null,
+      });
       // QYP2-021: attach sidecar/imported subtitles (catalog items only).
       // sub-add before mpv's file-loaded event fails on 0.29, so wait for
       // it first; on timeout attempt once anyway (best-effort, per-track
@@ -2715,13 +2778,13 @@ export function registerIpcHandlers(
         } catch {
           // Timeout fallback: attempt subtitle attachment once regardless
         }
-        await injectAttachedSubtitles(player, catalogRepo, 'local', path).catch(() => {});
+        await injectAttachedSubtitles(player, catalogRepo, 'local', effectivePath).catch(() => {});
         if (!audioChain) {
           suppressTrackRecordUntil = Date.now() + 1200;
           await applySeriesTrackPreferences(player, trackPrefStore, activePreferenceScope).catch(() => {});
           void autoLoadDanmakuForVideo(
-            { ...mediaContext, mediaType: 'local', mediaId: path, title: mediaContext?.title ?? title },
-            path
+            { ...mediaContext, mediaType: trackMediaType, mediaId: trackMediaId, title: mediaContext?.title ?? title },
+            effectivePath
           );
         }
       })();
@@ -2729,11 +2792,17 @@ export function registerIpcHandlers(
       // Online streaming: key progress by the ITEM id (not the stream URL,
       // which differs between direct/transcode and would split the record)
       const mediaType = mediaContext?.mediaType || 'jellyfin';
-      const mediaId = mediaContext?.mediaId || path;
+      const mediaId = mediaContext?.mediaId || effectivePath;
       // 服务端播放会话：起播先报告 Sessions/Playing，Progress/Stopped
       // 携带同一 PlaySessionId 才会被 Emby/Jellyfin 接受（缺失 → 400，
-      // UserData 永不更新——实测教训）。
-      const playSessionId = randomUUID();
+      // UserData 永不更新——实测教训）。优先复用 URL 中已签发的 PlaySessionId。
+      let playSessionId: string = randomUUID();
+      try {
+        const parsedSession = new URL(effectivePath).searchParams.get('PlaySessionId');
+        if (parsedSession) playSessionId = parsedSession;
+      } catch {
+        // ignore
+      }
       playbackStateManager!.setCurrentMedia(
         mediaType,
         mediaId,
@@ -2813,7 +2882,7 @@ export function registerIpcHandlers(
           hwdec,
         });
       }
-      await player.loadFile(path, finalPosition, effectiveHeaders, mediaTitle, episodeNav);
+      await player.loadFile(effectivePath, finalPosition, effectiveHeaders, mediaTitle, episodeNav);
       // Auto-next anchor after successful load (same rule as local).
       autoNext.markLoaded({
         mediaType,
@@ -2864,12 +2933,19 @@ export function registerIpcHandlers(
                   const itemDetails = await srvClient.getItemDetails(mediaId);
                   await injectServerChaptersIfMissing(player, itemDetails.Chapters);
                   const tp = extractBestTrickplayInfo(itemDetails, mediaContext?.mediaSourceId);
-                  const videoStream = itemDetails.MediaSources?.[0]?.MediaStreams?.find((s) => s.Type === 'Video');
+                  const chosenMs =
+                    (mediaContext?.mediaSourceId
+                      ? itemDetails.MediaSources?.find((m) => m.Id === mediaContext.mediaSourceId)
+                      : undefined) ?? itemDetails.MediaSources?.[0];
+                  const videoStream = chosenMs?.MediaStreams?.find((s) => s.Type === 'Video');
+                  activeRemoteStreamHeight = videoStream?.Height;
+                  activeHasTrickplay = Boolean(tp);
                   const suppressThumb = shouldThrottleThumbfast({
                     pressure: getResourcePressure(),
                     isRemote: true,
-                    streamHeight: videoStream?.Height,
-                    hasTrickplay: Boolean(tp),
+                    streamHeight: activeRemoteStreamHeight,
+                    hasTrickplay: activeHasTrickplay,
+                    trickplayRendererActive: false,
                   });
                   await player.sendScriptMessage('qy-thumbfast-suppress', suppressThumb ? '1' : '0');
                 }
@@ -3080,6 +3156,7 @@ export function registerIpcHandlers(
         // 先收尾保存（final=true，服务端走 Stopped）再清媒体上下文——
         // mpv 已无播放，10s 定时器不能再对旧媒体反复保存
         await player.stop();
+        resetAudioOnlyVideoMode();
         playbackStateManager?.saveProgressNow();
         playbackStateManager?.clearCurrentMedia();
         break;
@@ -3565,7 +3642,22 @@ export function registerIpcHandlers(
     serverItemsCache.set(key, items);
   };
 
+  let activeRemoteStreamHeight: number | undefined;
+  let activeHasTrickplay = false;
+  notifyPressureToPlayer = (pressure) => {
+    if (!player.isReady() || isMpvMusicActive() || !activeVideoSession) return;
+    const suppress = shouldThrottleThumbfast({
+      pressure,
+      isRemote: true,
+      streamHeight: activeRemoteStreamHeight,
+      hasTrickplay: activeHasTrickplay,
+      trickplayRendererActive: false,
+    });
+    void player.sendScriptMessage('qy-thumbfast-suppress', suppress ? '1' : '0');
+  };
+
   // Online handlers
+  const trickplayRouteIds = new Map<string, string>();
   ipcMain.handle(
     IPC_CHANNELS.ONLINE.GET_TRICKPLAY,
     async (_event, serverId: number, itemId: string, positionSec = 0, mediaSourceId?: string) => {
@@ -3589,9 +3681,22 @@ export function registerIpcHandlers(
           itemId,
           info,
           positionSec,
-          apiKey: binding.apiKey,
         });
-        return ok({ info, ...tile });
+        const cacheKey = `tp:${binding.id}:${itemId}:${info.width}:${tile.tileIndex}`;
+        let routeId = trickplayRouteIds.get(cacheKey);
+        if (!routeId) {
+          if (trickplayRouteIds.size >= 256) {
+            const oldest = trickplayRouteIds.keys().next().value;
+            if (oldest !== undefined) trickplayRouteIds.delete(oldest);
+          }
+          routeId = randomUUID();
+          trickplayRouteIds.set(cacheKey, routeId);
+        }
+        assetRoutes.put(routeId, {
+          url: tile.url,
+          headers: { 'X-Emby-Token': binding.apiKey },
+        });
+        return ok({ info, ...tile, url: buildAssetStreamUrl(routeId) });
       } catch (e) {
         return err('NETWORK_ERROR', e instanceof Error ? e.message : '获取 Trickplay 预览失败');
       }
@@ -3992,11 +4097,30 @@ export function registerIpcHandlers(
         return err('VALIDATION_FAILED', '缺少 DLNA 设备或媒体地址');
       }
       try {
+        const cleanUrl = input.url.trim();
+        if (!/^https?:\/\//i.test(cleanUrl)) {
+          const knownLocal = Boolean(storage.getLocalMediaByPath(cleanUrl));
+          const knownDownload = Boolean(
+            db
+              .prepare(`SELECT 1 FROM offline_downloads WHERE file_path = ? AND status = 'completed' LIMIT 1`)
+              .get(cleanUrl)
+          );
+          const knownCatalog = Boolean(
+            db
+              .prepare(
+                `SELECT 1 FROM media_files f JOIN library_sources s ON s.id = f.source_id WHERE s.kind = 'local' AND (s.root || '/' || f.relative_path) = ? LIMIT 1`
+              )
+              .get(cleanUrl)
+          );
+          if (!knownLocal && !knownDownload && !knownCatalog) {
+            return err('VALIDATION_FAILED', '仅允许投屏媒体库或离线下载中的受管本地文件');
+          }
+        }
         const stashedHeaders = input.streamSessionId ? streamHeaders.take(input.streamSessionId) : undefined;
         const headersRecord = headerLinesToRecord(
           stashedHeaders ? stashedHeaders.split(/\r?\n/).filter(Boolean) : undefined
         );
-        const mediaUrl = await dlnaMediaRelay.expose({ url: input.url.trim(), headers: headersRecord });
+        const mediaUrl = await dlnaMediaRelay.expose({ url: cleanUrl, headers: headersRecord });
         await castToDlnaDevice({
           controlUrl: input.controlUrl,
           mediaUrl,
@@ -4028,12 +4152,22 @@ export function registerIpcHandlers(
 
   // ---- QYP4-020: Subsonic / OpenSubsonic (Navidrome) ----
   const subsonicStore = createSubsonicStore(db, secretStore);
-  const proxySubsonicCover = (client: SubsonicClient, coverId?: string): string | undefined => {
+  const subsonicCoverRouteIds = new Map<string, string>();
+  const proxySubsonicCover = (serverId: number, client: SubsonicClient, coverId?: string): string | undefined => {
     const upstream = client.getCoverArtUrl(coverId, 320);
     if (!upstream) return undefined;
-    const routeId = randomUUID();
-    streamRoutes.put(routeId, { url: upstream, headers: {} });
-    return buildStreamUrl(routeId);
+    const key = `${serverId}:${coverId ?? ''}`;
+    let routeId = subsonicCoverRouteIds.get(key);
+    if (!routeId) {
+      if (subsonicCoverRouteIds.size >= 512) {
+        const oldest = subsonicCoverRouteIds.keys().next().value;
+        if (oldest !== undefined) subsonicCoverRouteIds.delete(oldest);
+      }
+      routeId = randomUUID();
+      subsonicCoverRouteIds.set(key, routeId);
+    }
+    assetRoutes.put(routeId, { url: upstream, headers: {} });
+    return buildAssetStreamUrl(routeId);
   };
 
   ipcMain.handle(IPC_CHANNELS.SUBSONIC.LIST_SERVERS, () => {
@@ -4107,7 +4241,7 @@ export function registerIpcHandlers(
       return ok(
         list.map((a) => ({
           ...a,
-          coverUrl: proxySubsonicCover(client, a.coverArt ?? a.id),
+          coverUrl: proxySubsonicCover(serverId, client, a.coverArt ?? a.id),
         }))
       );
     } catch (e) {
@@ -4122,7 +4256,7 @@ export function registerIpcHandlers(
       return ok(
         list.map((s) => ({
           ...s,
-          coverUrl: proxySubsonicCover(client, s.coverArt ?? s.albumId),
+          coverUrl: proxySubsonicCover(serverId, client, s.coverArt ?? s.albumId),
         }))
       );
     } catch (e) {
@@ -4137,7 +4271,7 @@ export function registerIpcHandlers(
       return ok(
         list.map((ar) => ({
           ...ar,
-          coverUrl: proxySubsonicCover(client, ar.coverArt ?? ar.id),
+          coverUrl: proxySubsonicCover(serverId, client, ar.coverArt ?? ar.id),
         }))
       );
     } catch (e) {
@@ -4152,7 +4286,7 @@ export function registerIpcHandlers(
       return ok(
         list.map((s) => ({
           ...s,
-          coverUrl: proxySubsonicCover(client, s.coverArt ?? s.albumId),
+          coverUrl: proxySubsonicCover(serverId, client, s.coverArt ?? s.albumId),
         }))
       );
     } catch (e) {
@@ -4179,7 +4313,7 @@ export function registerIpcHandlers(
         return ok(
           list.map((s) => ({
             ...s,
-            coverUrl: proxySubsonicCover(client, s.coverArt ?? s.albumId),
+            coverUrl: proxySubsonicCover(serverId, client, s.coverArt ?? s.albumId),
           }))
         );
       } catch (e) {
@@ -4195,11 +4329,11 @@ export function registerIpcHandlers(
       return ok({
         songs: result.songs.map((s) => ({
           ...s,
-          coverUrl: proxySubsonicCover(client, s.coverArt ?? s.albumId),
+          coverUrl: proxySubsonicCover(serverId, client, s.coverArt ?? s.albumId),
         })),
         albums: result.albums.map((a) => ({
           ...a,
-          coverUrl: proxySubsonicCover(client, a.coverArt ?? a.id),
+          coverUrl: proxySubsonicCover(serverId, client, a.coverArt ?? a.id),
         })),
         artists: result.artists,
       });
@@ -4324,7 +4458,15 @@ export function registerIpcHandlers(
 
   // ---- QYP4-024: Trakt 观影实时同步 ----
   const traktSync = new TraktSyncService(storage, secretStore);
-  const traktProviderCache = new Map<string, { year?: number; providerIds?: Record<string, string | undefined> }>();
+  const traktProviderCache = new Map<
+    string,
+    {
+      year?: number;
+      providerIds?: Record<string, string | undefined>;
+      seriesProviderIds?: Record<string, string | undefined>;
+      episodeProviderIds?: Record<string, string | undefined>;
+    }
+  >();
   playbackStateManager.setOnTraktScrobble(async (action, snap) => {
     const status = traktSync.getStatus();
     if (!status.enabled || !status.connected) return;
@@ -4339,10 +4481,38 @@ export function registerIpcHandlers(
           userId: binding.userId,
         });
         const details = await client.getItemDetails(snap.mediaId);
-        extra = {
-          year: details?.ProductionYear,
-          providerIds: (details as { ProviderIds?: Record<string, string | undefined> } | undefined)?.ProviderIds,
-        };
+        const rawIds = (details as { ProviderIds?: Record<string, string | undefined> } | undefined)?.ProviderIds;
+        const seriesId = (details as { SeriesId?: string } | undefined)?.SeriesId;
+        let seriesProviderIds: Record<string, string | undefined> | undefined;
+        if (seriesId) {
+          const seriesCacheKey = `series:${seriesId}`;
+          const cachedSeries = traktProviderCache.get(seriesCacheKey);
+          if (cachedSeries) {
+            seriesProviderIds = cachedSeries.seriesProviderIds;
+          } else {
+            try {
+              const seriesDetails = await client.getItemDetails(seriesId);
+              seriesProviderIds = (seriesDetails as { ProviderIds?: Record<string, string | undefined> } | undefined)
+                ?.ProviderIds;
+              traktProviderCache.set(seriesCacheKey, { seriesProviderIds });
+            } catch {
+              // ignore series lookup failure
+            }
+          }
+        }
+        const isEpisode = Boolean(
+          snap.seriesName || (snap.seasonNumber !== undefined && snap.episodeNumber !== undefined)
+        );
+        extra = isEpisode
+          ? {
+              year: details?.ProductionYear,
+              seriesProviderIds,
+              episodeProviderIds: rawIds,
+            }
+          : {
+              year: details?.ProductionYear,
+              providerIds: rawIds,
+            };
         if (traktProviderCache.size > 64) {
           const oldest = traktProviderCache.keys().next().value;
           if (oldest !== undefined) traktProviderCache.delete(oldest);
@@ -4363,6 +4533,8 @@ export function registerIpcHandlers(
         episodeNumber: snap.episodeNumber,
         year: extra?.year,
         providerIds: extra?.providerIds,
+        seriesProviderIds: extra?.seriesProviderIds,
+        episodeProviderIds: extra?.episodeProviderIds,
       },
       snap.progressPercent
     );
@@ -4494,7 +4666,20 @@ export function registerIpcHandlers(
     if (!script) return err('NOT_FOUND', '脚本不存在');
     if (!script.enabled) return err('UNAVAILABLE', '自定义音源未启用');
     const res = await executeCustomSourceAction(script.code, 'resolveUrl', [String(songId ?? '')]);
-    return res.ok ? ok(res.result) : err('UNAVAILABLE', res.error);
+    if (!res.ok) return err('UNAVAILABLE', res.error);
+    const rawUrl =
+      typeof res.result === 'string'
+        ? res.result
+        : res.result && typeof res.result === 'object' && typeof (res.result as { url?: unknown }).url === 'string'
+          ? (res.result as { url: string }).url
+          : '';
+    if (!rawUrl) return err('UNAVAILABLE', '自定义音源未返回有效播放地址');
+    try {
+      await assertSafePublicHttpUrl(rawUrl);
+    } catch (e) {
+      return err('VALIDATION_FAILED', e instanceof Error ? e.message : '自定义音源返回了非法播放地址');
+    }
+    return ok(res.result);
   });
 
   registerCatalogHandlers(db, secretStore, catalogRepo);

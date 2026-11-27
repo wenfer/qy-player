@@ -2,7 +2,13 @@ import { app, BrowserWindow, ipcMain, Menu, nativeTheme, protocol, screen } from
 import { resolve } from 'path';
 import { existsSync } from 'fs';
 import { PlayerCore } from './modules/player-core';
-import { registerIpcHandlers, playbackStateManager, cancelMusicSpectrum, stopDlnaRelay } from './ipc';
+import {
+  registerIpcHandlers,
+  playbackStateManager,
+  cancelMusicSpectrum,
+  stopDlnaRelay,
+  syncResourcePressureToActivePlayer,
+} from './ipc';
 import { closeDatabase, getDatabase, createStorage } from './modules/storage/db';
 import { decodeConfigValue } from './modules/storage/config-value';
 import { createTray, destroyTray } from './modules/ui-shell/tray';
@@ -265,13 +271,14 @@ app.whenReady().then(() => {
   // qy-stream 路由表：注册协议与 IPC 解析器必须共用同一实例（解析时写入、
   // 协议处理器读取），所以在这里建好再分别注入。
   const streamRoutes = createStreamRouteCache();
+  const assetRoutes = createStreamRouteCache({ maxEntries: 512, ttlMs: 2 * 60 * 60 * 1000 });
 
-  registerIpcHandlers(player, () => mainWindow, { streamRoutes });
+  registerIpcHandlers(player, () => mainWindow, { streamRoutes, assetRoutes });
 
   // qy-stream://audio/<opaqueId> 代理（QYP3-037）：服务器/WebDAV 音频直链
   // 需要认证，渲染层无法注入请求头；这里由主进程按 Range 转发并注入认证头，
   // 让这些音源也能走渲染层 Web Audio 引擎（真频谱/真波形/均衡器）。
-  registerStreamProtocol({ routes: streamRoutes });
+  registerStreamProtocol({ routes: streamRoutes, assetRoutes });
 
   // qy-file:// 协议（QYP3-005/010，Electron 21 registerFileProtocol）：
   //   covers/<name> → coversDir 内的封面文件（白名单正则 + 包含校验）
@@ -369,6 +376,7 @@ app.whenReady().then(() => {
   // 系统资源压力采样（QYP3-036）：性能保护据此降低频谱刷新，CPU 紧张时把
   // 资源让给音频解码。只在压力档变化时推送，渲染层拿不到也不影响播放。
   startResourceGuard((pressure) => {
+    syncResourcePressureToActivePlayer(pressure);
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.RESOURCE.ON_PRESSURE, pressure);
     }

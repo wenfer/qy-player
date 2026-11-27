@@ -160,12 +160,17 @@ describe('QYP4-023 OfflineDownloadManager & offline-first playback resolver', ()
     });
 
     manager.enqueue([
-      { ref: { provider: 'emby', serverId: 1, itemId: 'e1' }, title: 'E1' },
+      {
+        ref: { provider: 'emby', serverId: 1, itemId: 'e1' },
+        title: 'E1',
+        mediaSourceId: 'ms-1080-h264',
+      },
       { ref: { provider: 'emby', serverId: 1, itemId: 'e2' }, title: 'E2' },
       { ref: { provider: 'emby', serverId: 1, itemId: 'e3' }, title: 'E3' },
     ]);
 
     const rows = manager.list();
+    expect(rows.find((r) => r.itemId === 'e1')?.mediaSourceId).toBe('ms-1080-h264');
     expect(rows.filter((r) => r.status === 'downloading')).toHaveLength(2);
     expect(rows.filter((r) => r.status === 'queued')).toHaveLength(1);
 

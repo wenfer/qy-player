@@ -15,6 +15,7 @@ import {
 import type { VideoPlaylistItem, VideoPlaylistSummary } from '../../../shared/types/video-playlist';
 import type { MediaItem } from '../../components/HorizontalRow';
 import { useToastStore } from '../../stores/toast-store';
+import { useAutoNextStore } from '../../stores/auto-next-store';
 import { usePlayItem } from '../../hooks/use-play-item';
 
 function playlistItemToMediaItem(it: VideoPlaylistItem): MediaItem {
@@ -191,7 +192,27 @@ export default function VideoPlaylistsTab() {
     }
   };
 
+  const registerPlaylistAutoNext = useCallback((playlistItems: VideoPlaylistItem[]) => {
+    if (playlistItems.length === 0) return;
+    useAutoNextStore.getState().setProvider(async (media, direction) => {
+      const idx = playlistItems.findIndex(
+        (it) => String(it.itemId) === String(media.mediaId) || it.targetId === media.mediaId
+      );
+      if (idx === -1) return null;
+      const nextIdx = direction === 'prev' ? idx - 1 : idx + 1;
+      const target = playlistItems[nextIdx];
+      if (!target) return null;
+      return {
+        itemId: target.itemId,
+        title: target.title,
+        provider: target.provider,
+        serverId: target.serverId ?? undefined,
+      };
+    });
+  }, []);
+
   const handlePlayItem = (it: VideoPlaylistItem): void => {
+    registerPlaylistAutoNext(items);
     const media = playlistItemToMediaItem(it);
     void playItem(media);
   };

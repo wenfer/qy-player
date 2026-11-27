@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { accessSync, constants, lstatSync, realpathSync, statSync } from 'node:fs';
 import { lstat, opendir } from 'node:fs/promises';
-import { isAbsolute, join, resolve, sep } from 'node:path';
+import { isAbsolute, join, win32, posix } from 'node:path';
 import type { MediaLocator, ReadableResource, SourceAdapter, SourceEntry, SourceStat } from './types';
 import type { SourceCapabilities } from '../../../shared/types';
 
@@ -70,17 +70,30 @@ export class LocalSourceAdapter implements SourceAdapter {
    *    back to the string-level result (nothing to follow yet).
    */
   resolveInside(relativePath: string): string {
+    const isWin = process.platform === 'win32' || /^[a-zA-Z]:[/\\]?$/.test(this.root);
+    const pathImpl = isWin ? win32 : posix;
+    const curSep = pathImpl.sep;
+
     if (relativePath.includes('\0')) {
       throw new Error(`非法路径: ${this.insideLabel(relativePath)}`);
     }
-    if (isAbsolute(relativePath)) {
+    if (pathImpl.isAbsolute(relativePath)) {
       throw new Error(`非法路径（绝对路径不允许）: ${this.insideLabel(relativePath)}`);
     }
-    // Root may be "/" (ends with the separator); keep "/" itself intact and
-    // strip a trailing sep from longer roots so prefix checks keep working.
-    const effectiveRoot = this.root === sep ? sep : this.root.endsWith(sep) ? this.root.slice(0, -1) : this.root;
-    const prefixBase = effectiveRoot.endsWith(sep) ? effectiveRoot : effectiveRoot + sep;
-    const normalized = resolve(effectiveRoot, relativePath);
+    // Root may be "/" or a Windows drive root ("C:\"); keep trailing separator
+    // intact for filesystem roots so prefix checks and relative resolution work.
+    // Stripping trailing sep from "C:\" turns it into "C:", which Node resolves
+    // to the drive's current working directory instead of drive root.
+    const isDriveRoot = /^[a-zA-Z]:[/\\]?$/.test(this.root);
+    const effectiveRoot = isDriveRoot
+      ? `${this.root.slice(0, 2)}${curSep}`
+      : this.root === curSep
+        ? curSep
+        : this.root.endsWith(curSep)
+          ? this.root.slice(0, -1)
+          : this.root;
+    const prefixBase = effectiveRoot.endsWith(curSep) ? effectiveRoot : effectiveRoot + curSep;
+    const normalized = pathImpl.resolve(effectiveRoot, relativePath);
     if (normalized !== effectiveRoot && !normalized.startsWith(prefixBase)) {
       throw new Error(`路径越界: ${this.insideLabel(relativePath)}`);
     }
@@ -90,7 +103,7 @@ export class LocalSourceAdapter implements SourceAdapter {
     } catch (_err) {
       // ignore
     }
-    const realPrefixBase = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
+    const realPrefixBase = realRoot.endsWith(curSep) ? realRoot : realRoot + curSep;
 
     try {
       const real = realpathSync.native(normalized);

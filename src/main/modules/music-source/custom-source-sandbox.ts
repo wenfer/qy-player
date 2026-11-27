@@ -31,24 +31,52 @@ export interface SandboxRunDeps {
 
 const FORBIDDEN_HOSTNAMES = new Set(['localhost', 'localhost.localdomain', 'ip6-localhost']);
 
-/** 校验 IPv4 / IPv6 是否属于回环、私有局域网、链路本地或保留网段（防 SSRF）。 */
+/** 剥离 IPv6 字面量方括号（如 `[::1]` -> `::1`）。 */
+function stripIpv6Brackets(host: string): string {
+  return host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+}
+
+/** 将常见 IPv4-mapped IPv6（含十六进制如 `::ffff:7f00:1` 或全展开 `0:0:0:0:0:ffff:...`）还原为 IPv4。 */
+function extractMappedIpv4(ipv6: string): string | null {
+  const lower = ipv6.toLowerCase();
+  const dotted = lower.match(/^(?:(?:0{1,4}:){5}|::)ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+  if (dotted) return dotted[1];
+  const hex = lower.match(/^(?:(?:0{1,4}:){5}|::)ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (hex) {
+    const hi = Number.parseInt(hex[1], 16);
+    const lo = Number.parseInt(hex[2], 16);
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
+  return null;
+}
+
+/** 校验 IPv4 / IPv6 是否属于回环、私有局域网、链路本地、CGNAT 或保留网段（防 SSRF）。 */
 export function isPrivateOrReservedIp(ip: string): boolean {
-  const normalized = ip.replace(/^::ffff:/i, '').toLowerCase();
+  const normalized = stripIpv6Brackets(ip.trim()).toLowerCase();
   const ver = isIP(normalized);
   if (ver === 4) {
     const parts = normalized.split('.').map((n) => Number(n));
     if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
-    const [a, b] = parts;
+    const [a, b, c] = parts;
     if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
     if (a === 169 && b === 254) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
     if (a === 192 && b === 168) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a === 198 && b === 51 && c === 100) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
     if (a >= 224) return true;
     return false;
   }
   if (ver === 6) {
-    if (normalized === '::1' || normalized === '::') return true;
-    if (normalized.startsWith('fe80:') || normalized.startsWith('fc') || normalized.startsWith('fd')) {
+    const mapped = extractMappedIpv4(normalized);
+    if (mapped) return isPrivateOrReservedIp(mapped);
+    if (normalized === '::1' || normalized === '::' || /^0{1,4}(?::0{1,4}){6}:0{0,3}[01]$/.test(normalized)) {
+      return true;
+    }
+    if (/^fe[89ab][0-9a-f]:/i.test(normalized) || /^f[cd][0-9a-f]{2}:/i.test(normalized) || /^ff/i.test(normalized)) {
       return true;
     }
     return false;
@@ -57,11 +85,11 @@ export function isPrivateOrReservedIp(ip: string): boolean {
 }
 
 /** 拦截所有非公网 HTTP(S) 目标，禁止自定义音源脚本探测内网设备或本地服务。 */
-export async function assertSafePublicHttpUrl(
+export async function resolveSafePublicTarget(
   rawUrl: string,
   resolveDns: (hostname: string) => Promise<Array<{ address: string }>> = (h) =>
     dnsLookup(h, { all: true })
-): Promise<URL> {
+): Promise<{ url: URL; pinnedAddress?: string; pinnedFamily?: 4 | 6 }> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -71,15 +99,16 @@ export async function assertSafePublicHttpUrl(
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('沙箱仅允许 http:// 或 https:// 公网请求');
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = stripIpv6Brackets(parsed.hostname.toLowerCase());
   if (!host || FORBIDDEN_HOSTNAMES.has(host) || host.endsWith('.local') || host.endsWith('.internal')) {
     throw new Error('沙箱禁止访问本机或内网域名');
   }
-  if (isIP(host)) {
+  const ipVer = isIP(host);
+  if (ipVer) {
     if (isPrivateOrReservedIp(host)) {
       throw new Error('沙箱禁止访问内网或回环 IP');
     }
-    return parsed;
+    return { url: parsed, pinnedAddress: host, pinnedFamily: ipVer as 4 | 6 };
   }
   const resolved = await resolveDns(host);
   if (resolved.length === 0) {
@@ -90,16 +119,41 @@ export async function assertSafePublicHttpUrl(
       throw new Error('沙箱禁止访问解析到内网 IP 的地址');
     }
   }
-  return parsed;
+  const first = resolved[0].address;
+  const firstVer = isIP(stripIpv6Brackets(first));
+  return {
+    url: parsed,
+    pinnedAddress: stripIpv6Brackets(first),
+    pinnedFamily: firstVer === 6 ? 6 : 4,
+  };
+}
+
+export async function assertSafePublicHttpUrl(
+  rawUrl: string,
+  resolveDns: (hostname: string) => Promise<Array<{ address: string }>> = (h) =>
+    dnsLookup(h, { all: true })
+): Promise<URL> {
+  const { url } = await resolveSafePublicTarget(rawUrl, resolveDns);
+  return url;
 }
 
 async function safePublicFetchJson(urlStr: string, timeoutMs: number): Promise<unknown> {
-  const safeUrl = await assertSafePublicHttpUrl(urlStr);
+  const { url: safeUrl, pinnedAddress, pinnedFamily } = await resolveSafePublicTarget(urlStr);
   return new Promise((resolve, reject) => {
     const transport = safeUrl.protocol === 'https:' ? https : http;
     const req = transport.get(
       safeUrl,
-      { headers: { Accept: 'application/json', 'User-Agent': 'QY-Player-Source-Sandbox/1.0' }, timeout: timeoutMs },
+      {
+        headers: { Accept: 'application/json', 'User-Agent': 'QY-Player-Source-Sandbox/1.0' },
+        timeout: timeoutMs,
+        ...(pinnedAddress
+          ? {
+              lookup: (_hostname, _opts, cb) => {
+                cb(null, pinnedAddress, pinnedFamily ?? 4);
+              },
+            }
+          : {}),
+      },
       (res) => {
         if ((res.statusCode ?? 0) >= 300 && (res.statusCode ?? 0) < 400) {
           res.resume();
@@ -148,62 +202,101 @@ parentPort.on('message', (msg) => {
     const handler = pendingRpc.get(msg.id);
     if (!handler) return;
     pendingRpc.delete(msg.id);
-    if (msg.error) handler.reject(new Error(msg.error));
-    else handler.resolve(msg.data);
+    if (msg.error) handler.onErr(String(msg.error));
+    else handler.onOk(String(msg.dataJson ?? 'null'));
   }
 });
 
-function fetchJsonBridge(url) {
-  return new Promise((resolve, reject) => {
-    const id = ++rpcSeq;
-    pendingRpc.set(id, { resolve, reject });
-    parentPort.postMessage({ type: 'rpc_fetch', id, url: String(url || '') });
+// 跨 VM 边界仅传递纯原始 string，绝不向沙箱暴露宿主 Promise / Error / Object / Function
+function dispatchFetchRpc(urlStr, onOk, onErr) {
+  const id = ++rpcSeq;
+  pendingRpc.set(id, {
+    onOk: (jsonStr) => onOk(String(jsonStr)),
+    onErr: (errStr) => onErr(String(errStr)),
   });
+  parentPort.postMessage({ type: 'rpc_fetch', id, url: String(urlStr || '') });
 }
 
 (async () => {
   try {
     const logs = [];
-    const safeConsole = Object.freeze({
-      log: (...args) => { if (logs.length < 20) logs.push(args.map(String).join(' ')); },
-      warn: (...args) => { if (logs.length < 20) logs.push(args.map(String).join(' ')); },
-      error: (...args) => { if (logs.length < 20) logs.push(args.map(String).join(' ')); },
-    });
-    const mod = { exports: {} };
-    const sandbox = {
-      module: mod,
-      exports: mod.exports,
-      console: safeConsole,
-      URL,
-      URLSearchParams,
-      JSON,
-      Math,
-      Date,
-      Array,
-      Object,
-      String,
-      Number,
-      Boolean,
-      RegExp,
-      Error,
-      Promise,
-      qySource: Object.freeze({ fetchJson: fetchJsonBridge }),
+    const appendLog = (line) => {
+      if (logs.length < 20) logs.push(String(line));
     };
+    const sandbox = Object.create(null);
+    Object.defineProperty(sandbox, '__qyBoot', {
+      value: {
+        fetchJson: dispatchFetchRpc,
+        log: appendLog,
+      },
+      configurable: true,
+      enumerable: false,
+      writable: false,
+    });
     const context = vm.createContext(sandbox, {
       name: 'qy-custom-music-source',
       codeGeneration: { strings: false, wasm: false },
     });
-    vm.runInContext(workerData.code, context, { timeout: workerData.timeoutMs });
-    const exported = sandbox.module.exports && typeof sandbox.module.exports === 'object'
-      ? sandbox.module.exports
-      : sandbox.exports;
-    const fn = exported && typeof exported[workerData.action] === 'function'
-      ? exported[workerData.action]
-      : null;
-    if (!fn) {
-      throw new Error('脚本未导出方法: ' + workerData.action);
-    }
-    const result = await fn(...(workerData.args || []));
+    const bootstrapCode = \`
+      (function () {
+        'use strict';
+        const boot = globalThis.__qyBoot;
+        delete globalThis.__qyBoot;
+        const _fetch = boot.fetchJson;
+        const _log = boot.log;
+        const formatArgs = function (args) {
+          const out = [];
+          for (let i = 0; i < args.length; i++) out.push(String(args[i]));
+          return out.join(' ');
+        };
+        globalThis.console = Object.freeze({
+          log: function () { _log(formatArgs(arguments)); },
+          warn: function () { _log(formatArgs(arguments)); },
+          error: function () { _log(formatArgs(arguments)); },
+        });
+        globalThis.module = { exports: {} };
+        globalThis.exports = globalThis.module.exports;
+        globalThis.qySource = Object.freeze({
+          fetchJson: function (url) {
+            return new Promise(function (resolve, reject) {
+              _fetch(
+                String(url || ''),
+                function (jsonStr) {
+                  try {
+                    resolve(JSON.parse(jsonStr));
+                  } catch (e) {
+                    reject(new Error('上游 JSON 解析失败'));
+                  }
+                },
+                function (errMsg) {
+                  reject(new Error(String(errMsg || '请求失败')));
+                }
+              );
+            });
+          },
+        });
+      })();
+    \`;
+    vm.runInContext(bootstrapCode, context, { timeout: workerData.timeoutMs });
+    vm.runInContext(String(workerData.code || ''), context, { timeout: workerData.timeoutMs });
+    const serializedArgs = JSON.stringify(Array.isArray(workerData.args) ? workerData.args : []);
+    const serializedAction = JSON.stringify(String(workerData.action || ''));
+    const invokeCode = \`
+      (async function () {
+        const exp = (globalThis.module && globalThis.module.exports && typeof globalThis.module.exports === 'object'
+          && Object.keys(globalThis.module.exports).length > 0)
+          ? globalThis.module.exports
+          : (globalThis.module && typeof globalThis.module.exports === 'object' ? globalThis.module.exports : globalThis.exports);
+        const actionName = \${serializedAction};
+        const fn = exp && typeof exp[actionName] === 'function' ? exp[actionName] : null;
+        if (!fn) throw new Error('脚本未导出方法: ' + actionName);
+        const args = JSON.parse(\${JSON.stringify(serializedArgs)});
+        const out = await fn.apply(null, args);
+        return JSON.stringify(out === undefined ? null : out);
+      })();
+    \`;
+    const resultJson = await vm.runInContext(invokeCode, context, { timeout: workerData.timeoutMs });
+    const result = resultJson ? JSON.parse(String(resultJson)) : null;
     parentPort.postMessage({ type: 'done', ok: true, result, logs });
   } catch (err) {
     parentPort.postMessage({
@@ -266,7 +359,13 @@ export async function executeCustomSourceAction<T = unknown>(
         void Promise.resolve()
           .then(() => httpFetch(String(msg.url ?? ''), Math.min(timeoutMs, 4000)))
           .then((data) => {
-            if (!settled) worker.postMessage({ type: 'rpc_res', id: msg.id, data });
+            if (!settled) {
+              worker.postMessage({
+                type: 'rpc_res',
+                id: msg.id,
+                dataJson: JSON.stringify(data === undefined ? null : data),
+              });
+            }
           })
           .catch((err) => {
             if (!settled) {

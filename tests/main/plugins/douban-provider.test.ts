@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -129,5 +129,34 @@ describe('QYP4-025 Douban experimental provider (ADR-0006)', () => {
 
     douban.resetBreaker();
     expect(douban.getStatus().trippedReason).toBeNull();
+  });
+
+  it('validates synthetic ADR-0006 fixtures and rejects non-numeric Douban subject IDs', async () => {
+    const db = makeDb();
+    const storage = createStorage(db);
+    const suggestJson = readFileSync(join(process.cwd(), 'tests/fixtures/douban/suggest.json'), 'utf8');
+    const detailHtml = readFileSync(join(process.cwd(), 'tests/fixtures/douban/detail.html'), 'utf8');
+
+    const douban = new DoubanExperimentalProvider(db, storage, {
+      httpGetText: async (url) =>
+        url.includes('subject_suggest')
+          ? { status: 200, text: suggestJson }
+          : { status: 200, text: detailHtml },
+      sleep: async () => undefined,
+    });
+    douban.setEnabled(true);
+    const okRes = await douban.lookupByTitle({ title: '肖申克的救赎', year: 1994 });
+    expect(okRes).toMatchObject({ ok: true, fromCache: false, data: { ratingValue: 9.7 } });
+
+    const badIdDouban = new DoubanExperimentalProvider(db, storage, {
+      httpGetText: async () => ({
+        status: 200,
+        text: JSON.stringify([{ id: '../evil', title: 'Bad', url: 'https://movie.douban.com' }]),
+      }),
+      sleep: async () => undefined,
+    });
+    badIdDouban.setEnabled(true);
+    const badIdRes = await badIdDouban.lookupByTitle({ title: 'Bad' });
+    expect(badIdRes).toMatchObject({ ok: false, code: 'UPSTREAM_CHANGED' });
   });
 });

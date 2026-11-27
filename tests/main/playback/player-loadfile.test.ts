@@ -65,6 +65,47 @@ describe('PlayerCore.loadFile command compatibility', () => {
     expect(command).toHaveBeenCalledWith('loadfile', 'https://example.com/video.mp4', 'replace');
   });
 
+  it('clears http-header-fields when no headers are provided (prevents cross-source Cookie leak)', async () => {
+    const player = new PlayerCore();
+    const command = vi.fn().mockResolvedValue(undefined);
+    const setProperty = vi.fn().mockResolvedValue(undefined);
+    withIpc(player, command, setProperty);
+
+    await player.loadFile('https://example.com/video.mp4');
+
+    expect(setProperty).toHaveBeenCalledWith('http-header-fields', []);
+  });
+
+  it('returns raw track-list and property values without double-unwrapping .data', async () => {
+    const player = new PlayerCore();
+    const command = vi.fn(async (cmd: string, prop: string) => {
+      if (cmd === 'get_property' && prop === 'track-list') {
+        return [{ id: 1, type: 'audio', lang: 'jpn', selected: true }];
+      }
+      if (cmd === 'get_property' && prop === 'speed') {
+        return 1.5;
+      }
+      return undefined;
+    });
+    withIpc(player, command);
+
+    expect(await player.getTracks()).toEqual([{ id: 1, type: 'audio', lang: 'jpn', selected: true }]);
+    expect(await player.getProperty('speed')).toBe(1.5);
+  });
+
+  it('suppresses mpv 0.29 fallback OSD when clearing secondary-sid with no, but shows on explicit id', async () => {
+    const player = new PlayerCore();
+    const command = vi.fn().mockResolvedValue(undefined);
+    const setProperty = vi.fn().mockRejectedValue(new Error('property not found'));
+    withIpc(player, command, setProperty);
+
+    expect(await player.setSecondarySubtitle('no')).toEqual({ supported: false });
+    expect(command).not.toHaveBeenCalledWith('show-text', expect.anything(), expect.anything());
+
+    expect(await player.setSecondarySubtitle(2)).toEqual({ supported: false });
+    expect(command).toHaveBeenCalledWith('show-text', expect.stringContaining('0.32+'), 2500);
+  });
+
   it('sets force-media-title and title properties when title is provided', async () => {
     const player = new PlayerCore();
     const command = vi.fn().mockResolvedValue(undefined);

@@ -376,7 +376,16 @@ export class DlnaMediaRelay {
   async expose(input: { url: string; headers?: Record<string, string> }): Promise<string> {
     const isHttp = /^https?:\/\//i.test(input.url);
     const hasHeaders = Boolean(input.headers && Object.keys(input.headers).length > 0);
-    if (isHttp && !hasHeaders) {
+    let isLoopbackHttp = false;
+    if (isHttp) {
+      try {
+        const h = new URL(input.url).hostname.toLowerCase();
+        isLoopbackHttp = h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1';
+      } catch {
+        // ignore
+      }
+    }
+    if (isHttp && !hasHeaders && !isLoopbackHttp) {
       return input.url;
     }
 
@@ -449,7 +458,18 @@ export class DlnaMediaRelay {
             'Content-Length': String(end - start + 1),
             'Content-Type': mime,
           });
-          createReadStream(current.target, { start, end }).pipe(res);
+          if (req.method === 'HEAD') {
+            res.end();
+            return;
+          }
+          const rangeStream = createReadStream(current.target, { start, end });
+          rangeStream.on('error', () => {
+            if (!res.headersSent) res.writeHead(500);
+            res.end();
+          });
+          req.once('close', () => rangeStream.destroy());
+          res.once('close', () => rangeStream.destroy());
+          rangeStream.pipe(res);
           return;
         }
         res.writeHead(200, {
@@ -457,7 +477,18 @@ export class DlnaMediaRelay {
           'Content-Length': String(total),
           'Content-Type': mime,
         });
-        createReadStream(current.target).pipe(res);
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
+        const fullStream = createReadStream(current.target);
+        fullStream.on('error', () => {
+          if (!res.headersSent) res.writeHead(500);
+          res.end();
+        });
+        req.once('close', () => fullStream.destroy());
+        res.once('close', () => fullStream.destroy());
+        fullStream.pipe(res);
       } catch {
         res.writeHead(404);
         res.end('File Unavailable');

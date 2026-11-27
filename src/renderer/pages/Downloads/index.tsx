@@ -95,6 +95,15 @@ export default function DownloadsPage() {
         const exists = prev.some((it) => it.id === updated.id);
         return exists ? prev.map((it) => (it.id === updated.id ? updated : it)) : [updated, ...prev];
       });
+      if (updated.status === 'completed' || updated.status === 'failed' || updated.status === 'canceled') {
+        void window.electronAPI
+          .getDownloadStats?.()
+          .then((statsRes) => {
+            const res = statsRes as { ok?: boolean; data?: DownloadStats } | undefined;
+            if (res?.ok && res.data) setStats(res.data);
+          })
+          .catch(() => {});
+      }
     });
     return () => {
       unsub?.();

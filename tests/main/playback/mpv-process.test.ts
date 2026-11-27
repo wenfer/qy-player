@@ -43,11 +43,13 @@ describe('MpvProcessManager (QYP3-032)', () => {
     expect(spawnArgs).toContain('--geometry=50%:50%');
     expect(spawnArgs).toContain('--autofit=1920x1080');
     expect(spawnArgs).toContain('--autofit-larger=95%x95%');
-    expect(spawnArgs).toContain('--autofit-smaller=1600x900');
+    expect(spawnArgs).toContain('--autofit-smaller=854x480');
     expect(spawnArgs).toContain('--auto-window-resize=yes');
     expect(spawnArgs).toContain('--keepaspect-window=yes');
     expect(spawnArgs).toContain('--hidpi-window-scale=yes');
-    expect(spawnArgs).toContain('--tone-mapping=auto');
+    // 色彩管理高版本专有参数（mpv 0.35+）不应注入，确保老系统 mpv 0.32 不闪退
+    expect(spawnArgs).not.toContain('--gamut-mapping-mode=auto');
+    expect(spawnArgs).not.toContain('--target-colorspace-hint=yes');
   });
 
   it('respects configured hwdec mode (QYP3-070)', async () => {

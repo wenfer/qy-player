@@ -210,20 +210,24 @@ export function buildExternalPlayerArgs(
     if (target.headers && target.headers.length > 0) {
       args.push(`--http-header-fields=${target.headers.join(',')}`);
     }
-    args.push(target.url);
+    args.push('--', target.url);
     return args;
   }
 
   if (id === 'vlc') {
     if (startSec > 0) args.push(`--start-time=${startSec}`);
     if (target.title) args.push(`--meta-title=${target.title}`);
-    args.push(target.url);
+    args.push('--', target.url);
     return args;
   }
 
   if (id === 'iina') {
-    args.push('--no-stdin');
-    args.push(target.url);
+    args.push('--no-stdin', '--', target.url);
+    return args;
+  }
+
+  if (id === 'celluloid') {
+    args.push('--', target.url);
     return args;
   }
 
@@ -257,8 +261,15 @@ export function launchExternalPlayer(
   if (/[\r\n\0]/.test(url)) {
     return { ok: false, code: 'VALIDATION_FAILED', message: '媒体地址包含非法控制字符' };
   }
+  if (url.startsWith('-')) {
+    return { ok: false, code: 'VALIDATION_FAILED', message: '媒体地址不能以短横线开头' };
+  }
 
   const exists = deps?.exists ?? ((p: string) => existsSync(p));
+  const isHttp = /^https?:\/\//i.test(url);
+  if (!isHttp && !exists(url)) {
+    return { ok: false, code: 'VALIDATION_FAILED', message: '仅支持 HTTP(S) 串流地址或存在的本地媒体文件' };
+  }
   const custom = typeof input.customPath === 'string' ? input.customPath.trim() : '';
 
   let executable: string | null = null;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Disc3, Heart, ListMusic, User, AlertTriangle } from 'lucide-react';
+import { Disc3, Heart, ListMusic, ListPlus, User, AlertTriangle } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
 import type { MusicAlbumRow, MusicArtistRow, MusicTrackRow } from '../../../shared/types/music';
@@ -28,17 +28,19 @@ function TrackRow({
   showTrackNo,
   subtitle,
   onPlay,
+  onEnqueueNext,
   onToggleFavorite,
 }: {
   track: MusicTrackRow;
   showTrackNo?: boolean;
   subtitle?: string;
   onPlay: () => void;
+  onEnqueueNext?: () => void;
   onToggleFavorite: () => void;
 }) {
   const favorite = track.favorite === 1;
   return (
-    <div className="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-accent transition-colors">
+    <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-accent transition-colors">
       {showTrackNo && (
         <span className="text-xs text-muted-foreground w-6 text-right">{track.track_no ?? '–'}</span>
       )}
@@ -54,8 +56,22 @@ function TrackRow({
           </span>
         </span>
       </button>
-      <span className="text-[10px] text-muted-foreground">{fmtDuration(track.duration)}</span>
-      {track.has_lyrics ? <span className="text-[10px] text-muted-foreground">词</span> : null}
+      <span className="text-[10px] text-muted-foreground flex-shrink-0">{fmtDuration(track.duration)}</span>
+      {track.has_lyrics ? <span className="text-[10px] text-muted-foreground flex-shrink-0">词</span> : null}
+      {onEnqueueNext && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onEnqueueNext();
+          }}
+          aria-label={`下一首播放 ${track.title}`}
+          title="下一首播放"
+          className="p-1 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground focus-ring flex-shrink-0"
+        >
+          <ListPlus size={13} />
+        </button>
+      )}
       <button
         type="button"
         onClick={onToggleFavorite}
@@ -430,6 +446,19 @@ export default function MusicPage() {
           {...(showTrackNo ? { showTrackNo } : {})}
           {...(subtitleFor ? { subtitle: subtitleFor(t) } : {})}
           onPlay={() => void playFromList(list, t.id)}
+          onEnqueueNext={() => {
+            useMusicPlaybackStore.getState().enqueueNext({
+              trackId: t.id,
+              sourceId: t.source_id,
+              title: t.title,
+              artist: t.artist,
+              albumartist: t.albumartist,
+              duration: t.duration,
+              path: t.path,
+              codec: t.codec,
+            });
+            addToast('已加入下一首播放', 'info');
+          }}
           onToggleFavorite={() => void toggleFavorite(t)}
         />
       ))}

@@ -1,7 +1,7 @@
 import { createServer, type Server, type IncomingMessage } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-
+  buildAssetStreamUrl,
   buildStreamUrl,
   createStreamProtocolHandler,
   parseStreamUrl,
@@ -97,6 +97,23 @@ describe('stream url helpers (QYP3-037)', () => {
     expect(parseStreamUrl('qy-stream://covers/route-1')).toBeNull();
     expect(parseStreamUrl('qy-stream://audio/route-1/extra')).toBeNull();
     expect(parseStreamUrl('http://audio/route-1')).toBeNull();
+  });
+
+  it('isolates assetRoutes from audio stream routes so covers never evict active audio', async () => {
+    const audioRoutes = createStreamRouteCache({ maxEntries: 2 });
+    const assetRoutes = createStreamRouteCache({ maxEntries: 2 });
+    const handler = createStreamProtocolHandler({ routes: audioRoutes, assetRoutes });
+    audioRoutes.put('song-1', { url: `http://127.0.0.1:${port}/song.flac` });
+    assetRoutes.put('cov-1', { url: `http://127.0.0.1:${port}/c1.jpg` });
+    assetRoutes.put('cov-2', { url: `http://127.0.0.1:${port}/c2.jpg` });
+    assetRoutes.put('cov-3', { url: `http://127.0.0.1:${port}/c3.jpg` });
+
+    const audioRes = await call(handler, req({ url: buildStreamUrl('song-1') }));
+    expect(audioRes.error).toBeUndefined();
+    expect(audioRes.statusCode).toBe(200);
+
+    const evictedCover = await call(handler, req({ url: buildAssetStreamUrl('cov-1') }));
+    expect(evictedCover.error).toBe(-6);
   });
 });
 

@@ -40,11 +40,19 @@ describe('QYP4-018: Jellyfin Trickplay, thumbfast guard, uosc PiP & ? cheatsheet
     expect(tile.url).toContain('/Videos/mv-1/Trickplay/640/1.jpg');
   });
 
-  it('throttles local thumbfast re-decoding on busy/critical remote 4K or when Trickplay exists', () => {
+  it('throttles local thumbfast re-decoding on busy/critical remote 4K or when Trickplay renderer is active', () => {
     expect(shouldThrottleThumbfast({ pressure: 'busy', isRemote: true, streamHeight: 2160 })).toBe(true);
     expect(shouldThrottleThumbfast({ pressure: 'critical', isRemote: true, streamHeight: 2160 })).toBe(true);
     expect(shouldThrottleThumbfast({ pressure: 'normal', isRemote: true, streamHeight: 2160 })).toBe(false);
-    expect(shouldThrottleThumbfast({ pressure: 'normal', isRemote: true, hasTrickplay: true })).toBe(true);
+    expect(shouldThrottleThumbfast({ pressure: 'normal', isRemote: true, hasTrickplay: true })).toBe(false);
+    expect(
+      shouldThrottleThumbfast({
+        pressure: 'normal',
+        isRemote: true,
+        hasTrickplay: true,
+        trickplayRendererActive: true,
+      })
+    ).toBe(true);
     expect(shouldThrottleThumbfast({ pressure: 'critical', isRemote: false, streamHeight: 2160 })).toBe(false);
   });
 
