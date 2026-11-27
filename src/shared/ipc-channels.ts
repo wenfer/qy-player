@@ -352,4 +352,21 @@ export const IPC_CHANNELS = {
     SET_ENABLED: 'trakt:set-enabled',
     DISCONNECT: 'trakt:disconnect',
   },
+  /** 豆瓣评分与短评实验插件（QYP4-025 · ADR-0006）。 */
+  DOUBAN: {
+    GET_STATUS: 'douban:get-status',
+    SET_ENABLED: 'douban:set-enabled',
+    RESET_BREAKER: 'douban:reset-breaker',
+    CLEAR_CACHE: 'douban:clear-cache',
+    LOOKUP: 'douban:lookup',
+  },
+  /** 受控自定义音乐音源脚本（QYP4-026）。 */
+  CUSTOM_MUSIC: {
+    LIST: 'custom-music:list',
+    SAVE: 'custom-music:save',
+    TOGGLE: 'custom-music:toggle',
+    REMOVE: 'custom-music:remove',
+    SEARCH: 'custom-music:search',
+    RESOLVE_URL: 'custom-music:resolve-url',
+  },
 } as const;

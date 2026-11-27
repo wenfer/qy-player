@@ -89,6 +89,11 @@ import {
 import { buildStreamUrl } from '../modules/playback-engine/stream-protocol';
 import { OfflineDownloadManager } from '../modules/downloads/download-manager';
 import { TraktSyncService } from '../modules/sync/trakt-service';
+import { DoubanExperimentalProvider } from '../plugins/douban/provider';
+import {
+  executeCustomSourceAction,
+  type CustomMusicSourceScript,
+} from '../modules/music-source/custom-source-sandbox';
 import {
   attachOnlineLocalSubtitle,
   injectOnlineLocalSubtitles,
@@ -4392,6 +4397,105 @@ export function registerIpcHandlers(
     ok(traktSync.setEnabled(Boolean(enabled)))
   );
   ipcMain.handle(IPC_CHANNELS.TRAKT.DISCONNECT, () => ok(traktSync.disconnect()));
+
+  // ---- QYP4-025: 豆瓣评分与短评实验插件（严格遵循 ADR-0006，默认关闭）----
+  const doubanProvider = new DoubanExperimentalProvider(db, storage);
+  ipcMain.handle(IPC_CHANNELS.DOUBAN.GET_STATUS, () => ok(doubanProvider.getStatus()));
+  ipcMain.handle(IPC_CHANNELS.DOUBAN.SET_ENABLED, (_event, enabled: boolean) =>
+    ok(doubanProvider.setEnabled(Boolean(enabled)))
+  );
+  ipcMain.handle(IPC_CHANNELS.DOUBAN.RESET_BREAKER, () => ok(doubanProvider.resetBreaker()));
+  ipcMain.handle(IPC_CHANNELS.DOUBAN.CLEAR_CACHE, () => ok(doubanProvider.clearCache()));
+  ipcMain.handle(
+    IPC_CHANNELS.DOUBAN.LOOKUP,
+    async (_event, input: { title?: string; year?: number }) => {
+      if (!doubanProvider.isEnabled()) {
+        return ok(null);
+      }
+      if (!input?.title?.trim()) return ok(null);
+      const res = await doubanProvider.lookupByTitle({
+        title: input.title,
+        ...(typeof input.year === 'number' ? { year: input.year } : {}),
+      });
+      if (!res.ok) {
+        return err(res.code === 'DISABLED' ? 'UNAVAILABLE' : res.code, res.message);
+      }
+      return ok(res.data);
+    }
+  );
+
+  // ---- QYP4-026: 受控自定义音乐音源沙箱（worker_threads + vm 白名单）----
+  const CUSTOM_MUSIC_KEY = 'music.customSources';
+  const loadCustomSources = (): CustomMusicSourceScript[] => {
+    const raw = decodeConfigValue(storage.getConfig(CUSTOM_MUSIC_KEY));
+    if (Array.isArray(raw)) return raw as CustomMusicSourceScript[];
+    if (typeof raw === 'string') {
+      try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? (parsed as CustomMusicSourceScript[]) : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  };
+  const saveCustomSources = (list: CustomMusicSourceScript[]): void => {
+    storage.setConfig(CUSTOM_MUSIC_KEY, encodeConfigValue(list));
+  };
+
+  ipcMain.handle(IPC_CHANNELS.CUSTOM_MUSIC.LIST, () => ok(loadCustomSources()));
+  ipcMain.handle(
+    IPC_CHANNELS.CUSTOM_MUSIC.SAVE,
+    (_event, input: { id?: string; name?: string; code?: string }) => {
+      const name = input?.name?.trim() ?? '';
+      const code = input?.code ?? '';
+      if (!name || !code.trim()) {
+        return err('VALIDATION_FAILED', '音源名称与脚本代码不能为空');
+      }
+      const list = loadCustomSources();
+      const id = input.id?.trim() || randomUUID();
+      const idx = list.findIndex((s) => s.id === id);
+      const entry: CustomMusicSourceScript = {
+        id,
+        name,
+        enabled: idx >= 0 ? list[idx].enabled : false,
+        code,
+        updatedAt: Math.floor(Date.now() / 1000),
+      };
+      if (idx >= 0) list[idx] = entry;
+      else list.push(entry);
+      saveCustomSources(list);
+      return ok(entry);
+    }
+  );
+  ipcMain.handle(IPC_CHANNELS.CUSTOM_MUSIC.TOGGLE, (_event, id: string, enabled: boolean) => {
+    const list = loadCustomSources();
+    const target = list.find((s) => s.id === id);
+    if (!target) return err('NOT_FOUND', '脚本不存在');
+    target.enabled = Boolean(enabled);
+    target.updatedAt = Math.floor(Date.now() / 1000);
+    saveCustomSources(list);
+    return ok(target);
+  });
+  ipcMain.handle(IPC_CHANNELS.CUSTOM_MUSIC.REMOVE, (_event, id: string) => {
+    const list = loadCustomSources().filter((s) => s.id !== id);
+    saveCustomSources(list);
+    return ok({ removed: true });
+  });
+  ipcMain.handle(IPC_CHANNELS.CUSTOM_MUSIC.SEARCH, async (_event, id: string, query: string) => {
+    const script = loadCustomSources().find((s) => s.id === id);
+    if (!script) return err('NOT_FOUND', '脚本不存在');
+    if (!script.enabled) return err('UNAVAILABLE', '自定义音源未启用');
+    const res = await executeCustomSourceAction(script.code, 'search', [String(query ?? '')]);
+    return res.ok ? ok(res.result) : err('UNAVAILABLE', res.error);
+  });
+  ipcMain.handle(IPC_CHANNELS.CUSTOM_MUSIC.RESOLVE_URL, async (_event, id: string, songId: string) => {
+    const script = loadCustomSources().find((s) => s.id === id);
+    if (!script) return err('NOT_FOUND', '脚本不存在');
+    if (!script.enabled) return err('UNAVAILABLE', '自定义音源未启用');
+    const res = await executeCustomSourceAction(script.code, 'resolveUrl', [String(songId ?? '')]);
+    return res.ok ? ok(res.result) : err('UNAVAILABLE', res.error);
+  });
 
   registerCatalogHandlers(db, secretStore, catalogRepo);
 }

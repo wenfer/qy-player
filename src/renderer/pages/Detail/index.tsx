@@ -30,6 +30,7 @@ import { getServerMap, resolveItemPrimaryImage } from '../../utils/server-images
 import { usePlayerStore } from '../../stores/player-store';
 import { useStartingPlaybackStore } from '../../stores/starting-playback-store';
 import ExternalCastActions from '../../components/ExternalCastActions';
+import DoubanInsightBadge from './DoubanInsightBadge';
 
 interface ItemDetails {
   Id: string;
@@ -920,6 +921,7 @@ export default function Detail() {
             </div>
 
             {/* Overview */}
+            <DoubanInsightBadge title={details.Name} year={details.ProductionYear} />
             {details.Overview && (
               <p className="text-muted-foreground leading-relaxed mt-6 text-sm max-w-2xl">{details.Overview}</p>
             )}

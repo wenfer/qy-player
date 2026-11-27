@@ -6,6 +6,7 @@ import { useResourceStore } from '../../stores/resource-store';
 import { readSetting } from '../../utils/read-setting';
 import AudioFxPanel from '../../components/AudioFxPanel';
 import ThemeSettings from './ThemeSettings';
+import CustomMusicSourcesCard from './CustomMusicSourcesCard';
 
 /**
  * 音乐播放偏好（QYP3-012）：引擎偏好、ReplayGain、睡眠定时。
@@ -490,6 +491,7 @@ export default function MusicSettings() {
           </p>
         </div>
 
+        <CustomMusicSourcesCard />
         <ThemeSettings />
       </div>
     </div>

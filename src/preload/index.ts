@@ -270,6 +270,25 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.TRAKT.SAVE_CREDENTIALS, input),
   setTraktEnabled: (enabled: boolean) => ipcRenderer.invoke(IPC_CHANNELS.TRAKT.SET_ENABLED, enabled),
   disconnectTrakt: () => ipcRenderer.invoke(IPC_CHANNELS.TRAKT.DISCONNECT),
+  // 豆瓣实验插件（QYP4-025 · ADR-0006）
+  getDoubanStatus: () => ipcRenderer.invoke(IPC_CHANNELS.DOUBAN.GET_STATUS),
+  setDoubanEnabled: (enabled: boolean) => ipcRenderer.invoke(IPC_CHANNELS.DOUBAN.SET_ENABLED, enabled),
+  resetDoubanBreaker: () => ipcRenderer.invoke(IPC_CHANNELS.DOUBAN.RESET_BREAKER),
+  clearDoubanCache: () => ipcRenderer.invoke(IPC_CHANNELS.DOUBAN.CLEAR_CACHE),
+  lookupDouban: (input: { title: string; year?: number }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DOUBAN.LOOKUP, input),
+  // 受控自定义音乐音源脚本（QYP4-026）
+  listCustomMusicSources: () => ipcRenderer.invoke(IPC_CHANNELS.CUSTOM_MUSIC.LIST),
+  saveCustomMusicSource: (input: { id?: string; name: string; code: string }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CUSTOM_MUSIC.SAVE, input),
+  toggleCustomMusicSource: (id: string, enabled: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CUSTOM_MUSIC.TOGGLE, id, enabled),
+  removeCustomMusicSource: (id: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CUSTOM_MUSIC.REMOVE, id),
+  runCustomMusicSourceSearch: (id: string, query: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CUSTOM_MUSIC.SEARCH, id, query),
+  resolveCustomMusicSourceUrl: (id: string, songId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CUSTOM_MUSIC.RESOLVE_URL, id, songId),
   // Danmaku (QYP4-017)
   getDanmakuSettings: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.GET_SETTINGS),
   setDanmakuSettings: (patch: Record<string, unknown>) =>
