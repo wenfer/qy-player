@@ -5,6 +5,7 @@ import {
   Music, ListMusic, Clapperboard,
 } from 'lucide-react';
 import { useAppModeStore, MODE_HOME, type AppMode } from '../../stores/app-mode-store';
+import { useLicenseStore } from '../../stores/license-store';
 import SourceSwitcher from '../SourceSwitcher';
 
 interface NavItem {
@@ -54,6 +55,8 @@ export default function Navigation() {
   const navigate = useNavigate();
   const mode = useAppModeStore((s) => s.mode);
   const setMode = useAppModeStore((s) => s.setMode);
+  const isPro = useLicenseStore((s) => s.status.isPro);
+  const openLicenseModal = useLicenseStore((s) => s.openModal);
 
   useEffect(() => {
     const page = pageTitleFor(location.pathname);
@@ -142,8 +145,21 @@ export default function Navigation() {
       </div>
 
       {/* Footer */}
-      <div className={`${rail ? 'px-1 text-center' : 'px-3'} py-2 border-t border-border`}>
+      <div className={`${rail ? 'px-1 text-center' : 'px-3 flex items-center justify-between'} py-2 border-t border-border`}>
         <p className="text-[10px] text-muted-foreground/70">{appVersion ? `v${appVersion}` : ''}</p>
+        {!rail && (
+          <button
+            type="button"
+            onClick={() => openLicenseModal()}
+            className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors focus-ring ${
+              isPro
+                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25'
+                : 'bg-secondary text-muted-foreground hover:text-foreground hover:bg-accent'
+            }`}
+          >
+            {isPro ? 'Pro' : '免费版'}
+          </button>
+        )}
       </div>
     </nav>
   );

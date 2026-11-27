@@ -82,6 +82,7 @@ function createWindow(): BrowserWindow {
     minHeight,
     resizable: memory.profile !== 'compact', // 精简浮窗固定尺寸
     title: 'QY Player',
+    ...(process.platform !== 'darwin' ? { icon: resolve(app.getAppPath(), 'resources', 'icon.png') } : {}),
     backgroundColor: startDark ? '#14161a' : '#f5f5f7',
     darkTheme: startDark,
     show: false,

@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties, type PointerEvent as ReactPoin
 import { Minus, Maximize2, Minimize2, X } from 'lucide-react';
 import { useCompactModeStore } from '../../stores/compact-mode-store';
 import { useAppModeStore } from '../../stores/app-mode-store';
+import { BrandMark } from '../BrandMark';
 
 /**
  * 自绘标题栏（QYP3-042）：窗口改成无边框后，拖动/最小化/最大化/关闭都得自己来。
@@ -70,9 +71,11 @@ export default function TitleBar({ compact = false }: { compact?: boolean }) {
           if (!compact && !isMusic) void window.electronAPI.toggleMaximizeWindow();
         }}
       >
-        <div className="w-4 h-4 rounded-md bg-gradient-to-tr from-primary to-primary/80 flex items-center justify-center flex-shrink-0 shadow-sm border border-white/20">
-          <span className="text-primary-foreground font-bold text-[9px] leading-none">Q</span>
-        </div>
+        <BrandMark
+          size={compact ? 16 : 18}
+          variant="icon"
+          className="rounded-[4px]"
+        />
         <span className={`font-semibold tracking-tight truncate ${compact ? 'text-[11px]' : 'text-xs'} text-foreground/80`}>
           QY Player
         </span>

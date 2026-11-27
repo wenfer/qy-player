@@ -40,3 +40,4 @@ export * from './diagnostics';
 export * from './favorites';
 export * from './video-playlist';
 export * from './discovery';
+export * from '../license';

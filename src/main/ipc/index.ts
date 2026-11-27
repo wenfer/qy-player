@@ -5,6 +5,8 @@ import { randomUUID } from 'crypto';
 import { join } from 'path';
 import { app, nativeTheme } from 'electron';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
+import { FREE_MAX_SERVERS, isProtectedLicenseConfigKey } from '../../shared/license';
+import { LicenseService } from '../modules/license';
 import { PlayerCore, formatMediaTitle } from '../modules/player-core';
 import { getDatabase, createStorage, closeDatabase } from '../modules/storage/db';
 import { createVideoPlaylistService } from '../modules/storage/video-playlists';
@@ -385,6 +387,62 @@ export function registerIpcHandlers(
 ): void {
   const db = getDatabase();
   const storage = createStorage(db);
+
+  const licenseService = new LicenseService({
+    storage,
+    appVersion: app.getVersion(),
+    onChange: (status) => {
+      const win = getMainWindow?.();
+      if (win && !win.isDestroyed()) {
+        win.webContents.send(IPC_CHANNELS.LICENSE.ON_CHANGE, status);
+      }
+    },
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LICENSE.GET_STATUS, () => ok(licenseService.getStatus()));
+  ipcMain.handle(
+    IPC_CHANNELS.LICENSE.ACTIVATE_ONLINE,
+    async (_event, input: { licenseKey?: string; serverUrl?: string }) =>
+      licenseService.activateOnline(input?.licenseKey ?? '', input?.serverUrl)
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.LICENSE.ACTIVATE_OFFLINE,
+    (_event, input: { token?: string }) => licenseService.activateOffline(input?.token ?? '')
+  );
+  ipcMain.handle(IPC_CHANNELS.LICENSE.IMPORT_FILE, async () => {
+    const { dialog } = await import('electron');
+    const picked = await dialog.showOpenDialog({
+      title: '选择离线授权文件',
+      properties: ['openFile'],
+      filters: [{ name: '授权文件 (*.lic, *.txt)', extensions: ['lic', 'txt'] }],
+    });
+    if (picked.canceled || !picked.filePaths[0]) {
+      return err('CANCELLED', '已取消选择授权文件');
+    }
+    try {
+      const content = await readFile(picked.filePaths[0], 'utf8');
+      if (Buffer.byteLength(content, 'utf8') > 64 * 1024) {
+        return err('VALIDATION_FAILED', '授权文件体积异常，请检查是否选错文件');
+      }
+      return licenseService.activateOffline(content);
+    } catch (e) {
+      return err('INTERNAL', e instanceof Error ? e.message : '读取授权文件失败');
+    }
+  });
+  ipcMain.handle(
+    IPC_CHANNELS.LICENSE.DEACTIVATE,
+    async (_event, opts?: { forceLocal?: boolean }) =>
+      licenseService.deactivate({ forceLocal: opts?.forceLocal === true })
+  );
+  ipcMain.handle(IPC_CHANNELS.LICENSE.CHECK_STATUS, async () =>
+    licenseService.checkOnlineStatus({ force: true })
+  );
+
+  // 后台非阻塞软检查（7 天周期，断网静默保持现状）
+  const softCheckTimer = setTimeout(() => {
+    void licenseService.checkOnlineStatus({ force: false });
+  }, 15_000);
+  softCheckTimer.unref?.();
 
   // Secret storage: one-time legacy token migration happens here so that
   // plaintext api_key columns are cleared as soon as the app starts.
@@ -811,6 +869,10 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.PLAYER.SET_AUDIO_ONLY, async (_event, enabled: boolean) => {
+    if (enabled) {
+      const gate = licenseService.requireFeature('audio-only');
+      if (!gate.ok) return gate;
+    }
     const snap = playbackStateManager?.getMediaSnapshot();
     if (enabled && (!player.isReady() || isMpvMusicActive() || !snap)) {
       return err('UNAVAILABLE', '当前没有正在播放的视频');
@@ -822,6 +884,10 @@ export function registerIpcHandlers(
   // 精简模式浮窗（QYP3-035）：主窗口原地缩小/复原（renderer 侧 state 由
   // 渲染层持有；这里只管窗口几何，跨进程无频谱转发）
   ipcMain.handle(IPC_CHANNELS.WINDOW.SET_COMPACT_MODE, (_event, enabled: boolean) => {
+    if (enabled) {
+      const gate = licenseService.requireFeature('compact-mode');
+      if (!gate.ok) return gate;
+    }
     const compact = setCompactMode(getMainWindow?.(), Boolean(enabled));
     return ok({ compact });
   });
@@ -1117,6 +1183,8 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.DESKLYRICS.SHOW, () => {
+    const gate = licenseService.requireFeature('desk-lyrics');
+    if (!gate.ok) return gate;
     if (!isDesktopLyricsSupported()) {
       return err('UNAVAILABLE', '当前会话不支持透明置顶窗口（Wayland 会话下不可用）');
     }
@@ -1376,7 +1444,9 @@ export function registerIpcHandlers(
         subsystems: [
           { id: 'sqlite', ok: Boolean(db), detail: '已打开' },
           { id: 'player', ok: player.isReady(), detail: player.isReady() ? 'mpv 就绪' : '未启动' },
+          { id: 'license', ok: true, detail: licenseService.isPro() ? 'Pro 已激活' : '免费基础版' },
         ],
+        license: licenseService.getDiagnostics(),
       })
     );
   });
@@ -1441,6 +1511,8 @@ export function registerIpcHandlers(
       if (!input?.name?.trim() || !input?.baseUrl?.trim()) {
         return err('VALIDATION_FAILED', '名称与 OpenList 服务地址不能为空');
       }
+      const gate = licenseService.requireFeature('remote-mounts');
+      if (!gate.ok) return gate;
       return ok(remoteMountStore.saveOpenList(input));
     }
   );
@@ -1492,6 +1564,8 @@ export function registerIpcHandlers(
       if (!input.id && !input.cookies?.trim()) {
         return err('VALIDATION_FAILED', 'Cookie 不能为空');
       }
+      const gate = licenseService.requireFeature('remote-mounts');
+      if (!gate.ok) return gate;
       return ok(
         remoteMountStore.savePan115({
           id: input.id,
@@ -1505,6 +1579,8 @@ export function registerIpcHandlers(
   );
 
   ipcMain.handle(IPC_CHANNELS.REMOTE.START_115_QR, async () => {
+    const gate = licenseService.requireFeature('remote-mounts');
+    if (!gate.ok) return gate;
     try {
       const client = new Pan115Client();
       const token = await client.getQrCodeToken();
@@ -1958,6 +2034,10 @@ export function registerIpcHandlers(
     // 门禁：af 跨 loadfile 持久，没有这道门就会把音效挂到视频上
     if (!isMpvMusicActive()) return ok({ applied: false, reason: 'not-music-session' });
     const chain = mpvAudioChainFromFx(sanitizeAudioFx(raw)) ?? '';
+    if (chain.length > 0) {
+      const gate = licenseService.requireFeature('audio-fx');
+      if (!gate.ok) return gate;
+    }
     return afHot.request(chain) === 'unchanged'
       ? ok({ applied: false, reason: 'unchanged' })
       : ok({ applied: true, debounced: true });
@@ -2515,6 +2595,10 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.DANMAKU.GET_SETTINGS, () => ok(getDanmakuSettings()));
 
   ipcMain.handle(IPC_CHANNELS.DANMAKU.SET_SETTINGS, async (_event, patch: Partial<DanmakuSettings>) => {
+    if (patch?.enabled === true) {
+      const gate = licenseService.requireFeature('danmaku');
+      if (!gate.ok) return gate;
+    }
     const next = saveDanmakuSettings(patch ?? {});
     await applyDanmakuToMpv();
     return ok(next);
@@ -2532,6 +2616,8 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.DANMAKU.IMPORT_FILE, async () => {
+    const gate = licenseService.requireFeature('danmaku');
+    if (!gate.ok) return gate;
     const { dialog } = await import('electron');
     const picked = await dialog.showOpenDialog({
       properties: ['openFile'],
@@ -2552,6 +2638,8 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.DANMAKU.MATCH_CURRENT, async () => {
+    const gate = licenseService.requireFeature('danmaku');
+    if (!gate.ok) return gate;
     const snap = playbackStateManager?.getMediaSnapshot();
     if (!snap || isMpvMusicActive()) {
       return err('UNAVAILABLE', '当前没有正在播放的视频');
@@ -3232,6 +3320,10 @@ export function registerIpcHandlers(
   ipcMain.handle(
     IPC_CHANNELS.PLAYER.SET_SECONDARY_SUB,
     async (_event, id: number | 'no') => {
+      if (id !== 'no') {
+        const gate = licenseService.requireFeature('dual-subtitles');
+        if (!gate.ok) return gate;
+      }
       const res = await player.setSecondarySubtitle(id);
       if (res.supported && activePreferenceScope) {
         const tracks = (await player.getTracks().catch(() => [])) as MpvTrackInfo[];
@@ -3246,6 +3338,8 @@ export function registerIpcHandlers(
   );
 
   ipcMain.handle(IPC_CHANNELS.PLAYER.OPEN_DUAL_SUB_MENU, async () => {
+    const gate = licenseService.requireFeature('dual-subtitles');
+    if (!gate.ok) return gate;
     if (!player.isReady()) return err('UNAVAILABLE', '播放器未启动');
     const [tracks, sid, secondarySid, subDelay] = await Promise.all([
       player.getTracks() as Promise<MpvTrackInfo[]>,
@@ -3264,6 +3358,10 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.PLAYER.SET_QUALITY, async (_event, presetId: string) => {
+    if (presetId !== 'original' && presetId !== 'direct') {
+      const gate = licenseService.requireFeature('quality-switch');
+      if (!gate.ok) return gate;
+    }
     const applied = await runQualitySwitch(presetId);
     if (!applied) return err('UNAVAILABLE', '当前会话不支持动态切换清晰度');
     return ok({ presetId: applied });
@@ -3279,6 +3377,8 @@ export function registerIpcHandlers(
   ipcMain.handle(
     IPC_CHANNELS.SUBTITLES.SEARCH_REMOTE,
     async (_event, serverId: number, itemId: string, language = 'zho') => {
+      const gate = licenseService.requireFeature('online-subtitles');
+      if (!gate.ok) return gate;
       if (!Number.isInteger(serverId) || serverId <= 0 || !itemId) {
         return err('VALIDATION_FAILED', '参数不合法');
       }
@@ -3301,6 +3401,8 @@ export function registerIpcHandlers(
   ipcMain.handle(
     IPC_CHANNELS.SUBTITLES.DOWNLOAD_REMOTE,
     async (_event, serverId: number, itemId: string, subtitleId: string) => {
+      const gate = licenseService.requireFeature('online-subtitles');
+      if (!gate.ok) return gate;
       if (!Number.isInteger(serverId) || serverId <= 0 || !itemId || !subtitleId) {
         return err('VALIDATION_FAILED', '参数不合法');
       }
@@ -3467,12 +3569,14 @@ export function registerIpcHandlers(
   // Settings handlers (secret config keys never cross the IPC boundary)
   ipcMain.handle(IPC_CHANNELS.SETTINGS.GET, (_event, key: string) => {
     assertNotSecretConfigKey(key);
+    if (isProtectedLicenseConfigKey(key)) throw new Error('授权配置受保护，请使用授权接口操作');
     // 与 SETTINGS.SET 的 JSON.stringify 对称（见 config-value.ts）
     return decodeConfigValue(storage.getConfig(key));
   });
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS.SET, (_event, key: string, value: unknown) => {
     assertNotSecretConfigKey(key);
+    if (isProtectedLicenseConfigKey(key)) throw new Error('授权配置受保护，请使用授权接口操作');
     storage.setConfig(key, encodeConfigValue(value));
     if (key === 'playback.hwdec' && typeof value === 'string') {
       void player.setHwdec(value);
@@ -3527,6 +3631,12 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.SETTINGS.SECRETS_PERSISTENT, () => secretStore.isPersistent());
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS.SAVE_SERVER, async (_event, server: ServerConfig & { password?: string }) => {
+    if (!server.id && storage.getServers().length >= FREE_MAX_SERVERS) {
+      const gate = licenseService.requireFeature('unlimited-servers');
+      if (!gate.ok) {
+        throw new Error(`LICENSE_REQUIRED: 免费版最多添加 ${FREE_MAX_SERVERS} 个媒体服务器，请激活 Pro 解锁无限服务器`);
+      }
+    }
     // QYP2-015: the renderer passes the password (not a token). The main
     // process authenticates and stores the token in the SecretStore; tokens
     // never round-trip through the renderer anymore. Editing without a new
@@ -4077,6 +4187,8 @@ export function registerIpcHandlers(
   );
 
   ipcMain.handle(IPC_CHANNELS.DLNA.DISCOVER, async (_event, timeoutMs?: number) => {
+    const gate = licenseService.requireFeature('dlna-cast');
+    if (!gate.ok) return gate;
     try {
       const devices = await discoverDlnaDevices({
         timeoutMs: typeof timeoutMs === 'number' ? timeoutMs : 2400,
@@ -4093,6 +4205,8 @@ export function registerIpcHandlers(
       _event,
       input: { controlUrl?: string; url?: string; title?: string; streamSessionId?: string }
     ) => {
+      const gate = licenseService.requireFeature('dlna-cast');
+      if (!gate.ok) return gate;
       if (!input?.controlUrl || typeof input.url !== 'string' || !input.url.trim()) {
         return err('VALIDATION_FAILED', '缺少 DLNA 设备或媒体地址');
       }
@@ -4192,6 +4306,8 @@ export function registerIpcHandlers(
       }
     ) => {
       try {
+        const gate = licenseService.requireFeature('subsonic-and-custom-music');
+        if (!gate.ok) return gate;
         return ok(subsonicStore.save(input));
       } catch (e) {
         return err('VALIDATION_FAILED', e instanceof Error ? e.message : '保存 Subsonic 服务器失败');
@@ -4402,6 +4518,8 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.DOWNLOADS.STATS, () => ok(downloadManager.getStats()));
 
   ipcMain.handle(IPC_CHANNELS.DOWNLOADS.ENQUEUE, (_event, items: unknown[]) => {
+    const gate = licenseService.requireFeature('offline-downloads');
+    if (!gate.ok) return gate;
     if (!Array.isArray(items) || items.length === 0) {
       return err('VALIDATION_FAILED', '下载队列为空');
     }
@@ -4542,6 +4660,8 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.TRAKT.GET_STATUS, () => ok(traktSync.getStatus()));
   ipcMain.handle(IPC_CHANNELS.TRAKT.START_DEVICE_AUTH, async (_event, clientId: string) => {
+    const gate = licenseService.requireFeature('trakt-sync');
+    if (!gate.ok) return gate;
     try {
       return ok(await traktSync.startDeviceAuth(clientId));
     } catch (e) {
@@ -4565,9 +4685,13 @@ export function registerIpcHandlers(
       return res.ok ? ok({ username: res.username }) : err('AUTH_REQUIRED', res.message);
     }
   );
-  ipcMain.handle(IPC_CHANNELS.TRAKT.SET_ENABLED, (_event, enabled: boolean) =>
-    ok(traktSync.setEnabled(Boolean(enabled)))
-  );
+  ipcMain.handle(IPC_CHANNELS.TRAKT.SET_ENABLED, (_event, enabled: boolean) => {
+    if (enabled) {
+      const gate = licenseService.requireFeature('trakt-sync');
+      if (!gate.ok) return gate;
+    }
+    return ok(traktSync.setEnabled(Boolean(enabled)));
+  });
   ipcMain.handle(IPC_CHANNELS.TRAKT.DISCONNECT, () => ok(traktSync.disconnect()));
 
   // ---- QYP4-025: 豆瓣评分与短评实验插件（严格遵循 ADR-0006，默认关闭）----
@@ -4619,6 +4743,8 @@ export function registerIpcHandlers(
   ipcMain.handle(
     IPC_CHANNELS.CUSTOM_MUSIC.SAVE,
     (_event, input: { id?: string; name?: string; code?: string }) => {
+      const gate = licenseService.requireFeature('subsonic-and-custom-music');
+      if (!gate.ok) return gate;
       const name = input?.name?.trim() ?? '';
       const code = input?.code ?? '';
       if (!name || !code.trim()) {
@@ -4682,7 +4808,7 @@ export function registerIpcHandlers(
     return ok(res.result);
   });
 
-  registerCatalogHandlers(db, secretStore, catalogRepo);
+  registerCatalogHandlers(db, secretStore, catalogRepo, licenseService);
 }
 
 // ---------------------------------------------------------------------------
@@ -4719,7 +4845,8 @@ function broadcastScanEvent(event: ScanProgressEvent): void {
 function registerCatalogHandlers(
   db: ReturnType<typeof getDatabase>,
   secretStore: SecretStore,
-  catalogRepo: ReturnType<typeof createCatalogRepository>
+  catalogRepo: ReturnType<typeof createCatalogRepository>,
+  licenseService: LicenseService
 ): void {
   // Legacy tables (watch_history) live in the same database; the series
   // resume merge (RESUME.SERIES) needs them alongside the catalog repo.
@@ -4848,6 +4975,8 @@ function registerCatalogHandlers(
   ipcMain.handle(IPC_CHANNELS.CATALOG.SOURCE_SAVE, (_event, input: unknown): ActionResult<{ sourceId: number; root: string; name: string }> => {
     try {
       if (isCreateWebDavSourceInput(input)) {
+        const gate = licenseService.requireFeature('remote-mounts');
+        if (!gate.ok) return gate;
         return ok(createWebDavSource(db, secretStore, input));
       }
       if (isCreateLocalSourceInput(input)) {
@@ -5192,6 +5321,8 @@ function registerCatalogHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.METADATA.SAVE, (_event, itemId: number, patches: ManualPatch[]) => {
+    const gate = licenseService.requireFeature('metadata-editor');
+    if (!gate.ok) return gate;
     // toEditorActionResult maps EditorResult (ok/conflict/validation) onto
     // the envelope without double wrapping - conflicts stay observable.
     return toEditorActionResult(itemId, patches, catalogRepo);
@@ -5310,6 +5441,8 @@ function registerCatalogHandlers(
   ipcMain.handle(
     IPC_CHANNELS.MEDIA.DELETE_EXECUTE,
     async (_event, args: { token?: unknown; confirmTitle?: unknown }) => {
+      const gate = licenseService.requireFeature('safe-delete');
+      if (!gate.ok) return gate;
       if (typeof args?.token !== 'string') {
         return err('VALIDATION_FAILED', '缺少确认令牌');
       }

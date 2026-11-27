@@ -15,6 +15,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CacheManager } from '../cache/cache-manager';
 import type { DiagnosticsSummary } from '../../../shared/types/diagnostics';
+import type { LicenseDiagnosticsInfo } from '../../../shared/license';
 import { CONCURRENCY_BUDGET, MAX_EVENT_HZ, MAX_PAGE_SIZE } from '../cache/cache-manager';
 
 const SECRET_KEY_PATTERN = /(api[_-]?key|token|secret|password|credential|bearer)/i;
@@ -50,6 +51,7 @@ export interface DiagnosticsInput {
   servers: Array<{ id: number; name: string; type: string; base_url: string; is_active: number; last_ok?: boolean }>;
   cacheManager: CacheManager;
   subsystems?: Array<{ id: string; ok: boolean; detail: string }>;
+  license?: LicenseDiagnosticsInfo;
 }
 
 export function buildDiagnosticsSummary(input: DiagnosticsInput): DiagnosticsSummary {
@@ -122,5 +124,15 @@ export function buildDiagnosticsSummary(input: DiagnosticsInput): DiagnosticsSum
       ...sub,
       detail: redactValue('detail', sub.detail),
     })),
+    ...(input.license
+      ? {
+          license: {
+            plan: input.license.plan,
+            source: input.license.source,
+            ...(input.license.keyHint ? { keyHint: redactValue('key_hint', input.license.keyHint) } : {}),
+            ...(input.license.expiresAt !== undefined ? { expiresAt: input.license.expiresAt } : {}),
+          },
+        }
+      : {}),
   };
 }

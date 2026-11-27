@@ -3,6 +3,8 @@ import { Trash2, Copy, Shield, Activity, HardDrive, RefreshCw } from 'lucide-rea
 import type { DiagnosticsPartitionInfo, DiagnosticsSummary } from '../../../shared/types/diagnostics';
 import { readSetting } from '../../utils/read-setting';
 import { useToastStore } from '../../stores/toast-store';
+import { BrandLogo } from '../../components/BrandMark';
+import LicenseSection from './LicenseSection';
 
 interface QosSnapshot {
   ttffLastMs: number | null;
@@ -32,9 +34,14 @@ export default function StorageAboutSettings() {
   const [maskServerUrl, setMaskServerUrl] = useState(false);
   const [sweeping, setSweeping] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [appVersion, setAppVersion] = useState('');
 
   const loadData = useCallback(async () => {
     try {
+      if (typeof window.electronAPI?.getAppVersion === 'function') {
+        const res = (await window.electronAPI.getAppVersion()) as { ok?: boolean; data?: { version?: string } };
+        if (res?.ok && res.data?.version) setAppVersion(res.data.version);
+      }
       if (typeof window.electronAPI?.listCachePartitions === 'function') {
         const res = (await window.electronAPI.listCachePartitions()) as {
           ok: boolean;
@@ -132,6 +139,24 @@ export default function StorageAboutSettings() {
           刷新
         </button>
       </div>
+
+      {/* 品牌与版本信息 */}
+      <div className="bg-card border border-border rounded-xl p-4 flex items-center justify-between gap-4">
+        <div className="space-y-1 min-w-0">
+          <BrandLogo height={22} />
+          <p className="text-xs text-muted-foreground">
+            跨平台本地与在线混合影音播放器（MPV 内核 · Jellyfin / Emby）
+          </p>
+        </div>
+        {appVersion && (
+          <span className="px-2 py-0.5 rounded-md bg-secondary border border-border text-[11px] font-mono text-muted-foreground flex-shrink-0">
+            v{appVersion}
+          </span>
+        )}
+      </div>
+
+      {/* 授权与激活 */}
+      <LicenseSection />
 
       {/* 缓存分区管理 */}
       <div className="bg-card border border-border rounded-xl p-4 space-y-3">

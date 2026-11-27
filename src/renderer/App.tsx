@@ -38,6 +38,8 @@ import { playEpisodeChoice } from './utils/play-episode';
 import type { NextEpisodeChoice } from './stores/auto-next-store';
 import { useResourceStore } from './stores/resource-store';
 import { useThemeStore } from './stores/theme-store';
+import { useLicenseStore } from './stores/license-store';
+import LicenseModal from './components/LicenseModal';
 
 /**
  * Auto-next host (QYP2-035): the countdown overlay lives app-wide; firing
@@ -211,6 +213,7 @@ function Shell() {
       </div>
       <MusicMiniBar />
       <GlobalSearchModal />
+      <LicenseModal />
       <ShortcutCheatsheetModal />
       <ToastContainer />
       <StartingPlaybackHUD />
@@ -252,6 +255,22 @@ function ThemeHost() {
   return null;
 }
 
+function LicenseHost() {
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    let active = true;
+    void useLicenseStore.getState().init().then((off) => {
+      if (active) cleanup = off;
+      else off();
+    });
+    return () => {
+      active = false;
+      cleanup?.();
+    };
+  }, []);
+  return null;
+}
+
 /**
  * 同步 mpv 播放进度与播放状态到 usePlayerStore（供详情页“服务端转码播放”读取当前进度）。
  */
@@ -280,6 +299,7 @@ function App() {
       <WindowProfileHost />
       <ResourceHost />
       <ThemeHost />
+      <LicenseHost />
       <PlayerStateHost />
       <NowPlayingHost />
       <MediaSessionHost />

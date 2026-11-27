@@ -1,6 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
-import type { ActionResult, FavoriteInput, FavoriteItem, MediaContext, VideoPlaylistItemInput } from '../shared/types';
+import type {
+  ActionResult,
+  FavoriteInput,
+  FavoriteItem,
+  LicenseStatus,
+  MediaContext,
+  VideoPlaylistItemInput,
+} from '../shared/types';
 import type { AudioChainPayload } from '../main/modules/playback-engine/audio-fx';
 
 /** 桌面歌词窗口事件（main → 歌词窗口）。 */
@@ -623,6 +630,25 @@ const electronAPI = {
     const handler = (_event: unknown, payload: { shouldUseDarkColors: boolean }) => cb(payload);
     ipcRenderer.on(IPC_CHANNELS.THEME.ON_SYSTEM_CHANGE, handler);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.THEME.ON_SYSTEM_CHANGE, handler);
+  },
+
+  // 授权与付费解锁（免费基础版 + Pro 付费全解锁）
+  getLicenseStatus: (): Promise<ActionResult<LicenseStatus>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LICENSE.GET_STATUS),
+  activateLicenseOnline: (licenseKey: string, serverUrl?: string): Promise<ActionResult<LicenseStatus>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LICENSE.ACTIVATE_ONLINE, { licenseKey, serverUrl }),
+  activateLicenseOffline: (token: string): Promise<ActionResult<LicenseStatus>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LICENSE.ACTIVATE_OFFLINE, { token }),
+  importLicenseFile: (): Promise<ActionResult<LicenseStatus>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LICENSE.IMPORT_FILE),
+  deactivateLicense: (opts?: { forceLocal?: boolean }): Promise<ActionResult<LicenseStatus>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LICENSE.DEACTIVATE, opts),
+  checkLicenseStatus: (): Promise<ActionResult<LicenseStatus>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LICENSE.CHECK_STATUS),
+  onLicenseChange: (cb: (status: LicenseStatus) => void) => {
+    const handler = (_event: unknown, status: LicenseStatus) => cb(status);
+    ipcRenderer.on(IPC_CHANNELS.LICENSE.ON_CHANGE, handler);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.LICENSE.ON_CHANGE, handler);
   },
 
   // 平台标识（QYP3-063）：渲染层做 mac 红绿灯避让等平台微调

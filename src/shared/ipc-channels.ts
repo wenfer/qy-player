@@ -369,4 +369,14 @@ export const IPC_CHANNELS = {
     SEARCH: 'custom-music:search',
     RESOLVE_URL: 'custom-music:resolve-url',
   },
+  /** 授权与付费解锁（免费基础版 + Pro 付费全解锁）。 */
+  LICENSE: {
+    GET_STATUS: 'license:get-status',
+    ACTIVATE_ONLINE: 'license:activate-online',
+    ACTIVATE_OFFLINE: 'license:activate-offline',
+    IMPORT_FILE: 'license:import-file',
+    DEACTIVATE: 'license:deactivate',
+    CHECK_STATUS: 'license:check-status',
+    ON_CHANGE: 'license:on-change',
+  },
 } as const;

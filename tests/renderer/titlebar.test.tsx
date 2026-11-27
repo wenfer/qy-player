@@ -50,6 +50,7 @@ describe('TitleBar (QYP3-042)', () => {
     expect(closeWindow).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '最大化' }));
     expect(toggleMaximizeWindow).toHaveBeenCalled();
+    expect(screen.getByTestId('title-bar').querySelector('img')).toBeTruthy();
   });
 
   it('swaps the maximize icon when the main process pushes a maximized state', () => {
