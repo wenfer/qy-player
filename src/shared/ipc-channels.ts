@@ -343,4 +343,13 @@ export const IPC_CHANNELS = {
     SET_QUOTA: 'downloads:set-quota',
     ON_PROGRESS: 'downloads:on-progress',
   },
+  /** Trakt 观影实时同步（QYP4-024）。 */
+  TRAKT: {
+    GET_STATUS: 'trakt:get-status',
+    START_DEVICE_AUTH: 'trakt:start-device-auth',
+    POLL_DEVICE_TOKEN: 'trakt:poll-device-token',
+    SAVE_CREDENTIALS: 'trakt:save-credentials',
+    SET_ENABLED: 'trakt:set-enabled',
+    DISCONNECT: 'trakt:disconnect',
+  },
 } as const;

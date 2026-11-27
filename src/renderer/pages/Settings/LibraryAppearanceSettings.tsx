@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { readSetting } from '../../utils/read-setting';
 import { useToastStore } from '../../stores/toast-store';
 import ThemeSettings from './ThemeSettings';
+import TraktSettingsCard from './TraktSettingsCard';
 
 /**
  *片库与外观（QYP4-011）：外观主题切换 + 本地刮削与 NFO 元数据开关。
@@ -92,6 +93,7 @@ export default function LibraryAppearanceSettings() {
             </span>
           </label>
         </div>
+        <TraktSettingsCard />
       </div>
     </div>
   );

@@ -260,6 +260,16 @@ const electronAPI = {
     ipcRenderer.on(IPC_CHANNELS.DOWNLOADS.ON_PROGRESS, listener);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.DOWNLOADS.ON_PROGRESS, listener);
   },
+  // Trakt 实时同步（QYP4-024）
+  getTraktStatus: () => ipcRenderer.invoke(IPC_CHANNELS.TRAKT.GET_STATUS),
+  startTraktDeviceAuth: (clientId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TRAKT.START_DEVICE_AUTH, clientId),
+  pollTraktDeviceToken: (input: { clientId: string; clientSecret: string; deviceCode: string }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TRAKT.POLL_DEVICE_TOKEN, input),
+  saveTraktCredentials: (input: { clientId: string; accessToken: string; clientSecret?: string }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TRAKT.SAVE_CREDENTIALS, input),
+  setTraktEnabled: (enabled: boolean) => ipcRenderer.invoke(IPC_CHANNELS.TRAKT.SET_ENABLED, enabled),
+  disconnectTrakt: () => ipcRenderer.invoke(IPC_CHANNELS.TRAKT.DISCONNECT),
   // Danmaku (QYP4-017)
   getDanmakuSettings: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.GET_SETTINGS),
   setDanmakuSettings: (patch: Record<string, unknown>) =>

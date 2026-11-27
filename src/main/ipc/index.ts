@@ -88,6 +88,7 @@ import {
 } from '../modules/music-source/subsonic-client';
 import { buildStreamUrl } from '../modules/playback-engine/stream-protocol';
 import { OfflineDownloadManager } from '../modules/downloads/download-manager';
+import { TraktSyncService } from '../modules/sync/trakt-service';
 import {
   attachOnlineLocalSubtitle,
   injectOnlineLocalSubtitles,
@@ -4315,6 +4316,82 @@ export function registerIpcHandlers(
     storage.setConfig('downloads.maxQuotaBytes', encodeConfigValue(clean));
     return ok({ quotaBytes: clean });
   });
+
+  // ---- QYP4-024: Trakt 观影实时同步 ----
+  const traktSync = new TraktSyncService(storage, secretStore);
+  const traktProviderCache = new Map<string, { year?: number; providerIds?: Record<string, string | undefined> }>();
+  playbackStateManager.setOnTraktScrobble(async (action, snap) => {
+    const status = traktSync.getStatus();
+    if (!status.enabled || !status.connected) return;
+    let extra = traktProviderCache.get(snap.mediaId);
+    if (!extra && (snap.mediaType === 'jellyfin' || snap.mediaType === 'emby') && snap.serverId) {
+      try {
+        const binding = bindServerById(storage, secretStore, snap.serverId);
+        const client = createClient({
+          type: binding.type,
+          baseUrl: binding.baseUrl,
+          apiKey: binding.apiKey,
+          userId: binding.userId,
+        });
+        const details = await client.getItemDetails(snap.mediaId);
+        extra = {
+          year: details?.ProductionYear,
+          providerIds: (details as { ProviderIds?: Record<string, string | undefined> } | undefined)?.ProviderIds,
+        };
+        if (traktProviderCache.size > 64) {
+          const oldest = traktProviderCache.keys().next().value;
+          if (oldest !== undefined) traktProviderCache.delete(oldest);
+        }
+        traktProviderCache.set(snap.mediaId, extra);
+      } catch {
+        extra = {};
+      }
+    }
+    await traktSync.scrobble(
+      action,
+      {
+        mediaType: snap.mediaType,
+        mediaId: snap.mediaId,
+        title: snap.title,
+        seriesName: snap.seriesName,
+        seasonNumber: snap.seasonNumber,
+        episodeNumber: snap.episodeNumber,
+        year: extra?.year,
+        providerIds: extra?.providerIds,
+      },
+      snap.progressPercent
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TRAKT.GET_STATUS, () => ok(traktSync.getStatus()));
+  ipcMain.handle(IPC_CHANNELS.TRAKT.START_DEVICE_AUTH, async (_event, clientId: string) => {
+    try {
+      return ok(await traktSync.startDeviceAuth(clientId));
+    } catch (e) {
+      return err('NETWORK_ERROR', e instanceof Error ? e.message : '获取 Trakt 设备授权码失败');
+    }
+  });
+  ipcMain.handle(
+    IPC_CHANNELS.TRAKT.POLL_DEVICE_TOKEN,
+    async (_event, input: { clientId: string; clientSecret: string; deviceCode: string }) => {
+      try {
+        return ok(await traktSync.pollDeviceToken(input));
+      } catch (e) {
+        return err('NETWORK_ERROR', e instanceof Error ? e.message : '检查 Trakt 授权状态失败');
+      }
+    }
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.TRAKT.SAVE_CREDENTIALS,
+    async (_event, input: { clientId: string; accessToken: string; clientSecret?: string }) => {
+      const res = await traktSync.verifyAndSaveToken(input);
+      return res.ok ? ok({ username: res.username }) : err('AUTH_REQUIRED', res.message);
+    }
+  );
+  ipcMain.handle(IPC_CHANNELS.TRAKT.SET_ENABLED, (_event, enabled: boolean) =>
+    ok(traktSync.setEnabled(Boolean(enabled)))
+  );
+  ipcMain.handle(IPC_CHANNELS.TRAKT.DISCONNECT, () => ok(traktSync.disconnect()));
 
   registerCatalogHandlers(db, secretStore, catalogRepo);
 }

@@ -39,6 +39,19 @@ export class PlaybackStateManager {
   private currentPlaySessionId: string | null = null;
   private currentServerId: number | null = null;
   private onProgressSaved?: (payload: ProgressSyncPayload) => void | Promise<void>;
+  private onTraktScrobble?: (
+    action: 'start' | 'pause' | 'stop',
+    snapshot: {
+      mediaType: string;
+      mediaId: string;
+      title: string;
+      seriesName?: string;
+      seasonNumber?: number;
+      episodeNumber?: number;
+      serverId?: number;
+      progressPercent: number;
+    }
+  ) => void | Promise<void>;
   private catalogProgress?: CatalogProgressSink;
   /**
    * 当前加载的是不是音乐（QYP3-053）。音乐**不写播放历史**（用户诉求），
@@ -68,11 +81,13 @@ export class PlaybackStateManager {
     // Save immediately on pause
     this.player.on('pause', () => {
       this.saveCurrentProgress();
+      this.emitTraktScrobble('pause');
     });
 
     // Save on playback end (natural EOF only)
     this.player.on('eof', () => {
       this.saveCurrentProgress();
+      this.emitTraktScrobble('stop');
     });
 
     // Save when MPV disconnects (window closed, process killed).
@@ -80,12 +95,14 @@ export class PlaybackStateManager {
     // UserData（实测教训），Progress 只更新会话状态。
     this.player.on('disconnect', () => {
       this.saveCurrentProgress(true);
+      this.emitTraktScrobble('stop');
       this.clearCurrentMedia();
     });
 
     // Save when MPV crashes/exits
     this.player.on('crashed', () => {
       this.saveCurrentProgress(true);
+      this.emitTraktScrobble('stop');
       this.clearCurrentMedia();
     });
   }
@@ -93,6 +110,7 @@ export class PlaybackStateManager {
   destroy(): void {
     // Final save before shutdown
     this.saveCurrentProgress(true);
+    this.emitTraktScrobble('stop');
     if (this.saveInterval) {
       clearInterval(this.saveInterval);
       this.saveInterval = null;
@@ -103,6 +121,33 @@ export class PlaybackStateManager {
     this.onProgressSaved = callback;
   }
 
+  setOnTraktScrobble(callback: typeof this.onTraktScrobble): void {
+    this.onTraktScrobble = callback;
+  }
+
+  private emitTraktScrobble(action: 'start' | 'pause' | 'stop'): void {
+    if (!this.onTraktScrobble || !this.currentMediaType || !this.currentMediaId) return;
+    if (this.isMusic?.()) return;
+    const state = this.player.getState();
+    const duration = state.duration;
+    const position = state.currentTime;
+    const progressPercent = duration > 0 ? (position / duration) * 100 : action === 'start' ? 0 : 0;
+    void Promise.resolve(
+      this.onTraktScrobble(action, {
+        mediaType: this.currentMediaType,
+        mediaId: this.currentMediaId,
+        title: this.currentTitle || this.currentMediaId,
+        ...(this.currentSeriesName ? { seriesName: this.currentSeriesName } : {}),
+        ...(this.currentSeasonNumber !== null ? { seasonNumber: this.currentSeasonNumber } : {}),
+        ...(this.currentEpisodeNumber !== null ? { episodeNumber: this.currentEpisodeNumber } : {}),
+        ...(this.currentServerId !== null ? { serverId: this.currentServerId } : {}),
+        progressPercent,
+      })
+    ).catch(() => {
+      // Non-blocking sidecar: network/Trakt errors never affect local playback or SQLite save
+    });
+  }
+
   /**
    * 立即保存一次进度并按收尾语义上报（QYP3-067：mpv stop——音乐引擎切换/
    * 队尾停时 renderer 显式触发）。final=true → 服务端走 Stopped，位置才能
@@ -111,6 +156,7 @@ export class PlaybackStateManager {
    */
   saveProgressNow(): void {
     this.saveCurrentProgress(true);
+    this.emitTraktScrobble('stop');
   }
 
   setCurrentMedia(
@@ -136,6 +182,7 @@ export class PlaybackStateManager {
     // 服务端播放会话（Sessions/Playing 系列 API 的 PlaySessionId）。
     this.currentPlaySessionId = playSessionId ?? null;
     this.currentServerId = serverId ?? null;
+    this.emitTraktScrobble('start');
   }
 
   /**
