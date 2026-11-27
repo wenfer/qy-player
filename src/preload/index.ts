@@ -238,6 +238,13 @@ const electronAPI = {
     keyword: string;
     dirPath?: string;
   }) => ipcRenderer.invoke(IPC_CHANNELS.REMOTE.SEARCH_TREE, input),
+  save115Mount: (input: { id?: number; name: string; cookies?: string; userName?: string }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.REMOTE.SAVE_115, input),
+  start115QrLogin: () => ipcRenderer.invoke(IPC_CHANNELS.REMOTE.START_115_QR),
+  poll115QrLogin: (input: { uid: string; sign: string; time: number; mountName?: string; mountId?: number }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.REMOTE.POLL_115_QR, input),
+  test115Mount: (input: { mountId?: number; cookies?: string }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.REMOTE.TEST_115, input),
   // Danmaku (QYP4-017)
   getDanmakuSettings: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.GET_SETTINGS),
   setDanmakuSettings: (patch: Record<string, unknown>) =>

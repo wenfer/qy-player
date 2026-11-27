@@ -1,6 +1,12 @@
 import { extname, posix } from 'node:path';
 import type Database from 'better-sqlite3';
 import { OpenListClient, type OpenListFileItem } from './openlist-client';
+import {
+  extractPan115Cid,
+  PAN115_SECRET_NAMESPACE,
+  Pan115Client,
+  parsePan115ItemId,
+} from './pan115-client';
 import type { SecretStore } from '../security/secret-store';
 import { loadWebDavSecret, WebDavSourceAdapter } from '../library-sources/webdav-source';
 import { parseNfo } from '../metadata/nfo-parser';
@@ -107,7 +113,9 @@ export function createRemoteMountStore(db: Database.Database, secretStore: Secre
     ...(row.username ? { username: row.username } : {}),
     purpose: row.purpose,
     enabled: row.enabled === 1,
-    hasSecret: Boolean(secretStore.getSecret(row.kind, String(row.id))),
+    hasSecret: Boolean(
+      secretStore.getSecret(row.kind === '115' ? PAN115_SECRET_NAMESPACE : row.kind, String(row.id))
+    ),
   });
 
   return {
@@ -196,9 +204,137 @@ export function createRemoteMountStore(db: Database.Database, secretStore: Secre
     remove(id: number): boolean {
       const rec = this.get(id);
       const info = db.prepare(`DELETE FROM remote_mounts WHERE id = ?`).run(id);
-      if (rec) secretStore.deleteSecret(rec.kind, String(id));
+      if (rec) {
+        secretStore.deleteSecret(rec.kind === '115' ? PAN115_SECRET_NAMESPACE : rec.kind, String(id));
+      }
       return info.changes > 0;
     },
+
+    savePan115(input: {
+      id?: number;
+      name: string;
+      cookies?: string;
+      userName?: string;
+      purpose?: 'video' | 'music';
+    }): RemoteMountRecord {
+      const purpose = input.purpose === 'music' ? 'music' : 'video';
+      let id = input.id;
+      if (id && id > 0) {
+        db.prepare(
+          `UPDATE remote_mounts
+              SET name = ?, username = COALESCE(?, username), purpose = ?, updated_at = unixepoch()
+            WHERE id = ? AND kind = '115'`
+        ).run(input.name.trim(), input.userName?.trim() || null, purpose, id);
+      } else {
+        const res = db
+          .prepare(
+            `INSERT INTO remote_mounts (kind, name, base_url, root_path, username, purpose, enabled)
+             VALUES ('115', ?, 'https://webapi.115.com', '/', ?, ?, 1)`
+          )
+          .run(input.name.trim(), input.userName?.trim() || null, purpose);
+        id = Number(res.lastInsertRowid);
+      }
+      if (typeof input.cookies === 'string' && input.cookies.trim()) {
+        const prev = loadPan115Secret(secretStore, id);
+        secretStore.setSecret(
+          PAN115_SECRET_NAMESPACE,
+          String(id),
+          JSON.stringify({
+            ...(prev ?? {}),
+            cookies: input.cookies.trim(),
+            ...(input.userName?.trim() ? { userName: input.userName.trim() } : {}),
+          })
+        );
+      }
+      return this.get(id)!;
+    },
+  };
+}
+
+export interface Pan115Secret {
+  cookies?: string;
+  userName?: string;
+}
+
+export function loadPan115Secret(secretStore: SecretStore, mountId: number): Pan115Secret | null {
+  const raw = secretStore.getSecret(PAN115_SECRET_NAMESPACE, String(mountId));
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as Pan115Secret;
+  } catch {
+    return null;
+  }
+}
+
+export async function listPan115Tree(
+  mount: RemoteMountRecord,
+  secretStore: SecretStore,
+  dirPath = '/',
+  page = 1,
+  clientOverride?: Pan115Client
+): Promise<{ path: string; entries: RemoteTreeEntry[]; total: number }> {
+  const secret = loadPan115Secret(secretStore, mount.id);
+  const client = clientOverride ?? new Pan115Client(secret?.cookies ?? '');
+  const cid = extractPan115Cid(dirPath);
+  const limit = 100;
+  const offset = Math.max(0, (page - 1) * limit);
+  const files = await client.getFiles(cid, offset, limit);
+  const entries = client.toTreeEntries(files, dirPath === '/' ? '' : dirPath);
+  return { path: dirPath || '/', entries, total: entries.length };
+}
+
+export async function searchPan115Tree(
+  mount: RemoteMountRecord,
+  secretStore: SecretStore,
+  keyword: string,
+  dirPath = '/',
+  clientOverride?: Pan115Client
+): Promise<RemoteTreeEntry[]> {
+  const secret = loadPan115Secret(secretStore, mount.id);
+  const client = clientOverride ?? new Pan115Client(secret?.cookies ?? '');
+  const cid = extractPan115Cid(dirPath);
+  const files = await client.searchFiles(keyword, cid);
+  return client.toTreeEntries(files, '');
+}
+
+export async function resolvePan115PlaybackInfo(
+  mount: RemoteMountRecord,
+  secretStore: SecretStore,
+  itemId: string,
+  clientOverride?: Pan115Client
+): Promise<{
+  url: string;
+  headerLines: string[];
+  title: string;
+  sidecarSubtitles: string[];
+}> {
+  const secret = loadPan115Secret(secretStore, mount.id);
+  const client = clientOverride ?? new Pan115Client(secret?.cookies ?? '');
+  const { pickcode, parentCid, displayName } = parsePan115ItemId(itemId);
+  const { downloadUrl, headerLines } = await client.getFileDownloadUrl(pickcode);
+  const title = displayName.replace(/\.[^/.]+$/, '').replace(/[._]/g, ' ').trim() || displayName;
+  const sidecarSubtitles: string[] = [];
+
+  if (parentCid) {
+    try {
+      const siblings = await client.getFiles(parentCid, 0, 100);
+      const { subtitles } = probeSiblingSidecars(client.toTreeEntries(siblings, ''), displayName);
+      for (const sub of subtitles.slice(0, 4)) {
+        const subMeta = parsePan115ItemId(sub.path);
+        if (!subMeta.pickcode) continue;
+        const subUrl = await client.getFileDownloadUrl(subMeta.pickcode);
+        if (subUrl.downloadUrl) sidecarSubtitles.push(subUrl.downloadUrl);
+      }
+    } catch {
+      // 字幕探测失败不阻断 115 视频直链播放
+    }
+  }
+
+  return {
+    url: downloadUrl,
+    headerLines,
+    title,
+    sidecarSubtitles,
   };
 }
 

@@ -11,7 +11,11 @@ import type {
 import { createCatalogQueryService, type PlaybackIntent } from '../catalog/query-service';
 import { LocalSourceAdapter } from '../library-sources/local-source';
 import { loadWebDavSecret, type WebDavSourceAdapter } from '../library-sources/webdav-source';
-import { createRemoteMountStore, resolveOpenListPlaybackInfo } from '../remote-mounts/tree-service';
+import {
+  createRemoteMountStore,
+  resolveOpenListPlaybackInfo,
+  resolvePan115PlaybackInfo,
+} from '../remote-mounts/tree-service';
 import { createSubsonicStore } from '../music-source/subsonic-client';
 import { parseWebDavBaseUrl, relativePathToRequestPath } from '../library-sources/url-guard';
 import { resolveServerApiKey, type SecretStore, type StreamHeaderCache } from '../security/secret-store';
@@ -696,7 +700,38 @@ export async function resolvePlayback(
   }
 
   if (ref.provider === '115') {
-    throw new ResolverError('UNAVAILABLE', '115 云盘将在下一步工作包启用');
+    const mount = createRemoteMountStore(deps.db, deps.secretStore).get(ref.sourceId);
+    if (!mount || mount.kind !== '115') {
+      throw new ResolverError('SERVER_NOT_FOUND', '115 云盘挂载不存在');
+    }
+    if (!mount.enabled) {
+      throw new ResolverError('UNAVAILABLE', '115 云盘挂载已禁用');
+    }
+    let resolvedInfo: Awaited<ReturnType<typeof resolvePan115PlaybackInfo>>;
+    try {
+      resolvedInfo = await resolvePan115PlaybackInfo(mount, deps.secretStore, ref.itemId);
+    } catch (err) {
+      throw new ResolverError('UNAVAILABLE', err instanceof Error ? err.message : '115 直链解析失败');
+    }
+    const newId = deps.newSessionId ?? randomUUID;
+    const streamSessionId = newId();
+    deps.streamHeaders.stash(streamSessionId, resolvedInfo.headerLines.join(','));
+    const mediaId = `${mount.id}:${ref.itemId}`;
+    return {
+      kind: 'online-direct',
+      url: resolvedInfo.url,
+      streamSessionId,
+      seekable: true,
+      startPosition: deps.getResumePosition('115', mediaId),
+      mediaContext: {
+        mediaType: '115',
+        mediaId,
+        title: resolvedInfo.title,
+        ...(resolvedInfo.sidecarSubtitles.length > 0
+          ? { sidecarSubtitles: resolvedInfo.sidecarSubtitles }
+          : {}),
+      },
+    };
   }
 
   if (ref.provider === 'webdav-tree') {

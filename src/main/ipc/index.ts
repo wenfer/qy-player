@@ -117,11 +117,14 @@ import {
 import { LocalSourceAdapter } from '../modules/library-sources/local-source';
 import { WebDavSourceAdapter } from '../modules/library-sources/webdav-source';
 import { OpenListClient } from '../modules/remote-mounts/openlist-client';
+import { Pan115Client } from '../modules/remote-mounts/pan115-client';
 import {
   createRemoteMountStore,
   listOpenListTree,
+  listPan115Tree,
   listWebDavTree,
   searchOpenListMounts,
+  searchPan115Tree,
 } from '../modules/remote-mounts/tree-service';
 import type { SourceAdapter } from '../modules/library-sources/types';
 import { ScanJobController } from '../modules/library-scanner/job-controller';
@@ -1445,6 +1448,98 @@ export function registerIpcHandlers(
   );
 
   ipcMain.handle(
+    IPC_CHANNELS.REMOTE.SAVE_115,
+    (
+      _event,
+      input: { id?: number; name?: string; cookies?: string; userName?: string; purpose?: 'video' | 'music' }
+    ) => {
+      if (!input?.name?.trim()) {
+        return err('VALIDATION_FAILED', '115 挂载名称不能为空');
+      }
+      if (!input.id && !input.cookies?.trim()) {
+        return err('VALIDATION_FAILED', 'Cookie 不能为空');
+      }
+      return ok(
+        remoteMountStore.savePan115({
+          id: input.id,
+          name: input.name.trim(),
+          cookies: input.cookies?.trim(),
+          userName: input.userName?.trim(),
+          purpose: input.purpose,
+        })
+      );
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.REMOTE.START_115_QR, async () => {
+    try {
+      const client = new Pan115Client();
+      const token = await client.getQrCodeToken();
+      return ok(token);
+    } catch (e) {
+      return err('NETWORK_ERROR', e instanceof Error ? e.message : '获取 115 登录二维码失败');
+    }
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.REMOTE.POLL_115_QR,
+    async (
+      _event,
+      input: { uid: string; sign: string; time: number; mountName?: string; mountId?: number }
+    ) => {
+      if (!input?.uid || !input?.sign) {
+        return err('VALIDATION_FAILED', '二维码参数缺失');
+      }
+      try {
+        const client = new Pan115Client();
+        const result = await client.checkQrCodeStatus({
+          uid: input.uid,
+          sign: input.sign,
+          time: Number(input.time),
+        });
+        if (result.status === 'success' && result.cookies) {
+          const savedMount = remoteMountStore.savePan115({
+            id: input.mountId,
+            name: input.mountName?.trim() || '115 云盘',
+            cookies: result.cookies,
+            userName: result.user?.userName,
+          });
+          return ok({
+            status: result.status,
+            userName: result.user?.userName,
+            savedMount,
+          });
+        }
+        return ok({ status: result.status, errorMsg: result.errorMsg });
+      } catch (e) {
+        return err('NETWORK_ERROR', e instanceof Error ? e.message : '检查扫码状态失败');
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.REMOTE.TEST_115,
+    async (_event, input: { mountId?: number; cookies?: string }) => {
+      try {
+        let cookieStr = input?.cookies?.trim() ?? '';
+        if (!cookieStr && input?.mountId) {
+          const raw = secretStore.getSecret('pan115', String(input.mountId));
+          if (raw) {
+            const parsed = JSON.parse(raw) as { cookies?: string };
+            cookieStr = parsed.cookies ?? '';
+          }
+        }
+        const client = new Pan115Client(cookieStr);
+        const valid = await client.checkLoginStatus();
+        if (!valid) return err('AUTH_REQUIRED', '115 Cookie 无效或已过期');
+        return ok({ valid: true });
+      } catch (e) {
+        return err('NETWORK_ERROR', e instanceof Error ? e.message : '验证 115 状态失败');
+      }
+    }
+  );
+
+  ipcMain.handle(
     IPC_CHANNELS.REMOTE.LIST_TREE,
     async (
       _event,
@@ -1464,7 +1559,12 @@ export function registerIpcHandlers(
           if (!src || src.kind !== 'webdav') return err('NOT_FOUND', 'WebDAV 来源不存在');
           return ok(await listWebDavTree({ id: src.id, root: src.root }, secretStore, input.dirPath ?? ''));
         }
-        return err('UNAVAILABLE', '当前仅支持 OpenList 与 WebDAV 目录直览');
+        if (input.provider === '115') {
+          const mount = remoteMountStore.get(input.sourceId);
+          if (!mount || mount.kind !== '115') return err('NOT_FOUND', '115 挂载不存在');
+          return ok(await listPan115Tree(mount, secretStore, input.dirPath ?? '/', input.page ?? 1));
+        }
+        return err('UNAVAILABLE', '不支持的远程目录类型');
       } catch (e) {
         return err('NETWORK_ERROR', e instanceof Error ? e.message : '读取远程目录失败');
       }
@@ -1495,6 +1595,11 @@ export function registerIpcHandlers(
             }))
           );
         }
+        if (input.provider === '115') {
+          const mount = remoteMountStore.get(input.sourceId);
+          if (!mount || mount.kind !== '115') return err('NOT_FOUND', '115 挂载不存在');
+          return ok(await searchPan115Tree(mount, secretStore, input.keyword.trim(), input.dirPath ?? '/'));
+        }
         return ok([]);
       } catch (e) {
         return err('NETWORK_ERROR', e instanceof Error ? e.message : '搜索远程目录失败');
@@ -1506,7 +1611,7 @@ export function registerIpcHandlers(
   const unified = createUnifiedQueryService({
     db,
     remoteContinueWatching: () => {
-      const enabledMounts = new Set(remoteMountStore.list('openlist').filter((m) => m.enabled).map((m) => m.id));
+      const enabledMounts = new Set(remoteMountStore.list().filter((m) => m.enabled).map((m) => m.id));
       const historyRows = storage.getWatchHistory(60);
       return historyRows
         .filter((row) => {
@@ -1515,7 +1620,7 @@ export function registerIpcHandlers(
           }
           if (!row.position || row.position < 30) return false;
           if (row.duration && row.duration > 0 && row.position / row.duration > 0.9) return false;
-          if (row.media_type === 'openlist') {
+          if (row.media_type === 'openlist' || row.media_type === '115') {
             const colon = row.media_id.indexOf(':');
             const idNum = colon > 0 ? Number(row.media_id.slice(0, colon)) : 0;
             if (!enabledMounts.has(idNum)) return false;

@@ -290,6 +290,10 @@ export const IPC_CHANNELS = {
     TEST_OPENLIST: 'remote:test-openlist',
     LIST_TREE: 'remote:list-tree',
     SEARCH_TREE: 'remote:search-tree',
+    SAVE_115: 'remote:save-115',
+    START_115_QR: 'remote:start-115-qr',
+    POLL_115_QR: 'remote:poll-115-qr',
+    TEST_115: 'remote:test-115',
   },
   /** 实时弹幕控制（QYP4-017）。 */
   DANMAKU: {

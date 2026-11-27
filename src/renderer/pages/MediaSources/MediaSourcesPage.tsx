@@ -12,6 +12,7 @@ import { useServers } from './use-servers';
 import SourceForm, { type SourceFormCaps, type SourceFormPayload } from './SourceForm';
 import SourceList from './SourceList';
 import OpenListSection from './OpenListSection';
+import Pan115Section from './Pan115Section';
 import type {
   SourceListEntry,
   ScanProgressEvent,
@@ -636,7 +637,12 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
       )}
 
       {/* Media sources (local + WebDAV) */}
-      {mode === 'video' && <OpenListSection maskServerUrl={maskServerUrl} />}
+      {mode === 'video' && (
+        <>
+          <OpenListSection maskServerUrl={maskServerUrl} />
+          <Pan115Section />
+        </>
+      )}
       <section className="mb-12" aria-label="媒体来源">
         <SectionHeader
           icon={<FolderOpen size={17} />}
