@@ -131,7 +131,7 @@ export class MpvProcessManager extends EventEmitter {
       '--cache-pause=yes',
       '--cache-pause-wait=1',
       '--cache-pause-initial=no',
-      '--user-agent=QYPlayer/1.5.11 (MPV; Linux/Darwin/Windows)',
+      '--user-agent=QYPlayer/1.6.0 (MPV; Linux/Darwin/Windows)',
       ...(existsSync(configDir) ? [`--config-dir=${configDir}`] : []),
       ...(existsSync(fontsDir) ? [`--sub-fonts-dir=${fontsDir}`] : []),
       hasUosc ? '--osc=no' : '--osc',
