@@ -4,7 +4,9 @@ import type { DiagnosticsPartitionInfo, DiagnosticsSummary } from '../../../shar
 import { readSetting } from '../../utils/read-setting';
 import { useToastStore } from '../../stores/toast-store';
 import { BrandLogo } from '../../components/BrandMark';
+import { formatAppDisplayVersion } from '../../../shared/app-version';
 import LicenseSection from './LicenseSection';
+import AdvancedSection from './AdvancedSection';
 
 interface QosSnapshot {
   ttffLastMs: number | null;
@@ -40,7 +42,7 @@ export default function StorageAboutSettings() {
     try {
       if (typeof window.electronAPI?.getAppVersion === 'function') {
         const res = (await window.electronAPI.getAppVersion()) as { ok?: boolean; data?: { version?: string } };
-        if (res?.ok && res.data?.version) setAppVersion(res.data.version);
+        if (res?.ok && res.data?.version) setAppVersion(formatAppDisplayVersion(res.data.version));
       }
       if (typeof window.electronAPI?.listCachePartitions === 'function') {
         const res = (await window.electronAPI.listCachePartitions()) as {
@@ -127,25 +129,13 @@ export default function StorageAboutSettings() {
   const totalDec = qos ? qos.hwdecCount + qos.swdecCount : 0;
 
   return (
-    <div className="mt-8 space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold">存储与关于</h2>
-        <button
-          type="button"
-          onClick={() => void loadData()}
-          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-border rounded-lg hover:bg-accent transition-colors focus-ring"
-        >
-          <RefreshCw size={12} />
-          刷新
-        </button>
-      </div>
-
-      {/* 品牌与版本信息 */}
+    <div className="space-y-3">
+      {/* 1. 品牌与版本信息 */}
       <div className="bg-card border border-border rounded-xl p-4 flex items-center justify-between gap-4">
         <div className="space-y-1 min-w-0">
           <BrandLogo height={22} />
           <p className="text-xs text-muted-foreground">
-            跨平台本地与在线混合影音播放器（MPV 内核 · Jellyfin / Emby）
+            本地与在线混合影音播放器（MPV 内核 · Jellyfin / Emby）
           </p>
         </div>
         {appVersion && (
@@ -155,25 +145,35 @@ export default function StorageAboutSettings() {
         )}
       </div>
 
-      {/* 授权与激活 */}
+      {/* 2. 授权与激活 */}
       <LicenseSection />
 
-      {/* 缓存分区管理 */}
+      {/* 3. 缓存分区管理 */}
       <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             <HardDrive size={15} className="text-muted-foreground" />
-            <span className="text-sm font-medium">缓存分区管理</span>
+            <span className="text-sm font-medium">缓存管理</span>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleSweep()}
-            disabled={sweeping}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent transition-colors focus-ring disabled:opacity-50"
-          >
-            <Trash2 size={12} />
-            清理可回收缓存
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-border rounded-lg hover:bg-accent transition-colors focus-ring"
+            >
+              <RefreshCw size={12} />
+              刷新
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSweep()}
+              disabled={sweeping}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent transition-colors focus-ring disabled:opacity-50"
+            >
+              <Trash2 size={12} />
+              清理可回收缓存
+            </button>
+          </div>
         </div>
         <div className="space-y-2">
           {partitions.map((part) => (
@@ -215,73 +215,80 @@ export default function StorageAboutSettings() {
         </div>
       </div>
 
-      {/* QoS 实时指标 */}
-      <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <Activity size={15} className="text-muted-foreground" />
-          <span className="text-sm font-medium">播放质量指标（QoS）</span>
-        </div>
-        {qos ? (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-            <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
-              <div className="text-[11px] text-muted-foreground">首帧耗时 (TTFF)</div>
-              <div className="text-sm font-semibold mt-0.5">
-                {qos.ttffAvgMs !== null ? `${qos.ttffAvgMs}ms` : '—'}
-              </div>
-            </div>
-            <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
-              <div className="text-[11px] text-muted-foreground">缓冲卡顿次数</div>
-              <div className="text-sm font-semibold mt-0.5">{qos.bufferingCount}</div>
-            </div>
-            <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
-              <div className="text-[11px] text-muted-foreground">直连 / 转码比例</div>
-              <div className="text-sm font-semibold mt-0.5">
-                {totalPlay > 0 ? `${qos.directPlayCount} / ${qos.transcodeCount}` : '0 / 0'}
-              </div>
-            </div>
-            <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
-              <div className="text-[11px] text-muted-foreground">软解/硬解 · API P95</div>
-              <div className="text-sm font-semibold mt-0.5">
-                {totalDec > 0 ? `${qos.swdecCount}:${qos.hwdecCount}` : '0:0'} ·{' '}
-                {qos.apiP95Ms !== null ? `${qos.apiP95Ms}ms` : '—'}
-              </div>
-            </div>
+      {/* 4. 隐私模式 */}
+      <label className="bg-card border border-border rounded-xl p-4 flex items-center justify-between gap-4 cursor-pointer">
+        <div className="flex items-start gap-2.5">
+          <Shield size={15} className="text-muted-foreground mt-0.5 flex-shrink-0" />
+          <div>
+            <span className="text-sm font-medium">隐藏界面上的服务器 IP 与域名（隐私模式）</span>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              开启后在媒体源列表和切换器中将主机名打码展示为 ***，适合录屏或分享截图。
+            </p>
           </div>
-        ) : (
-          <p className="text-xs text-muted-foreground">暂无播放采样数据</p>
-        )}
-      </div>
-
-      {/* 隐私安全与诊断摘要 */}
-      <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-        <label className="flex flex-wrap items-center gap-3 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={maskServerUrl}
-            onChange={() => void handleToggleMask()}
-            className="w-4 h-4 accent-primary"
-          />
-          <Shield size={14} className="text-muted-foreground" />
-          <span className="text-sm font-medium">隐藏界面上的服务器 IP 与域名（隐私模式）</span>
-          <span className="text-xs text-muted-foreground w-full">
-            开启后在媒体源列表和切换器中将主机名打码展示为 ***，适合录屏与分享截图。
-          </span>
-        </label>
-        <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2">
-          <span className="text-xs text-muted-foreground">
-            诊断摘要自动剥离全部密码、Token、完整路径与服务器主机名。
-          </span>
-          <button
-            type="button"
-            onClick={() => void handleCopyDiagnostics()}
-            disabled={copying}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground text-xs rounded-lg hover:bg-primary/90 transition-colors focus-ring disabled:opacity-50 flex-shrink-0"
-          >
-            <Copy size={12} />
-            复制脱敏诊断摘要
-          </button>
         </div>
-      </div>
+        <input
+          type="checkbox"
+          checked={maskServerUrl}
+          onChange={() => void handleToggleMask()}
+          className="w-4 h-4 accent-primary flex-shrink-0"
+        />
+      </label>
+
+      {/* 5. 按需展开：诊断与运行指标 */}
+      <AdvancedSection
+        title="诊断与运行指标"
+        summary="首帧耗时、缓冲统计与脱敏诊断摘要"
+      >
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Activity size={14} className="text-muted-foreground" />
+            <span className="text-xs font-medium">播放质量指标（QoS）</span>
+          </div>
+          {qos ? (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
+                <div className="text-[11px] text-muted-foreground">首帧耗时 (TTFF)</div>
+                <div className="text-sm font-semibold mt-0.5">
+                  {qos.ttffAvgMs !== null ? `${qos.ttffAvgMs}ms` : '—'}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
+                <div className="text-[11px] text-muted-foreground">缓冲卡顿次数</div>
+                <div className="text-sm font-semibold mt-0.5">{qos.bufferingCount}</div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
+                <div className="text-[11px] text-muted-foreground">直连 / 转码比例</div>
+                <div className="text-sm font-semibold mt-0.5">
+                  {totalPlay > 0 ? `${qos.directPlayCount} / ${qos.transcodeCount}` : '0 / 0'}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
+                <div className="text-[11px] text-muted-foreground">软解/硬解 · API P95</div>
+                <div className="text-sm font-semibold mt-0.5">
+                  {totalDec > 0 ? `${qos.swdecCount}:${qos.hwdecCount}` : '0:0'} ·{' '}
+                  {qos.apiP95Ms !== null ? `${qos.apiP95Ms}ms` : '—'}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">暂无播放采样数据</p>
+          )}
+          <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">
+              诊断摘要自动剥离密码、Token、完整路径与服务器地址。
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleCopyDiagnostics()}
+              disabled={copying}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground text-xs rounded-lg hover:bg-primary/90 transition-colors focus-ring disabled:opacity-50 flex-shrink-0"
+            >
+              <Copy size={12} />
+              复制脱敏诊断摘要
+            </button>
+          </div>
+        </div>
+      </AdvancedSection>
     </div>
   );
 }

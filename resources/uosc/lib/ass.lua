@@ -258,10 +258,11 @@ end
 ---@param x number
 ---@param y number
 ---@param size number
----@param opts? {color?: string; opacity?: number; clip?: string; border?: number; border_color?: string;}
+---@param opts? {color?: string; opacity?: number; clip?: string; border?: number; border_color?: string; speed?: number;}
 function ass_mt:spinner(x, y, size, opts)
 	opts = opts or {}
-	opts.rotate = (state.render_last_time * 1.75 % 1) * -360
+	local speed = opts.speed or 0.8
+	opts.rotate = (state.render_last_time * speed % 1) * -360
 	opts.color = opts.color or fg
 	self:icon(x, y, size, 'autorenew', opts)
 	request_render()

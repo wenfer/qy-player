@@ -5,6 +5,7 @@ import {
   Music, ListMusic, Clapperboard,
 } from 'lucide-react';
 import { useAppModeStore, MODE_HOME, type AppMode } from '../../stores/app-mode-store';
+import { formatAppDisplayVersion } from '../../../shared/app-version';
 import { useLicenseStore } from '../../stores/license-store';
 import SourceSwitcher from '../SourceSwitcher';
 
@@ -68,7 +69,7 @@ export default function Navigation() {
     (async () => {
       try {
         const res = (await window.electronAPI.getAppVersion()) as { ok: boolean; data?: { version: string } };
-        setAppVersion(res.ok ? res.data?.version ?? '' : '');
+        setAppVersion(res.ok && res.data?.version ? formatAppDisplayVersion(res.data.version) : '');
       } catch {
         // 版本号仅展示用
       }

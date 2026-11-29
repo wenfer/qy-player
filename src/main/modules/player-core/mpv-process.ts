@@ -145,17 +145,16 @@ export class MpvProcessManager extends EventEmitter {
       '--osd-shadow-color=#80101010',
       '--title=${media-title}',
       '--osd-playing-msg=${media-title}',
-      // macOS 平台全屏与 Dock 适配：
-      // 1. 强制启用原生 Spaces 全屏机制，由 WindowServer 保证系统 Dock 与菜单栏彻底隐藏
-      // 2. 赋予 mpv regular 前台应用激活策略，确保获取全屏系统 presentation 控制权
-      // 3. 全屏动画采用系统默认（平滑缩放/过渡过场），避免设为 0 导致屏幕瞬间黑闪
+      // macOS 平台全屏与双击适配：
+      // 1. 使用 --native-fs=no 避免 macOS 原生 Spaces 全屏与 --macos-fs-animation-duration=0 造成 NSWindow 代理状态机失步
+      //    （--native-fs=no 在当前屏幕瞬间铺满并隐藏 Dock/菜单栏，彻底解决双击切换全屏失效/卡滞）
+      // 2. 赋予 mpv regular 前台应用激活策略，确保获取前台窗口焦点与全屏 presentation 控制权
+      // 3. 将双击识别阈值放宽到 450ms，适配 macOS 触控板/鼠标双击节奏
       ...(process.platform === 'darwin'
         ? [
-            '--native-fs=yes',
+            '--native-fs=no',
             '--macos-app-activation-policy=regular',
-            // 消除 macOS 原生 Spaces 全屏在 4K/5K 高分屏上漫长的系统桌面滑动过渡动画（原 default 耗时 1~1.5s），
-            // 设为 0 使双击切换最大化/全屏瞬间完成，彻底消除卡顿与迟滞
-            '--macos-fs-animation-duration=0',
+            '--input-doubleclick-time=450',
           ]
         : []),
       ...(existsSync(inputConfPath) ? [`--input-conf=${inputConfPath}`] : []),

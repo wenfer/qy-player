@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Cast, Copy, ExternalLink, Loader2, RefreshCw, Square, X } from 'lucide-react';
 import type { MediaRef } from '../../../shared/types/catalog';
 import { useToastStore } from '../../stores/toast-store';
+import { guardProFeature, isLicenseRequiredError, useLicenseStore } from '../../stores/license-store';
 
 export interface ExternalCastActionsProps {
   mediaRef: MediaRef;
@@ -48,6 +49,7 @@ export default function ExternalCastActions({
   disabled = false,
 }: ExternalCastActionsProps) {
   const addToast = useToastStore((s) => s.addToast);
+  const isPro = useLicenseStore((s) => s.status.isPro);
   const [busyAction, setBusyAction] = useState<'copy' | 'launch' | 'cast' | null>(null);
   const [playersOpen, setPlayersOpen] = useState(false);
   const [players, setPlayers] = useState<ExternalPlayerItem[]>([]);
@@ -145,14 +147,21 @@ export default function ExternalCastActions({
   );
 
   const discoverDevices = useCallback(async () => {
+    if (!guardProFeature('dlna-cast')) return;
     setDlnaLoading(true);
     setDlnaError(null);
     try {
       const res = (await window.electronAPI.discoverDlnaDevices(2500)) as {
         ok: boolean;
         data?: DlnaDeviceItem[];
-        error?: { message: string };
+        error?: { code?: string; message: string; details?: { feature?: unknown } };
       };
+      const gateFeat = isLicenseRequiredError(res);
+      if (gateFeat) {
+        setDlnaOpen(false);
+        useLicenseStore.getState().openModal(gateFeat);
+        return;
+      }
       if (res.ok && Array.isArray(res.data)) {
         setDlnaDevices(res.data);
       } else {
@@ -166,6 +175,7 @@ export default function ExternalCastActions({
   }, []);
 
   const handleToggleDlna = useCallback(() => {
+    if (!guardProFeature('dlna-cast')) return;
     setPlayersOpen(false);
     setDlnaOpen((prev) => {
       const next = !prev;
@@ -176,6 +186,7 @@ export default function ExternalCastActions({
 
   const handleCastToDevice = useCallback(
     async (device: DlnaDeviceItem) => {
+      if (!guardProFeature('dlna-cast')) return;
       setBusyAction('cast');
       try {
         const target = await resolveDirectTarget();
@@ -185,7 +196,13 @@ export default function ExternalCastActions({
           url: target.url,
           title: title ?? target.mediaContext.title,
           ...(target.streamSessionId ? { streamSessionId: target.streamSessionId } : {}),
-        })) as { ok: boolean; error?: { message: string } };
+        })) as { ok: boolean; error?: { code?: string; message: string; details?: { feature?: unknown } } };
+        const gateFeat = isLicenseRequiredError(res);
+        if (gateFeat) {
+          setDlnaOpen(false);
+          useLicenseStore.getState().openModal(gateFeat);
+          return;
+        }
         if (res.ok) {
           setActiveCastControlUrl(device.controlUrl);
           addToast(`已推送到 ${device.friendlyName}`, 'success');
@@ -218,6 +235,10 @@ export default function ExternalCastActions({
       setBusyAction(null);
     }
   }, [activeCastControlUrl, addToast]);
+
+  useEffect(() => {
+    if (!isPro) setDlnaOpen(false);
+  }, [isPro]);
 
   useEffect(() => {
     if (!playersOpen && !dlnaOpen) return;
@@ -256,16 +277,18 @@ export default function ExternalCastActions({
           外部播放器
         </button>
 
-        <button
-          type="button"
-          onClick={handleToggleDlna}
-          disabled={disabled || busyAction !== null}
-          aria-expanded={dlnaOpen}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-card border border-border rounded-lg hover:bg-accent transition-colors focus-ring disabled:opacity-50"
-        >
-          <Cast size={12} />
-          DLNA 投屏
-        </button>
+        {isPro && (
+          <button
+            type="button"
+            onClick={handleToggleDlna}
+            disabled={disabled || busyAction !== null}
+            aria-expanded={dlnaOpen}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-card border border-border rounded-lg hover:bg-accent transition-colors focus-ring disabled:opacity-50"
+          >
+            <Cast size={12} />
+            DLNA 投屏
+          </button>
+        )}
       </div>
 
       {playersOpen && (
@@ -328,7 +351,7 @@ export default function ExternalCastActions({
         </div>
       )}
 
-      {dlnaOpen && (
+      {isPro && dlnaOpen && (
         <div
           role="region"
           aria-label="DLNA 投屏设备"

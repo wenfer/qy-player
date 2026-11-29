@@ -6,6 +6,7 @@ import SubtitleStyleSettings from './SubtitleStyleSettings';
 import VideoTuningSettings from './VideoTuningSettings';
 import VideoPowerSleepSettings from './VideoPowerSleepSettings';
 import DanmakuSettingsCard from './DanmakuSettingsCard';
+import AdvancedSection from './AdvancedSection';
 
 /**
  * 播放偏好：自动连播（QYP2-035）+ 剧集跳过片头/片尾 + 硬件加速解码（QYP3-070）+ 多版本选源策略（QYP4-001）。
@@ -155,116 +156,59 @@ export default function PlaybackSettings() {
   if (autoNext === null && skipIntro === null && skipOutro === null) return null;
 
   return (
-    <div className="mt-8">
-      <h2 className="text-base font-semibold mb-3">播放与音画</h2>
-      <div className="flex flex-col gap-3">
-        <SubtitleStyleSettings />
-        <VideoTuningSettings />
-        <VideoPowerSleepSettings />
-        <DanmakuSettingsCard />
-        <div className="flex flex-col gap-2 bg-card border border-border rounded-xl p-4">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div>
-              <span className="text-sm font-medium">默认片源版本策略</span>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                影片存在多个版本时自动选源；软解模式下智能均衡优先 1080P H.264 避免卡顿。
-              </p>
-            </div>
-            <div role="radiogroup" aria-label="默认片源版本策略" className="flex flex-wrap gap-1.5">
-              {([
-                { value: 'auto', label: '智能均衡' },
-                { value: 'quality', label: '画质优先' },
-                { value: 'low-latency', label: '流畅优先' },
-              ] as const).map((opt) => {
-                const active = versionPref === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    disabled={saving}
-                    onClick={() => void updateVersionPref(opt.value)}
-                    className={`px-2.5 py-1 text-xs rounded-lg border transition-colors focus-ring ${
-                      active
-                        ? 'bg-primary text-primary-foreground border-primary'
-                        : 'bg-secondary text-foreground border-border hover:bg-accent'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+    <div className="flex flex-col gap-3">
+      {/* 核心卡片 1：常规播放（连播、跳过片头片尾、首选语言） */}
+      <div className="bg-card border border-border rounded-xl divide-y divide-border/60">
+        <div className="px-4 py-3">
+          <h2 className="text-sm font-semibold">常规播放</h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            日常观影的连播、片头片尾跳过与默认音轨字幕偏好。
+          </p>
         </div>
-        <div className="flex flex-col gap-2 bg-card border border-border rounded-xl p-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-sm font-medium">硬件加速解码 (GPU)</span>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                利用显卡芯片进行硬件解码。默认关闭以兼容老旧 Linux 设备与早期驱动。
-              </p>
-            </div>
-            <select
-              value={hwdec}
-              onChange={(e) => void updateHwdec(e.target.value)}
-              disabled={saving}
-              className="bg-secondary text-foreground text-xs rounded-lg px-2.5 py-1.5 border border-border focus-ring cursor-pointer ml-4"
-            >
-              <option value="no">关闭（纯软件解码，兼容老旧设备）</option>
-              <option value="auto-safe">开启（自动选择，推荐现代独立/集成显卡）</option>
-              <option value="vaapi">VA-API（Linux Intel/AMD 平台专属）</option>
-            </select>
+
+        <label className="flex items-center justify-between gap-4 px-4 py-3 cursor-pointer">
+          <div>
+            <span className="text-sm">整集播完后自动播放下一集</span>
+            <p className="text-xs text-muted-foreground mt-0.5">播到片尾后倒计时切换，可按 Esc 取消。</p>
           </div>
-          <span className="text-xs text-muted-foreground leading-relaxed">
-            若播放 4K 或 H.265 (HEVC) 高码率视频出现卡顿、掉帧或 CPU 负载过高，建议切换为「开启（自动选择）」或「VA-API」。
-          </span>
-        </div>
-        <label className="flex flex-wrap items-center gap-3 bg-card border border-border rounded-xl p-4 cursor-pointer">
           <input
             type="checkbox"
             checked={autoNext ?? true}
             onChange={() => void toggleAutoNext()}
             disabled={saving}
-            className="w-4 h-4 accent-primary"
+            className="w-4 h-4 accent-primary flex-shrink-0"
           />
-          <span className="text-sm">整集播完后自动播放下一集</span>
-          <span className="text-xs text-muted-foreground w-full">仅在完整播放到片尾时触发，倒数 5 秒，可随时取消。</span>
         </label>
-        <label className="flex flex-wrap items-center gap-3 bg-card border border-border rounded-xl p-4 cursor-pointer">
+
+        <label className="flex items-center justify-between gap-4 px-4 py-3 cursor-pointer">
+          <div>
+            <span className="text-sm">自动跳过片头（剧集）</span>
+            <p className="text-xs text-muted-foreground mt-0.5">自动跳过服务器标记的片头片段。</p>
+          </div>
           <input
             type="checkbox"
             checked={skipIntro ?? true}
             onChange={() => void toggleSkip('skipIntro')}
             disabled={saving}
-            className="w-4 h-4 accent-primary"
+            className="w-4 h-4 accent-primary flex-shrink-0"
           />
-          <span className="text-sm">自动跳过片头（剧集）</span>
-          <span className="text-xs text-muted-foreground w-full">
-            播进片头段时自动跳过；由服务器识别片头（Jellyfin 10.9+），未识别的剧集不受影响。
-          </span>
         </label>
-        <label className="flex flex-wrap items-center gap-3 bg-card border border-border rounded-xl p-4 cursor-pointer">
+
+        <label className="flex items-center justify-between gap-4 px-4 py-3 cursor-pointer">
+          <div>
+            <span className="text-sm">自动跳过片尾（剧集）</span>
+            <p className="text-xs text-muted-foreground mt-0.5">跳过片尾后可直接衔接下一集连播。</p>
+          </div>
           <input
             type="checkbox"
             checked={skipOutro ?? false}
             onChange={() => void toggleSkip('skipOutro')}
             disabled={saving}
-            className="w-4 h-4 accent-primary"
+            className="w-4 h-4 accent-primary flex-shrink-0"
           />
-          <span className="text-sm">自动跳过片尾（剧集）</span>
-          <span className="text-xs text-muted-foreground w-full">
-            跳到片尾段结束时将触发自动连播倒数（若已开启）。
-          </span>
         </label>
-        <div className="bg-card border border-border rounded-xl p-4 flex flex-col gap-3">
-          <div>
-            <span className="text-sm font-medium">首选语言（音轨与字幕）</span>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              起播剧集或电影时自动匹配对应语言轨道；播放中在 MPV 窗口手动切换后将按剧集单独记忆。
-            </p>
-          </div>
+
+        <div className="px-4 py-3 flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <span className="text-xs text-muted-foreground">首选音轨语言</span>
             <div role="radiogroup" aria-label="首选音轨语言" className="flex flex-wrap gap-1.5">
@@ -295,6 +239,7 @@ export default function PlaybackSettings() {
               })}
             </div>
           </div>
+
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <span className="text-xs text-muted-foreground">首选字幕语言</span>
             <div role="radiogroup" aria-label="首选字幕语言" className="flex flex-wrap gap-1.5">
@@ -326,11 +271,91 @@ export default function PlaybackSettings() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* 核心卡片 2：解码与清晰度 */}
+      <div className="bg-card border border-border rounded-xl divide-y divide-border/60">
+        <div className="px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <span className="text-sm font-medium">硬件加速解码 (GPU)</span>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              播放 4K 或高码率视频卡顿时可尝试开启；老设备建议保持关闭。
+            </p>
+          </div>
+          <select
+            value={hwdec}
+            onChange={(e) => void updateHwdec(e.target.value)}
+            disabled={saving}
+            className="bg-secondary text-foreground text-xs rounded-lg px-2.5 py-1.5 border border-border focus-ring cursor-pointer"
+          >
+            <option value="no">关闭（软件解码，兼容性最好）</option>
+            <option value="auto-safe">开启（自动选择显卡）</option>
+            <option value="vaapi">VA-API（Linux Intel/AMD）</option>
+          </select>
+        </div>
+
+        <div className="px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <span className="text-sm font-medium">默认片源版本策略</span>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              影片有多个版本时自动挑选最合适的一路。
+            </p>
+          </div>
+          <div role="radiogroup" aria-label="默认片源版本策略" className="flex flex-wrap gap-1.5">
+            {([
+              { value: 'auto', label: '智能均衡' },
+              { value: 'quality', label: '画质优先' },
+              { value: 'low-latency', label: '流畅优先' },
+            ] as const).map((opt) => {
+              const active = versionPref === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  disabled={saving}
+                  onClick={() => void updateVersionPref(opt.value)}
+                  className={`px-2.5 py-1 text-xs rounded-lg border transition-colors focus-ring ${
+                    active
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'bg-secondary text-foreground border-border hover:bg-accent'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* 按需展开区 */}
+      <AdvancedSection
+        title="字幕外观"
+        summary="字号、位置、透明度、黑底框与 ASS 样式覆盖"
+      >
+        <SubtitleStyleSettings />
+      </AdvancedSection>
+
+      <AdvancedSection
+        title="实时弹幕"
+        summary="弹幕开关、显示区域、滚屏速度与本地文件导入"
+      >
+        <DanmakuSettingsCard />
+      </AdvancedSection>
+
+      <AdvancedSection
+        title="高级音画与播放"
+        summary="网络缓冲、HDR 映射、画面滤镜与旋转、声道直通、定时停播、外部播放器"
+      >
+        <VideoTuningSettings />
+        <VideoPowerSleepSettings />
         <div className="bg-card border border-border rounded-xl p-4 flex flex-col gap-2">
           <div>
             <span className="text-sm font-medium">自定义外部播放器路径（可选）</span>
             <p className="text-xs text-muted-foreground mt-0.5">
-              自动探测未能找到已安装的播放器时，可指定 VLC / IINA / PotPlayer / MPV 等可执行文件路径。
+              自动探测不到时，可手动指定 VLC / IINA / PotPlayer 等可执行文件路径。
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -365,7 +390,7 @@ export default function PlaybackSettings() {
             </button>
           </div>
         </div>
-      </div>
+      </AdvancedSection>
     </div>
   );
 }

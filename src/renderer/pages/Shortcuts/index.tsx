@@ -226,7 +226,7 @@ export function ShortcutsContent() {
   );
 
   return (
-    <div className="max-w-3xl">
+    <div className="w-full">
       <div className="mb-6 flex justify-end">
         <button
           onClick={handleResetAll}
@@ -367,7 +367,7 @@ export function ShortcutsContent() {
 /** /shortcuts 独立页（深链兼容，QYP3-040）：导航入口已并入设置页页签。 */
 export default function ShortcutsPage() {
   return (
-    <div className="p-8 max-w-3xl">
+    <div className="p-8 max-w-4xl mx-auto">
       <header className="mb-8 flex items-center gap-3">
         <Keyboard size={22} className="text-muted-foreground" />
         <div>

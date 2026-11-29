@@ -15,7 +15,8 @@ local enabled = true
 local paused = false
 local overlay_shown = false
 local last_data = ""
-local MAX_VISIBLE = 80
+local max_duration = 20
+local MAX_VISIBLE = 150
 
 local function clear_overlay()
   if overlay_shown then
@@ -27,6 +28,7 @@ end
 
 local function load_tsv(file_path)
   events = {}
+  max_duration = 20
   if not file_path or file_path == "" then
     clear_overlay()
     return
@@ -43,6 +45,10 @@ local function load_tsv(file_path)
       local start_sec = tonumber(s)
       local end_sec = tonumber(e)
       if start_sec and end_sec then
+        local dur = end_sec - start_sec
+        if dur > max_duration then
+          max_duration = dur
+        end
         if kind == "S" then
           events[#events + 1] = {
             s = start_sec,
@@ -70,6 +76,10 @@ local function load_tsv(file_path)
         local start_sec = tonumber(s3)
         local end_sec = tonumber(e3)
         if start_sec and end_sec then
+          local dur = end_sec - start_sec
+          if dur > max_duration then
+            max_duration = dur
+          end
           events[#events + 1] = { s = start_sec, e = end_sec, mode = "F", ass = ass3 }
         end
       end
@@ -94,6 +104,24 @@ local function lower_bound(t)
   return ans
 end
 
+local function format_event(ev, pos)
+  if ev.mode == "S" then
+    local dur = ev.e - ev.s
+    local frac = 0
+    if dur > 0 then
+      frac = (pos - ev.s) / dur
+      if frac < 0 then
+        frac = 0
+      elseif frac > 1 then
+        frac = 1
+      end
+    end
+    local x = math.floor(ev.x1 + (ev.x2 - ev.x1) * frac + 0.5)
+    return string.format("{%s\\pos(%d,%d)}%s", ev.prefix, x, ev.y, ev.text)
+  end
+  return ev.ass
+end
+
 local function render_frame()
   if not enabled or #events == 0 then
     clear_overlay()
@@ -103,45 +131,39 @@ local function render_frame()
   if not pos then
     return
   end
-  local start_idx = lower_bound(pos - 16)
-  local lines = {}
+  local start_idx = lower_bound(pos - max_duration - 1)
+  local active = {}
   for i = start_idx, #events do
     local ev = events[i]
     if ev.s > pos then
       break
     end
     if ev.e >= pos then
-      if ev.mode == "S" then
-        local dur = ev.e - ev.s
-        local frac = 0
-        if dur > 0 then
-          frac = (pos - ev.s) / dur
-          if frac < 0 then
-            frac = 0
-          elseif frac > 1 then
-            frac = 1
-          end
-        end
-        local x = math.floor(ev.x1 + (ev.x2 - ev.x1) * frac + 0.5)
-        lines[#lines + 1] = string.format("{%s\\pos(%d,%d)}%s", ev.prefix, x, ev.y, ev.text)
-      else
-        lines[#lines + 1] = ev.ass
-      end
-      if #lines >= MAX_VISIBLE then
-        break
-      end
+      active[#active + 1] = ev
     end
   end
-  if #lines == 0 then
+  local count = #active
+  if count == 0 then
     clear_overlay()
-  else
-    local payload = table.concat(lines, "\n")
-    if payload ~= last_data or not overlay_shown then
-      last_data = payload
-      overlay.data = payload
-      overlay:update()
-      overlay_shown = true
+    return
+  end
+  local lines = {}
+  if count <= MAX_VISIBLE then
+    for i = 1, count do
+      lines[#lines + 1] = format_event(active[i], pos)
     end
+  else
+    for k = 0, MAX_VISIBLE - 1 do
+      local idx = 1 + math.floor(k * (count - 1) / (MAX_VISIBLE - 1))
+      lines[#lines + 1] = format_event(active[idx], pos)
+    end
+  end
+  local payload = table.concat(lines, "\n")
+  if payload ~= last_data or not overlay_shown then
+    last_data = payload
+    overlay.data = payload
+    overlay:update()
+    overlay_shown = true
   end
 end
 

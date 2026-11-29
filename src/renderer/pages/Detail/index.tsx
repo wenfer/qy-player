@@ -26,7 +26,7 @@ import ProgressSummary from './ProgressSummary';
 import type { MediaProbeOutcome, ProbeItemInput } from '../../../shared/types/media-info';
 import { makeFavoriteTargetId, type FavoriteInput } from '../../../shared/types';
 import { useToastStore } from '../../stores/toast-store';
-import { getServerMap, resolveItemPrimaryImage } from '../../utils/server-images';
+import { buildImageUrl, getServerMap, resolveItemPrimaryImage, type ServerEntry } from '../../utils/server-images';
 import { usePlayerStore } from '../../stores/player-store';
 import { useStartingPlaybackStore } from '../../stores/starting-playback-store';
 import ExternalCastActions from '../../components/ExternalCastActions';
@@ -191,6 +191,7 @@ export default function Detail() {
   const serverType = type || 'jellyfin';
   const serverId = Number(serverIdParam);
   const [baseUrl, setBaseUrl] = useState<string | null>(null);
+  const [serverEntry, setServerEntry] = useState<ServerEntry | null>(null);
 
   const loadEpisodes = useCallback(async (seasonId: string) => {
     try {
@@ -202,18 +203,35 @@ export default function Detail() {
   }, [serverId]);
 
   const loadDetails = useCallback(async () => {
-    if (!id) return;
+    if (!id) {
+      setDetails(null);
+      setError('缺少媒体标识，无法加载详情');
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
       // Resolve the owning server's baseUrl by exact serverId first (single-server fallback)
       const serverMap = await getServerMap();
+      const exactServerMissing =
+        Number.isInteger(serverId) && serverId > 0 && serverMap.size > 0 && !serverMap.has(serverId);
       const server =
         (Number.isInteger(serverId) ? serverMap.get(serverId) : undefined) ??
         Array.from(serverMap.values()).find((s) => s.type === serverType);
       setBaseUrl(server?.base_url ?? null);
+      setServerEntry(server ?? null);
 
       const data = await window.electronAPI.getItemDetails(id, Number.isInteger(serverId) ? serverId : undefined);
+      if (!data || typeof data !== 'object' || typeof (data as Partial<ItemDetails>).Type !== 'string') {
+        setDetails(null);
+        const msg = exactServerMissing
+          ? '该媒体所属服务器已禁用或已被移除，无法加载详情'
+          : '未找到该媒体详情（可能已被服务器删除、媒体 ID 已更新，或当前服务器暂不可用）';
+        setError(msg);
+        addToast(msg, 'error');
+        return;
+      }
       const item = data as ItemDetails;
 
       let displayItem = item;
@@ -560,12 +578,16 @@ export default function Detail() {
 
   const getImageUrl = useCallback(
     (itemId: string, imageType: string, tag?: string) => {
+      if (serverEntry) {
+        const singleMap = new Map<number, ServerEntry>([[serverEntry.id, serverEntry]]);
+        return buildImageUrl(singleMap, serverEntry.id, serverType, itemId, imageType, tag, 800, true);
+      }
       if (!baseUrl) return undefined;
       const prefix = serverType === 'emby' ? '/emby' : '';
       const tagParam = tag ? `&tag=${tag}` : '';
-      return `${baseUrl}${prefix}/Items/${itemId}/Images/${imageType}?maxHeight=800&quality=90${tagParam}`;
+      return `${baseUrl.replace(/\/+$/, '')}${prefix}/Items/${itemId}/Images/${imageType}?maxHeight=800&quality=90${tagParam}`;
     },
-    [serverType, baseUrl]
+    [serverEntry, serverType, baseUrl]
   );
 
   useEffect(() => {
@@ -639,13 +661,33 @@ export default function Detail() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] px-8" role="alert">
-        <Film size={48} className="text-muted-foreground mb-4" />
-        <h2 className="text-lg font-semibold mb-2">加载失败</h2>
-        <p className="text-muted-foreground text-sm mb-6">{error}</p>
-        <button onClick={loadDetails} className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors focus-ring">
-          重试
+      <div className="min-h-screen px-6 pt-5 pb-10">
+        <button
+          onClick={() => navigate(-1)}
+          className="inline-flex items-center gap-1.5 text-xs font-medium bg-card text-foreground border border-border shadow-xs hover:bg-accent hover:border-border/80 px-2.5 py-1.5 mb-4 transition-colors focus-ring rounded-lg"
+        >
+          <ChevronLeft size={14} />
+          返回
         </button>
+        <div className="flex flex-col items-center justify-center min-h-[55vh] px-4 text-center" role="alert">
+          <Film size={48} className="text-muted-foreground mb-4" />
+          <h2 className="text-lg font-semibold mb-2">加载失败</h2>
+          <p className="text-muted-foreground text-sm mb-6 max-w-md">{error}</p>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => navigate(-1)}
+              className="px-4 py-2 bg-card border border-border text-foreground rounded-lg hover:bg-accent transition-colors focus-ring"
+            >
+              返回上一页
+            </button>
+            <button
+              onClick={loadDetails}
+              className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors focus-ring"
+            >
+              重试
+            </button>
+          </div>
+        </div>
       </div>
     );
   }

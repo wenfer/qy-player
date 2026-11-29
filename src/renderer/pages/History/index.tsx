@@ -40,6 +40,43 @@ function getProgressPercent(position: number, duration?: number): number {
   return Math.min(Math.max(pct, 0), 100);
 }
 
+function isOnlineServerType(mediaType: string): mediaType is 'jellyfin' | 'emby' {
+  return mediaType === 'jellyfin' || mediaType === 'emby';
+}
+
+function isRemoteTreeType(mediaType: string): mediaType is 'openlist' | 'webdav-tree' | '115' {
+  return mediaType === 'openlist' || mediaType === 'webdav-tree' || mediaType === '115';
+}
+
+function parseColonMediaId(mediaId: string): { sourceId: number; itemPath: string } | null {
+  const sep = mediaId.indexOf(':');
+  if (sep <= 0) return null;
+  const sourceId = Number(mediaId.slice(0, sep));
+  const itemPath = mediaId.slice(sep + 1);
+  if (!Number.isInteger(sourceId) || sourceId <= 0 || itemPath.length === 0) return null;
+  return { sourceId, itemPath };
+}
+
+function formatHistorySourceLabel(mediaType: string): string {
+  switch (mediaType) {
+    case 'local':
+      return '本地';
+    case 'emby':
+      return 'Emby';
+    case 'jellyfin':
+      return 'Jellyfin';
+    case 'webdav':
+    case 'webdav-tree':
+      return 'WebDAV';
+    case 'openlist':
+      return 'OpenList';
+    case '115':
+      return '115 云盘';
+    default:
+      return mediaType;
+  }
+}
+
 export default function HistoryPage() {
   const navigate = useNavigate();
   const addToast = useToastStore((s) => s.addToast);
@@ -63,12 +100,15 @@ export default function HistoryPage() {
       // Online items: resolve the image from the owning server on the fly
       // (no tag needed - the server returns its current primary image).
       const mapped = (data as HistoryRecord[]).map((r) => {
-        if (r.media_type === 'local') return { ...r, imageUrl: undefined };
-        const byId =
-          typeof r.server_id === 'number' && Number.isInteger(r.server_id) && r.server_id > 0
-            ? serverMap.get(r.server_id)
-            : undefined;
-        const server = byId ?? findServerByType(servers, r.media_type);
+        if (!isOnlineServerType(r.media_type)) return { ...r, imageUrl: undefined };
+        const hasExactId =
+          typeof r.server_id === 'number' && Number.isInteger(r.server_id) && r.server_id > 0;
+        const byId = hasExactId ? serverMap.get(r.server_id as number) : undefined;
+        const server = hasExactId
+          ? byId && byId.type === r.media_type
+            ? byId
+            : undefined
+          : findServerByType(servers, r.media_type);
         return {
           ...r,
           serverName: server?.name,
@@ -113,27 +153,58 @@ export default function HistoryPage() {
   }, [addToast]);
 
   // QYP4-003：优先使用 Migration 015 落库的 server_id 精确路由；
-  // 历史存量记录无 server_id 时再退回同类型单服匹配。
+  // 记录已指定 server_id 时绝不穿透到同类型其他服务器，历史存量记录无 server_id 时再退回同类型单服匹配。
   const resolveHistoryServer = useCallback(
-    async (mediaType: string, recordServerId?: number | null): Promise<number | null> => {
+    async (
+      mediaType: 'jellyfin' | 'emby',
+      recordServerId?: number | null
+    ): Promise<
+      { status: 'ok'; serverId: number } | { status: 'server_missing' } | { status: 'ambiguous' }
+    > => {
       const serverMap = await getServerMap();
       if (typeof recordServerId === 'number' && Number.isInteger(recordServerId) && recordServerId > 0) {
-        if (serverMap.has(recordServerId)) return recordServerId;
+        const exact = serverMap.get(recordServerId);
+        if (exact && exact.is_active && exact.type === mediaType) {
+          return { status: 'ok', serverId: exact.id };
+        }
+        return { status: 'server_missing' };
       }
       const matches = Array.from(serverMap.values()).filter((s) => s.is_active && s.type === mediaType);
-      return matches.length === 1 ? matches[0].id : null;
+      return matches.length === 1
+        ? { status: 'ok', serverId: matches[0].id }
+        : { status: 'ambiguous' };
     },
     []
   );
 
+  const navigateOnlineDetail = useCallback(
+    async (record: HistoryRecord, mediaType: 'jellyfin' | 'emby') => {
+      const resolved = await resolveHistoryServer(mediaType, record.server_id);
+      if (resolved.status === 'server_missing') {
+        addToast('该记录所属的服务器已禁用或已被移除，无法打开详情', 'warning');
+        return;
+      }
+      if (resolved.status === 'ambiguous') {
+        addToast('无法确定该记录的服务器，请从媒体库进入播放', 'warning');
+        return;
+      }
+      navigate(`/detail/${mediaType}/${resolved.serverId}/${encodeURIComponent(record.media_id)}`);
+    },
+    [navigate, addToast, resolveHistoryServer]
+  );
+
   const handlePlay = useCallback(async (record: HistoryRecord) => {
-    if (record.media_type === 'local' && record.path) {
+    const finished = record.duration ? record.position / record.duration > 0.9 : false;
+    const start = !finished && record.position > 5 ? Math.floor(record.position) : undefined;
+
+    if (record.media_type === 'local') {
+      const targetPath = record.path || record.media_id;
+      if (!targetPath) {
+        addToast('本地文件路径缺失，无法播放', 'warning');
+        return;
+      }
       try {
-        // Same completion rule as the catalog path (plan §12.1): nearly
-        // finished records restart; small offsets are treated as noise.
-        const finished = record.duration ? record.position / record.duration > 0.9 : false;
-        const start = !finished && record.position > 5 ? Math.floor(record.position) : undefined;
-        await window.electronAPI.playerLoadFile(record.path, start);
+        await window.electronAPI.playerLoadFile(targetPath, start);
         addToast(`开始播放: ${record.title}`, 'success');
       } catch (err) {
         addToast(`播放失败: ${err instanceof Error ? err.message : '未知错误'}`, 'error');
@@ -141,30 +212,101 @@ export default function HistoryPage() {
       return;
     }
 
-    // Online media: redirect to detail page
-    const serverType = record.media_type === 'emby' ? 'emby' : 'jellyfin';
-    const serverId = await resolveHistoryServer(serverType, record.server_id);
-    if (serverId === null) {
-      addToast('无法确定该记录的服务器，请从媒体库进入播放', 'warning');
+    if (isRemoteTreeType(record.media_type)) {
+      const parsed = parseColonMediaId(record.media_id);
+      if (!parsed) {
+        addToast('无法识别该记录的远程路径，请从对应媒体库进入播放', 'warning');
+        return;
+      }
+      if (typeof window.electronAPI.resolvePlayback !== 'function') {
+        addToast('当前环境不支持直接播放远程挂载，请从媒体库进入播放', 'warning');
+        return;
+      }
+      try {
+        const res = (await window.electronAPI.resolvePlayback(
+          { provider: record.media_type, sourceId: parsed.sourceId, itemId: parsed.itemPath },
+          {}
+        )) as {
+          ok: boolean;
+          data?: {
+            url: string;
+            streamSessionId?: string;
+            mediaContext?: Parameters<typeof window.electronAPI.playerLoadFile>[3];
+          };
+          error?: { message?: string };
+        };
+        if (!res?.ok || !res.data) {
+          addToast(res?.error?.message ?? '解析远程播放地址失败', 'error');
+          return;
+        }
+        await window.electronAPI.playerLoadFile(
+          res.data.url,
+          start ?? 0,
+          undefined,
+          res.data.mediaContext,
+          res.data.streamSessionId
+        );
+        addToast(`开始播放: ${record.title}`, 'success');
+      } catch (err) {
+        addToast(`播放失败: ${err instanceof Error ? err.message : '未知错误'}`, 'error');
+      }
       return;
     }
-    navigate(`/detail/${serverType}/${serverId}/${record.media_id}`);
-  }, [navigate, addToast, resolveHistoryServer]);
+
+    if (record.media_type === 'webdav') {
+      const parsed = parseColonMediaId(record.media_id);
+      if (parsed) {
+        navigate(`/browse/${parsed.sourceId}`);
+      } else {
+        addToast('无法定位该 WebDAV 条目，请从媒体库进入播放', 'warning');
+      }
+      return;
+    }
+
+    if (isOnlineServerType(record.media_type)) {
+      await navigateOnlineDetail(record, record.media_type);
+      return;
+    }
+
+    addToast('暂不支持从观看历史直接打开该来源，请从对应媒体库进入', 'warning');
+  }, [navigate, addToast, navigateOnlineDetail]);
 
   const handleClickTitle = useCallback(async (record: HistoryRecord) => {
-    if (record.media_type === 'local' && record.path) {
-      // Local files don't have a detail page; play directly
-      handlePlay(record);
+    if (record.media_type === 'local') {
+      await handlePlay(record);
       return;
     }
-    const serverType = record.media_type === 'emby' ? 'emby' : 'jellyfin';
-    const serverId = await resolveHistoryServer(serverType, record.server_id);
-    if (serverId === null) {
-      addToast('无法确定该记录的服务器，请从媒体库进入播放', 'warning');
+
+    if (isRemoteTreeType(record.media_type)) {
+      const parsed = parseColonMediaId(record.media_id);
+      if (!parsed) {
+        addToast('无法定位该远程目录，请从对应媒体库进入', 'warning');
+        return;
+      }
+      const parts = parsed.itemPath.split('/');
+      parts.pop();
+      const dir = parts.join('/') || '/';
+      navigate(`/remote/${record.media_type}/${parsed.sourceId}?dir=${encodeURIComponent(dir)}`);
       return;
     }
-    navigate(`/detail/${serverType}/${serverId}/${record.media_id}`);
-  }, [navigate, handlePlay, addToast, resolveHistoryServer]);
+
+    if (record.media_type === 'webdav') {
+      const parsed = parseColonMediaId(record.media_id);
+      if (parsed) {
+        navigate(`/browse/${parsed.sourceId}`);
+      } else {
+        addToast('无法定位该 WebDAV 条目，请从媒体库进入', 'warning');
+      }
+      return;
+    }
+
+    if (isOnlineServerType(record.media_type)) {
+      await navigateOnlineDetail(record, record.media_type);
+      return;
+    }
+
+    addToast('暂不支持从观看历史直接打开该来源，请从对应媒体库进入', 'warning');
+  }, [navigate, handlePlay, addToast, navigateOnlineDetail]);
 
   return (
     <div className="px-6 py-5 max-w-4xl">
@@ -224,8 +366,7 @@ export default function HistoryPage() {
         <div className="space-y-2">
           {records.map((record) => {
             const progress = getProgressPercent(record.position, record.duration);
-            const isLocal = record.media_type === 'local';
-            const baseLabel = isLocal ? '本地' : record.media_type === 'emby' ? 'Emby' : 'Jellyfin';
+            const baseLabel = formatHistorySourceLabel(record.media_type);
             const serverLabel = record.serverName ? `${baseLabel} · ${record.serverName}` : baseLabel;
 
             return (

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 // 两个都是 plain .mjs（CI 里由 node 直接跑），动态 import 以便给定类型声明。
 const { extractReleaseNotes } = await import('../../scripts/release-notes.mjs');
 const { mergeMacUpdateInfo, parseUpdateInfo } = await import('../../scripts/merge-mac-update-info.mjs');
+const { computeNextWeeklyVersion, formatDisplayVersion } = await import('../../scripts/bump-version.mjs');
 
 // 结构与真实产物一致（取自 v1.5.1 发布的 latest-mac.yml）
 const X64 = `version: 1.5.1
@@ -103,5 +104,59 @@ describe('发布说明抽取', () => {
 
   it('段落内容为空也返回 null', () => {
     expect(extractReleaseNotes('# Changelog\n\n## 1.0.0\n\n', '1.0.0')).toBeNull();
+  });
+
+  it('周版本 SemVer（26.48.1 / 27.1.1）能抽到补零标题段落且不误匹配 26.48.10', () => {
+    const weeklyChangelog = `# Changelog
+
+## 26.48.10（同周第十版）
+
+- 第十版
+
+## 26.48.01（本周首版）
+
+- 弹幕与缓存修复
+
+## 27.01.01（新年首周）
+
+- 跨年版本
+`;
+    expect(extractReleaseNotes(weeklyChangelog, '26.48.1')).toBe('- 弹幕与缓存修复\n');
+    expect(extractReleaseNotes(weeklyChangelog, '27.1.1')).toBe('- 跨年版本\n');
+    expect(extractReleaseNotes(weeklyChangelog, '26.48.10')).toBe('- 第十版\n');
+  });
+});
+
+describe('周版本号规则计算（YY.WW.NN / YY.W.N）', () => {
+  it('从 1.7.0 迁入当前周，且同周自增、跨周重置', () => {
+    const nov29 = new Date('2026-11-29T12:00:00+08:00');
+    expect(computeNextWeeklyVersion('1.7.0', nov29)).toEqual({
+      semver: '26.48.1',
+      display: '26.48.01',
+    });
+    expect(computeNextWeeklyVersion('26.48.1', nov29)).toEqual({
+      semver: '26.48.2',
+      display: '26.48.02',
+    });
+    expect(computeNextWeeklyVersion('26.48.09', nov29)).toEqual({
+      semver: '26.48.10',
+      display: '26.48.10',
+    });
+
+    const nextMonday = new Date('2026-11-30T09:00:00+08:00');
+    expect(computeNextWeeklyVersion('26.48.2', nextMonday)).toEqual({
+      semver: '26.49.1',
+      display: '26.49.01',
+    });
+  });
+
+  it('新年第一周正确计算并补零', () => {
+    const jan4 = new Date('2027-01-04T10:00:00+08:00');
+    expect(computeNextWeeklyVersion('26.53.3', jan4)).toEqual({
+      semver: '27.1.1',
+      display: '27.01.01',
+    });
+    expect(formatDisplayVersion('27.1.1')).toBe('27.01.01');
+    expect(formatDisplayVersion('0.0.0-test')).toBe('0.0.0-test');
   });
 });

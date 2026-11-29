@@ -35,6 +35,10 @@ beforeEach(() => {
 describe('ReplayGain advanced settings (P2)', () => {
   it('loads the stored advanced values and writes preamp changes', async () => {
     render(<MusicSettings />);
+    const expandBtn = await screen.findByRole('button', { name: /高级音频与扩展/ });
+    expect(screen.queryByLabelText('ReplayGain 预增益')).toBeNull();
+    fireEvent.click(expandBtn);
+
     const preamp = (await waitFor(() =>
       screen.getByLabelText('ReplayGain 预增益')
     )) as HTMLInputElement;
@@ -51,6 +55,7 @@ describe('ReplayGain advanced settings (P2)', () => {
 
   it('writes the clip toggle immediately', async () => {
     render(<MusicSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: /高级音频与扩展/ }));
     const clip = (await waitFor(() =>
       screen.getByLabelText('ReplayGain 削波保护')
     )) as HTMLInputElement;
@@ -62,6 +67,7 @@ describe('ReplayGain advanced settings (P2)', () => {
     values['playback.replaygain'] = 'off';
     render(<MusicSettings />);
     await waitFor(() => expect(getSettings).toHaveBeenCalledWith('playback.replaygain'));
+    fireEvent.click(await screen.findByRole('button', { name: /高级音频与扩展/ }));
     expect(screen.queryByLabelText('ReplayGain 预增益')).toBeNull();
   });
 });

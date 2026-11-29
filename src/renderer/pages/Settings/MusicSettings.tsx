@@ -7,6 +7,7 @@ import { readSetting } from '../../utils/read-setting';
 import AudioFxPanel from '../../components/AudioFxPanel';
 import ThemeSettings from './ThemeSettings';
 import CustomMusicSourcesCard from './CustomMusicSourcesCard';
+import AdvancedSection from './AdvancedSection';
 
 /**
  * 音乐播放偏好（QYP3-012）：引擎偏好、ReplayGain、睡眠定时。
@@ -223,9 +224,161 @@ export default function MusicSettings() {
   if (!loaded) return null;
 
   return (
-    <div className="mt-8">
-      <h2 className="text-base font-semibold mb-3">音乐</h2>
-      <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
+      {/* 核心卡片 1：播放与界面 */}
+      <div className="bg-card border border-border rounded-xl divide-y divide-border/60">
+        <div className="px-4 py-3">
+          <h2 className="text-sm font-semibold">播放与界面</h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            常用桌面歌词、音效与播放器视图偏好。
+          </p>
+        </div>
+
+        <div className="px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm flex items-center gap-1.5">
+              <MonitorUp size={14} className="text-muted-foreground" />
+              桌面歌词
+            </span>
+            <button
+              type="button"
+              onClick={() => void toggleDeskLyrics()}
+              className={`ml-auto px-3 py-1 text-xs rounded-lg border focus-ring ${
+                deskOpen
+                  ? 'bg-primary text-primary-foreground border-primary'
+                  : 'border-border hover:bg-accent'
+              }`}
+            >
+              {deskOpen ? '已开启' : '已关闭'}
+            </button>
+          </div>
+          {deskOpen && (
+            <div className="flex flex-wrap items-center gap-3 mt-3 pt-2.5 border-t border-border/60">
+              <span className="text-xs text-muted-foreground">字号</span>
+              <input
+                type="range"
+                min={18}
+                max={48}
+                step={1}
+                value={deskFontSize}
+                onChange={(e) => void changeDeskFontSize(Number(e.target.value))}
+                className="w-36 accent-primary"
+                aria-label="桌面歌词字号"
+              />
+              <span className="text-xs text-muted-foreground w-7">{deskFontSize}</span>
+              <button
+                type="button"
+                onClick={() => void toggleDeskLocked()}
+                className="ml-auto px-2.5 py-1 text-xs rounded-lg border border-border hover:bg-accent focus-ring"
+              >
+                {deskLocked ? '锁定位置（鼠标穿透）' : '解锁：可拖动'}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm flex items-center gap-1.5">
+              <Sliders size={14} className="text-muted-foreground rotate-90" />
+              均衡器与音效
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowFx(true)}
+              className="ml-auto px-3 py-1 text-xs rounded-lg border border-border hover:bg-accent focus-ring"
+            >
+              打开音效面板
+            </button>
+          </div>
+          {showFx ? <AudioFxPanel onClose={() => setShowFx(false)} /> : null}
+        </div>
+
+        <label className="flex items-center justify-between gap-4 px-4 py-3 cursor-pointer">
+          <div>
+            <span className="text-sm">精简模式</span>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              播放音频时自动收起为桌面右上角小浮窗。
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={autoCompact}
+            onChange={(e) => void changeAutoCompact(e.target.checked)}
+            className="w-4 h-4 accent-[var(--primary)] flex-shrink-0"
+            aria-label="播放音频时自动进入精简模式"
+          />
+        </label>
+
+        <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+          <div>
+            <span className="text-sm">拾音器</span>
+            <p className="text-xs text-muted-foreground mt-0.5">底部播放条中的音频律动显示方式。</p>
+          </div>
+          <select
+            value={visualizer}
+            onChange={(e) => void changeVisualizer(e.target.value)}
+            className="ml-auto bg-input border border-border rounded-lg px-2.5 py-1.5 text-xs focus-ring"
+          >
+            <option value="auto">自动（优先实时频谱）</option>
+            <option value="spectrum">实时频谱</option>
+            <option value="waveform">播放波形</option>
+            <option value="off">关闭</option>
+          </select>
+        </div>
+      </div>
+
+      {/* 核心卡片 2：睡眠定时 */}
+      <div className="flex flex-wrap items-center gap-3 bg-card border border-border rounded-xl p-4">
+        <span className="text-sm font-medium">睡眠定时</span>
+        <span className="text-xs text-muted-foreground">到点自动暂停播放（本次运行有效）</span>
+        <div className="flex flex-wrap gap-1.5 ml-auto">
+          {SLEEP_OPTIONS.map((opt) => {
+            const active =
+              opt.minutes === 0
+                ? !sleep.active
+                : opt.minutes === 'end-of-item'
+                  ? sleep.active && sleep.mode === 'end-of-item'
+                  : sleep.active && sleep.minutes === opt.minutes;
+            return (
+              <button
+                key={String(opt.minutes)}
+                type="button"
+                onClick={() => void setSleepMinutes(opt.minutes)}
+                aria-pressed={active}
+                className={tabButtonClass(active)}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        {sleep.active && (
+          <div className="w-full flex items-center gap-2 pt-2 border-t border-border">
+            <span className="text-xs">
+              {sleep.mode === 'end-of-item'
+                ? '播完本曲后自动暂停'
+                : `剩余 ${formatRemaining(sleep.remainingMs)}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => void setSleepMinutes(0)}
+              className="ml-auto px-2 py-1 rounded-lg text-xs border border-border hover:bg-accent focus-ring"
+            >
+              取消定时
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* 核心卡片 3：外观主题 */}
+      <ThemeSettings />
+
+      {/* 按需展开区：高级音频与扩展 */}
+      <AdvancedSection
+        title="高级音频与扩展"
+        summary="解码引擎、ReplayGain 音量均衡、离线频谱、性能保护、自定义音源脚本"
+      >
         <div className="flex flex-wrap items-center gap-3 bg-card border border-border rounded-xl p-4">
           <Sliders size={15} className="text-muted-foreground" />
           <span className="text-sm">解码引擎</span>
@@ -238,7 +391,7 @@ export default function MusicSettings() {
             <option value="compat-first">兼容性优先（全部用 mpv 解码）</option>
           </select>
           <span className="text-xs text-muted-foreground w-full">
-            冷门格式（APE/WMA/DSF 等）始终用 mpv 引擎；实时频谱仅在引擎优先模式下可用。
+            冷门格式（APE/WMA/DSF 等）始终由 mpv 引擎播放。
           </span>
         </div>
 
@@ -254,10 +407,9 @@ export default function MusicSettings() {
             <option value="album">专辑增益</option>
           </select>
           <span className="text-xs text-muted-foreground w-full">
-            依标签里的增益信息拉平音量差异；无标签的曲目不受影响。
+            依标签里的增益信息平衡曲目音量差异；无标签曲目不受影响。
           </span>
 
-          {/* 高级项（P2）：仅在启用 ReplayGain 时才有意义 */}
           {replaygain !== 'off' && (
             <div className="w-full flex flex-col gap-3 pt-3 border-t border-border">
               <label className="flex flex-wrap items-center gap-3">
@@ -308,24 +460,6 @@ export default function MusicSettings() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 bg-card border border-border rounded-xl p-4">
-          <span className="text-sm">拾音器</span>
-          <select
-            value={visualizer}
-            onChange={(e) => void changeVisualizer(e.target.value)}
-            className="ml-auto bg-input border border-border rounded-lg px-2 py-1.5 text-xs focus-ring"
-          >
-            <option value="auto">自动（有实时频谱就用频谱）</option>
-            <option value="spectrum">实时频谱</option>
-            <option value="waveform">播放波形</option>
-            <option value="off">关闭</option>
-          </select>
-          <span className="text-xs text-muted-foreground w-full">
-            显示在底部音乐控制条上，最高 30 帧/秒。内置引擎解码的音轨是实时频谱；
-            冷门格式走 mpv 引擎时用下面那份离线频谱。
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 bg-card border border-border rounded-xl p-4">
           <span className="text-sm">mpv 音源频谱</span>
           <label className="ml-auto flex items-center gap-2 cursor-pointer">
             <input
@@ -338,28 +472,7 @@ export default function MusicSettings() {
             <span className="text-xs text-muted-foreground">后台生成（需要 ffmpeg）</span>
           </label>
           <span className="text-xs text-muted-foreground w-full">
-            mpv 解码的音源（APE/WMA/CUE 等冷门格式、服务器转码）没有实时频谱接口，
-            开着时会在后台用 ffmpeg 解一遍并算出频谱备用（一首几分钟的歌大约占 100KB
-            缓存）。机器上没有 ffmpeg 就自动不生效，不影响播放。CPU 紧张的旧机器可以关掉。
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 bg-card border border-border rounded-xl p-4">
-          <span className="text-sm">精简模式</span>
-          <label className="ml-auto flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={autoCompact}
-              onChange={(e) => void changeAutoCompact(e.target.checked)}
-              className="accent-[var(--primary)]"
-              aria-label="播放音频时自动进入精简模式"
-            />
-            <span className="text-xs text-muted-foreground">播放音频时自动进入</span>
-          </label>
-          <span className="text-xs text-muted-foreground w-full">
-            精简模式把窗口缩成屏幕右上角的小浮窗（频谱图 + 进度 + 上一曲/暂停/下一曲 +
-            循环 + 音量），随时可点浮窗上的「还原」按钮恢复。播放中也可在底部音乐控制条
-            点「精简」手动进入。
+            为 APE/WMA/转码等走 mpv 的音轨后台生成离线频谱；老旧设备可关闭。
           </span>
         </div>
 
@@ -376,124 +489,12 @@ export default function MusicSettings() {
             <span className="text-xs text-muted-foreground">系统繁忙时降低频谱刷新</span>
           </label>
           <span className="text-xs text-muted-foreground w-full">
-            系统 CPU 紧张时自动降低频谱图的刷新帧率（音乐页与精简浮窗），把 CPU 让给
-            音频解码，减少播放卡顿；压力回落后自动恢复。只影响画面刷新，不影响播放本身。
-            精简浮窗右侧的仪表按钮可随手开关。
+            CPU 负载升高时自动降低频谱帧率，优先保障音频解码流畅。
           </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 bg-card border border-border rounded-xl p-4">
-          <span className="text-sm">睡眠定时</span>
-          <span className="text-xs text-muted-foreground">
-            到点暂停播放，音乐与视频通用（仅本次运行有效）
-          </span>
-          <div className="flex flex-wrap gap-1.5 ml-auto">
-            {SLEEP_OPTIONS.map((opt) => {
-              const active =
-                opt.minutes === 0
-                  ? !sleep.active
-                  : opt.minutes === 'end-of-item'
-                    ? sleep.active && sleep.mode === 'end-of-item'
-                    : sleep.active && sleep.minutes === opt.minutes;
-              return (
-                <button
-                  key={String(opt.minutes)}
-                  type="button"
-                  onClick={() => void setSleepMinutes(opt.minutes)}
-                  aria-pressed={active}
-                  className={tabButtonClass(active)}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-          {sleep.active && (
-            <div className="w-full flex items-center gap-2 pt-2 border-t border-border">
-              <span className="text-xs">
-                {sleep.mode === 'end-of-item'
-                  ? '播完本曲后自动暂停'
-                  : `剩余 ${formatRemaining(sleep.remainingMs)}`}
-              </span>
-              <button
-                type="button"
-                onClick={() => void setSleepMinutes(0)}
-                className="ml-auto px-2 py-1 rounded-lg text-xs border border-border hover:bg-accent focus-ring"
-              >
-                取消定时
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="bg-card border border-border rounded-xl p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm flex items-center gap-1.5">
-              <Sliders size={14} className="text-muted-foreground rotate-90" />
-              均衡器与音效
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowFx(true)}
-              className="ml-auto px-3 py-1.5 text-xs rounded-lg border border-border hover:bg-accent focus-ring"
-            >
-              打开音效面板
-            </button>
-          </div>
-          <p className="text-[11px] text-muted-foreground mt-2">
-            参量均衡器（频率 / 增益 / Q）、前置增益、削波保护与声场调节都在
-            音效面板里，也可从顶部工具条的音效按钮进入。视频播放不受影响。
-          </p>
-          {showFx ? <AudioFxPanel onClose={() => setShowFx(false)} /> : null}
-        </div>
-
-        <div className="bg-card border border-border rounded-xl p-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm flex items-center gap-1.5">
-              <MonitorUp size={14} className="text-muted-foreground" />
-              桌面歌词
-            </span>
-            <button
-              type="button"
-              onClick={() => void toggleDeskLyrics()}
-              className={`ml-auto px-3 py-1.5 text-xs rounded-lg border focus-ring ${
-                deskOpen
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'border-border hover:bg-accent'
-              }`}
-            >
-              {deskOpen ? '已开启' : '已关闭'}
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 mt-3">
-            <span className="text-xs text-muted-foreground">字号</span>
-            <input
-              type="range"
-              min={18}
-              max={48}
-              step={1}
-              value={deskFontSize}
-              onChange={(e) => void changeDeskFontSize(Number(e.target.value))}
-              className="w-40 accent-primary"
-              aria-label="桌面歌词字号"
-            />
-            <span className="text-xs text-muted-foreground w-8">{deskFontSize}</span>
-            <button
-              type="button"
-              onClick={() => void toggleDeskLocked()}
-              className="px-3 py-1.5 text-xs rounded-lg border border-border hover:bg-accent focus-ring"
-            >
-              {deskLocked ? '锁定位置（鼠标穿透）' : '解锁：可拖动'}
-            </button>
-          </div>
-          <p className="text-[11px] text-muted-foreground mt-2">
-            置顶浮窗显示当前歌词；无歌词或暂停时自动隐藏。解锁后可拖动窗口，位置会被记住。
-          </p>
         </div>
 
         <CustomMusicSourcesCard />
-        <ThemeSettings />
-      </div>
+      </AdvancedSection>
     </div>
   );
 }

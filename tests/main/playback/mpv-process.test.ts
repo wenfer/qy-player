@@ -69,9 +69,10 @@ describe('MpvProcessManager (QYP3-032)', () => {
       await mgr.start();
       const lastCall = h.spawnMock.mock.calls[h.spawnMock.mock.calls.length - 1];
       const spawnArgs = lastCall?.[1] as string[] | undefined;
-      expect(spawnArgs).toContain('--native-fs=yes');
+      expect(spawnArgs).toContain('--native-fs=no');
       expect(spawnArgs).toContain('--macos-app-activation-policy=regular');
-      expect(spawnArgs).toContain('--macos-fs-animation-duration=0');
+      expect(spawnArgs).toContain('--input-doubleclick-time=450');
+      expect(spawnArgs).not.toContain('--macos-fs-animation-duration=0');
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
     }

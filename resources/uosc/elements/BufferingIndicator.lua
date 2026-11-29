@@ -10,10 +10,14 @@ function BufferingIndicator:init()
 	self.is_loading = false
 	self.paused_for_cache = false
 	self.cache_buffering = 100
+	self.cache_speed = 0
+	self._last_sample_time = 0
+	self._last_total_bytes = nil
+	self._measured_speed = 0
+	self._last_speed_time = 0
 
-	-- High-frequency refresh timer (40ms = 25fps) while buffering/loading
-	-- Animates the rotating spinner and updates real-time download speed
-	self._timer = mp.add_periodic_timer(0.04, function()
+	-- 10Hz refresh timer to keep download speed sampling and text updated
+	self._timer = mp.add_periodic_timer(0.1, function()
 		if self.enabled then
 			request_render()
 		else
@@ -25,6 +29,11 @@ function BufferingIndicator:init()
 	-- 1. File loading events
 	mp.register_event('start-file', function()
 		self.is_loading = true
+		self.cache_speed = 0
+		self._last_sample_time = 0
+		self._last_total_bytes = nil
+		self._measured_speed = 0
+		self._last_speed_time = 0
 		self:decide_enabled()
 	end)
 
@@ -40,6 +49,11 @@ function BufferingIndicator:init()
 
 	mp.register_event('end-file', function()
 		self.is_loading = false
+		self.cache_speed = 0
+		self._last_sample_time = 0
+		self._last_total_bytes = nil
+		self._measured_speed = 0
+		self._last_speed_time = 0
 		self:decide_enabled()
 	end)
 
@@ -52,6 +66,10 @@ function BufferingIndicator:init()
 	mp.observe_property('cache-buffering-state', 'number', function(_, val)
 		self.cache_buffering = val or 100
 		self:decide_enabled()
+	end)
+
+	mp.observe_property('cache-speed', 'number', function(_, val)
+		self.cache_speed = val or 0
 	end)
 
 	mp.observe_property('core-idle', 'bool', function(_, val)
@@ -122,6 +140,56 @@ function BufferingIndicator:destroy()
 	Element.destroy(self)
 end
 
+function BufferingIndicator:sample_speed()
+	local now = mp.get_time()
+	local instant = mp.get_property_number('cache-speed', 0) or self.cache_speed or 0
+	local dcs = mp.get_property_native('demuxer-cache-state')
+	if instant <= 0 and type(dcs) == 'table' and dcs['raw-input-rate'] then
+		instant = tonumber(dcs['raw-input-rate']) or 0
+	end
+
+	if type(dcs) == 'table' then
+		local total_bytes = tonumber(dcs['total-bytes'] or dcs['fw-bytes'])
+		if total_bytes ~= nil then
+			if self._last_total_bytes == nil or self._last_sample_time <= 0 then
+				self._last_total_bytes = total_bytes
+				self._last_sample_time = now
+			elseif now - self._last_sample_time >= 0.2 then
+				local dt = now - self._last_sample_time
+				if instant <= 0 and total_bytes > self._last_total_bytes then
+					instant = (total_bytes - self._last_total_bytes) / dt
+				end
+				self._last_total_bytes = total_bytes
+				self._last_sample_time = now
+			end
+		end
+	end
+
+	if instant > 0 then
+		if self._measured_speed > 0 then
+			self._measured_speed = self._measured_speed * 0.4 + instant * 0.6
+		else
+			self._measured_speed = instant
+		end
+		self._last_speed_time = now
+	elseif now - self._last_speed_time > 1.5 then
+		self._measured_speed = 0
+	end
+
+	return self._measured_speed
+end
+
+local function format_speed(bytes)
+	if bytes >= 1024 * 1024 then
+		return string.format('%.1f MB/s', bytes / (1024 * 1024))
+	elseif bytes >= 1024 then
+		return string.format('%.0f KB/s', bytes / 1024)
+	elseif bytes > 0 then
+		return string.format('%.0f B/s', bytes)
+	end
+	return '0 KB/s'
+end
+
 function BufferingIndicator:render()
 	local ass = assdraw.ass_new()
 	local bg_opacity = (config.opacity and config.opacity.buffering_indicator) or 0.4
@@ -132,33 +200,33 @@ function BufferingIndicator:render()
 	local cx = display.width / 2
 	local cy = display.height / 2 - 10
 
-	-- Rotating spinner
-	ass:spinner(cx, cy, size, {color = fg, opacity = opacity})
+	-- Rotating spinner (0.8 rps for smooth, unhurried rotation)
+	ass:spinner(cx, cy, size, {color = fg, opacity = opacity, speed = 0.8})
 
 	-- Speed and buffer calculation
-	local speed_bytes = mp.get_property_number('cache-speed', 0) or 0
-	if speed_bytes == 0 then
-		local dcs = mp.get_property_native('demuxer-cache-state')
-		if type(dcs) == 'table' and dcs['raw-input-rate'] then
-			speed_bytes = tonumber(dcs['raw-input-rate']) or 0
-		end
-	end
-
-	local speed_str = ''
-	if speed_bytes > 0 then
-		if speed_bytes < 1024 * 1024 then
-			speed_str = string.format('%.0f KB/s', speed_bytes / 1024)
-		else
-			speed_str = string.format('%.1f MB/s', speed_bytes / (1024 * 1024))
-		end
-	end
+	local speed_bytes = self:sample_speed()
+	local path = mp.get_property('path', '') or ''
+	local proto = path:match('^([a-zA-Z][a-zA-Z0-9+.-]*)://')
+	local is_network = proto ~= nil and proto:lower() ~= 'file'
 
 	local cache_dur = mp.get_property_number('demuxer-cache-duration', 0) or 0
 	local text = ''
-	if speed_str ~= '' then
-		text = speed_str
-		if cache_dur > 0 then
-			text = text .. string.format(' · 已缓冲 %.1fs', cache_dur)
+	if speed_bytes > 0 then
+		local speed_str = format_speed(speed_bytes)
+		if self.cache_buffering < 100 then
+			text = string.format('%s · 缓冲 %d%%', speed_str, round(self.cache_buffering))
+		elseif cache_dur > 0 then
+			text = string.format('%s · 已缓冲 %.1fs', speed_str, cache_dur)
+		else
+			text = string.format('正在加载 · %s', speed_str)
+		end
+	elseif is_network then
+		if self.cache_buffering < 100 then
+			text = string.format('0 KB/s · 缓冲 %d%%', round(self.cache_buffering))
+		elseif cache_dur > 0 then
+			text = string.format('0 KB/s · 已缓冲 %.1fs', cache_dur)
+		else
+			text = self.is_loading and '正在加载 · 0 KB/s' or '正在缓冲 · 0 KB/s'
 		end
 	elseif cache_dur > 0 then
 		text = string.format('已缓冲 %.1fs', cache_dur)

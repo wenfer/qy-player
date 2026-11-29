@@ -97,7 +97,8 @@ describe('QYP4-007: Detail enhancements (sort/list toggle, actor filmography, Bo
     // 真实演员头像与相似度推荐出现
     expect(await screen.findByText('测试科幻剧')).toBeTruthy();
     const avatarImg = screen.getByAltText('张三') as HTMLImageElement;
-    expect(avatarImg.src).toContain('/Items/actor-1/Images/Primary');
+    expect(avatarImg.src).toContain('qy-file://image-cache/');
+    expect(decodeURIComponent(avatarImg.src)).toContain('/Items/actor-1/Images/Primary');
     expect(await screen.findByText('相似佳作')).toBeTruthy();
 
     // 正倒序切换：默认正序 (1. 序幕 在 2. 结局 前)，切换后 2. 结局 在前

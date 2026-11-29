@@ -4,6 +4,7 @@ import { useToastStore } from '../../stores/toast-store';
 import ThemeSettings from './ThemeSettings';
 import TraktSettingsCard from './TraktSettingsCard';
 import DoubanExperimentalCard from './DoubanExperimentalCard';
+import AdvancedSection from './AdvancedSection';
 
 /**
  *片库与外观（QYP4-011）：外观主题切换 + 本地刮削与 NFO 元数据开关。
@@ -54,49 +55,57 @@ export default function LibraryAppearanceSettings() {
   );
 
   return (
-    <div className="mt-8">
-      <h2 className="text-base font-semibold mb-3">片库与外观</h2>
-      <div className="flex flex-col gap-3">
-        <ThemeSettings />
-        <div className="bg-card border border-border rounded-xl p-4 flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
+      <ThemeSettings />
+      <div className="bg-card border border-border rounded-xl divide-y divide-border/60">
+        <div className="px-4 py-3">
+          <span className="text-sm font-medium">本地媒体信息识别</span>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            扫描本地或网盘目录时自动读取片名、简介和海报封面。
+          </p>
+        </div>
+        <label className="flex items-center justify-between gap-4 px-4 py-3 cursor-pointer">
           <div>
-            <span className="text-sm font-medium">本地刮削与 NFO 元数据</span>
+            <span className="text-sm">启用 NFO 元数据解析</span>
             <p className="text-xs text-muted-foreground mt-0.5">
-              控制扫描本地目录与 WebDAV 时是否解析同目录 NFO 及海报封面优先级。
+              读取影片同目录下的 NFO 信息文件；关闭后按文件名识别。
             </p>
           </div>
-          <label className="flex flex-wrap items-center gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={enableNfo}
-              onChange={() => void toggleScraperSetting('scraper.enableNfo')}
-              disabled={saving}
-              className="w-4 h-4 accent-primary"
-            />
-            <span className="text-sm">启用 NFO 元数据解析</span>
-            <span className="text-xs text-muted-foreground w-full">
-              关闭后仅按文件名解析标题、年份与季集号，但仍读取同目录海报图片。
-            </span>
-          </label>
-          <label
-            className={`flex flex-wrap items-center gap-3 ${enableNfo ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}
-          >
-            <input
-              type="checkbox"
-              checked={preferNfoPoster}
-              onChange={() => void toggleScraperSetting('scraper.preferNfoPoster')}
-              disabled={saving || !enableNfo}
-              className="w-4 h-4 accent-primary"
-            />
+          <input
+            type="checkbox"
+            checked={enableNfo}
+            onChange={() => void toggleScraperSetting('scraper.enableNfo')}
+            disabled={saving}
+            className="w-4 h-4 accent-primary flex-shrink-0"
+          />
+        </label>
+        <label
+          className={`flex items-center justify-between gap-4 px-4 py-3 ${
+            enableNfo ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'
+          }`}
+        >
+          <div>
             <span className="text-sm">优先使用 NFO 指定的海报封面</span>
-            <span className="text-xs text-muted-foreground w-full">
-              开启时优先使用 NFO 内指定的本地缩略图；关闭后优先使用同目录 poster/folder 图片。
-            </span>
-          </label>
-        </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              关闭后优先使用同目录 poster/folder 海报图片。
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={preferNfoPoster}
+            onChange={() => void toggleScraperSetting('scraper.preferNfoPoster')}
+            disabled={saving || !enableNfo}
+            className="w-4 h-4 accent-primary flex-shrink-0"
+          />
+        </label>
+      </div>
+      <AdvancedSection
+        title="扩展与观影同步"
+        summary="Trakt 观影记录同步、豆瓣评分联动（实验性）"
+      >
         <TraktSettingsCard />
         <DoubanExperimentalCard />
-      </div>
+      </AdvancedSection>
     </div>
   );
 }

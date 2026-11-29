@@ -305,24 +305,71 @@ export class JellyfinClient {
 
   protected detailsCache = new Map<string, { time: number; data: JellyfinItem }>();
 
+  private static isValidItem(value: unknown): value is JellyfinItem {
+    return Boolean(
+      value &&
+      typeof value === 'object' &&
+      typeof (value as JellyfinItem).Id === 'string' &&
+      typeof (value as JellyfinItem).Type === 'string'
+    );
+  }
+
   async getItemDetails(itemId: string): Promise<JellyfinItem> {
     const cached = this.detailsCache.get(itemId);
     const now = Date.now();
-    if (cached && now - cached.time < 15000) {
+    if (cached && now - cached.time < 15000 && JellyfinClient.isValidItem(cached.data)) {
       return cached.data;
     }
-    const response = await this.client.get(`${this.apiPrefix}/Users/${this.userId}/Items/${itemId}`, {
-      params: {
-        // MediaStreams：音频条目要靠 Codec 判定能否走内置引擎（QYP3-037）
-        Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Path,MediaSources,MediaStreams,Chapters,Trickplay,DateCreated,ProductionYear,CommunityRating,Overview,Genres,People',
-      },
-    });
-    this.detailsCache.set(itemId, { time: now, data: response.data });
-    if (this.detailsCache.size > 100) {
-      const oldest = this.detailsCache.keys().next().value;
-      if (oldest) this.detailsCache.delete(oldest);
+
+    const cacheAndReturn = (item: JellyfinItem): JellyfinItem => {
+      this.detailsCache.set(itemId, { time: Date.now(), data: item });
+      if (this.detailsCache.size > 100) {
+        const oldest = this.detailsCache.keys().next().value;
+        if (oldest) this.detailsCache.delete(oldest);
+      }
+      return item;
+    };
+
+    let primaryErr: unknown = null;
+    try {
+      const response = await this.client.get(
+        `${this.apiPrefix}/Users/${this.userId}/Items/${encodeURIComponent(itemId)}`,
+        {
+          params: {
+            // MediaStreams：音频条目要靠 Codec 判定能否走内置引擎（QYP3-037）
+            Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Path,MediaSources,MediaStreams,Chapters,Trickplay,DateCreated,ProductionYear,CommunityRating,Overview,Genres,People',
+          },
+        }
+      );
+      if (JellyfinClient.isValidItem(response.data)) {
+        return cacheAndReturn(response.data);
+      }
+      primaryErr = new Error('服务器返回了无效的媒体详情');
+    } catch (err) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 401 || status === 403) {
+        throw err;
+      }
+      primaryErr = err;
     }
-    return response.data;
+
+    // 兼容部分 Emby 反代或旧版端点的回退查询（去除 Jellyfin 10.9 专属 Trickplay 字段）
+    try {
+      const fallback = await this.client.get(`${this.apiPrefix}/Users/${this.userId}/Items`, {
+        params: {
+          Ids: itemId,
+          Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Path,MediaSources,MediaStreams,Chapters,DateCreated,ProductionYear,CommunityRating,Overview,Genres,People',
+        },
+      });
+      const fallbackItem = Array.isArray(fallback.data?.Items) ? fallback.data.Items[0] : undefined;
+      if (JellyfinClient.isValidItem(fallbackItem)) {
+        return cacheAndReturn(fallbackItem);
+      }
+    } catch (fallbackErr) {
+      if (!primaryErr) primaryErr = fallbackErr;
+    }
+
+    throw primaryErr instanceof Error ? primaryErr : new Error('无法获取有效的媒体详情');
   }
 
   /**

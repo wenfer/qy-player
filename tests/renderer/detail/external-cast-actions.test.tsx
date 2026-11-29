@@ -1,10 +1,29 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ExternalCastActions from '../../../src/renderer/components/ExternalCastActions';
+import { useLicenseStore } from '../../../src/renderer/stores/license-store';
+
+function setLicensePlan(isPro: boolean): void {
+  act(() => {
+    useLicenseStore.setState({
+      status: {
+        plan: isPro ? 'pro' : 'free',
+        isPro,
+        source: isPro ? 'offline' : 'none',
+        machineId: 'a3f98c1290b1e4d2',
+        machineCode: 'MID-A3F9-8C12-90B1-E4D2',
+        maxDevices: 6,
+        serverUrl: '',
+      },
+      loaded: true,
+    });
+  });
+}
 
 afterEach(() => {
   cleanup();
+  setLicensePlan(false);
 });
 
 const resolvePlayback = vi.fn();
@@ -15,8 +34,9 @@ const castToDlna = vi.fn();
 const stopDlnaCast = vi.fn();
 const setSettings = vi.fn();
 
-beforeEach(() => {
+  beforeEach(() => {
   vi.clearAllMocks();
+  setLicensePlan(false);
   resolvePlayback.mockResolvedValue({
     ok: true,
     data: {
@@ -115,7 +135,21 @@ describe('QYP4-019 ExternalCastActions', () => {
     });
   });
 
+  it('hides DLNA button on free plan while keeping copy URL and external player actions', () => {
+    render(
+      <ExternalCastActions
+        mediaRef={{ provider: 'jellyfin', serverId: 1, itemId: '123' }}
+        title="Test Movie"
+      />
+    );
+
+    expect(screen.getByRole('button', { name: '复制直链' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '外部播放器' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'DLNA 投屏' })).toBeNull();
+  });
+
   it('discovers DLNA devices, handles retry error alert, and casts/stops cleanly', async () => {
+    setLicensePlan(true);
     discoverDlnaDevices.mockResolvedValueOnce({ ok: false, error: { message: '网络超时' } });
 
     render(

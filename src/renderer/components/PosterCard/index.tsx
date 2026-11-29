@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Check, MoreHorizontal, Play, Star } from 'lucide-react';
 import { episodeCode } from '../../utils/media-card';
 
@@ -71,6 +71,7 @@ const PosterCard = memo(function PosterCard({
 }: PosterCardProps) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
+  const imgRef = useRef<HTMLImageElement>(null);
 
   const showProgress = progress !== undefined && progress > 0 && progress < 0.95;
   const code = episodeCode(seasonNumber, episodeNumber);
@@ -79,6 +80,16 @@ const PosterCard = memo(function PosterCard({
   const metaLine = [seriesLine, code].filter(Boolean).join(' · ');
   const activeImg = layout === 'backdrop' ? (backdropUrl || imageUrl) : imageUrl;
   const specLabel = [resolution, hdr].filter(Boolean).join(' · ');
+
+  useEffect(() => {
+    setError(false);
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setLoaded(true);
+    } else {
+      setLoaded(false);
+    }
+  }, [activeImg]);
 
   return (
     <article
@@ -112,6 +123,7 @@ const PosterCard = memo(function PosterCard({
       <div className={`${layout === 'backdrop' ? 'aspect-video' : 'aspect-[2/3]'} relative bg-muted`}>
         {activeImg && !error ? (
           <img
+            ref={imgRef}
             src={activeImg}
             alt=""
             loading="lazy"

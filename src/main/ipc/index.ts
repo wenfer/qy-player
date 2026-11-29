@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import { join } from 'path';
 import { app, nativeTheme } from 'electron';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
+import { formatAppDisplayVersion } from '../../shared/app-version';
 import { FREE_MAX_SERVERS, isProtectedLicenseConfigKey } from '../../shared/license';
 import { LicenseService } from '../modules/license';
 import { PlayerCore, formatMediaTitle } from '../modules/player-core';
@@ -568,7 +569,9 @@ export function registerIpcHandlers(
   });
 
   // Skip intro/outro settings (剧集限定；main 侧每次命中实时读取)。
-  ipcMain.handle(IPC_CHANNELS.APP.GET_VERSION, () => ok({ version: app.getVersion() }));
+  ipcMain.handle(IPC_CHANNELS.APP.GET_VERSION, () =>
+    ok({ version: formatAppDisplayVersion(app.getVersion()) })
+  );
   ipcMain.handle(IPC_CHANNELS.APP.GET_MEMORY, () => ok(totalmem()));
 
   // 音乐库（QYP3-008/055）：范围 = 音乐域来源（purpose='music'，见
@@ -3927,6 +3930,7 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.ONLINE.GET_ITEM_DETAILS, async (_event, itemId: string, serverId?: number) => {
+    if (typeof itemId !== 'string' || !itemId.trim()) return null;
     // QYP2-015: when the caller knows the server, route strictly to it
     // (bindOnlineServer throws on mismatch; no cross-server fallthrough).
     if (Number.isInteger(serverId) && (serverId as number) > 0) {
@@ -4249,6 +4253,10 @@ export function registerIpcHandlers(
   );
 
   ipcMain.handle(IPC_CHANNELS.DLNA.STOP, async (_event, controlUrl?: string) => {
+    if (!activeDlnaControlUrl) {
+      const gate = licenseService.requireFeature('dlna-cast');
+      if (!gate.ok) return gate;
+    }
     const targetControlUrl = controlUrl ?? activeDlnaControlUrl;
     try {
       if (targetControlUrl) {

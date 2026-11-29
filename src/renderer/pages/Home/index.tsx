@@ -122,8 +122,26 @@ function LibraryCard({
   onClick: () => void;
 }) {
   const Icon = COLLECTION_ICONS[collectionType] || FolderOpen;
-  // Landscape thumb composes far better on a 16:9 card than a cropped poster
-  const bg = thumbUrl || imageUrl;
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const [primaryFailed, setPrimaryFailed] = useState(false);
+
+  useEffect(() => {
+    setThumbFailed(false);
+  }, [thumbUrl]);
+
+  useEffect(() => {
+    setPrimaryFailed(false);
+  }, [imageUrl]);
+
+  // Landscape thumb composes far better on a 16:9 card than a cropped poster;
+  // fall back to Primary and then placeholder icon when an image fails to load.
+  const activeSrc =
+    thumbUrl && !thumbFailed
+      ? thumbUrl
+      : imageUrl && !primaryFailed
+        ? imageUrl
+        : undefined;
+
   return (
     <button
       onClick={onClick}
@@ -132,10 +150,17 @@ function LibraryCard({
     >
       {/* 封面图片：通透无遮罩 */}
       <div className="relative aspect-[16/9] w-full rounded-lg overflow-hidden bg-card border border-border group-hover:border-primary/40 transition-colors duration-150">
-        {bg ? (
+        {activeSrc ? (
           <img
-            src={bg}
+            src={activeSrc}
             alt=""
+            onError={() => {
+              if (thumbUrl && !thumbFailed && activeSrc === thumbUrl) {
+                setThumbFailed(true);
+              } else {
+                setPrimaryFailed(true);
+              }
+            }}
             className="w-full h-full object-cover transition-transform duration-300 ease-out"
           />
         ) : (
@@ -363,11 +388,16 @@ export default function Home() {
         setLibraryErrors(errors);
       }
 
+      const keepExistingRows = Boolean(
+        opts?.silent && rows.length === 0 && errors.length > 0 && libraryRowsRef.current.length > 0
+      );
       // Replace state in one pass (never append - fixes duplicate keys)
       setContinueWatching(cwItems);
       setNextUp(nextUpItems);
       setBoxSets(boxSetItems);
-      setLibraryRows(rows);
+      if (!keepExistingRows) {
+        setLibraryRows(rows);
+      }
       setRecentlyAdded(recentItems);
 
       // 仅在全部服务器模式下持久化 SWR 缓存
@@ -375,7 +405,7 @@ export default function Home() {
         setCachedHomeData({
           continueWatching: cwItems,
           recentAdditions: recentItems,
-          libraryRows: rows,
+          ...(keepExistingRows ? {} : { libraryRows: rows }),
         });
       }
     } catch (err) {

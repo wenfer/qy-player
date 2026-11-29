@@ -7,6 +7,7 @@ import {
   type ServerEntry,
   type ServerMediaItemLike,
 } from '../../src/renderer/utils/server-images';
+import { parseQyFileUrl } from '../../src/main/modules/platform/qy-file-url';
 
 describe('server-images utils', () => {
   const embyServer: ServerEntry = {
@@ -138,6 +139,20 @@ describe('server-images utils', () => {
     it('returns undefined if server is not in serverMap', () => {
       const url = buildImageUrl(serverMap, 999, 'jellyfin', '1001');
       expect(url).toBeUndefined();
+    });
+
+    it('strips trailing slashes from base_url and sanitizes itemId in cacheKey', () => {
+      const slashMap = new Map<number, ServerEntry>([
+        [3, { id: 3, name: 'Slash Emby', type: 'emby', base_url: 'https://emby.example.com///', is_active: 1 }],
+      ]);
+      const url = buildImageUrl(slashMap, 3, 'emby', 'item:100/a', 'Primary', 't-1', 500);
+      expect(url).toBeDefined();
+      const parsed = parseQyFileUrl(url!);
+      expect(parsed).toEqual({
+        kind: 'image-cache',
+        key: 's3-item_100_a-Primary-t1-500.jpg',
+        remoteUrl: 'https://emby.example.com/emby/Items/item:100/a/Images/Primary?maxHeight=500&quality=90&tag=t-1',
+      });
     });
   });
 

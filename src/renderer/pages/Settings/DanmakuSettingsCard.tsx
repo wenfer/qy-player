@@ -220,11 +220,11 @@ export default function DanmakuSettingsCard() {
           />
         </label>
         <label className="flex flex-col gap-1">
-          <span className="text-muted-foreground">滚屏时长 ({settings.speed}s)</span>
+          <span className="text-muted-foreground">滚屏时长 ({settings.speed}s · 越大越慢)</span>
           <input
             type="range"
-            min={3}
-            max={14}
+            min={5}
+            max={20}
             step={1}
             value={settings.speed}
             onChange={(e) => void updatePatch({ speed: Number(e.target.value) })}

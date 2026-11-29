@@ -31,12 +31,14 @@ import {
 } from './modules/ui-shell/window-state';
 import { isMpvMusicActive } from './modules/playback-engine/music-active';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
+import { formatAppDisplayVersion } from '../shared/app-version';
 import { resolveAudioUrlSource } from './modules/playback-engine/audio-url';
 import { registerStreamProtocol } from './modules/playback-engine/stream-protocol';
 import { createStreamRouteCache } from './modules/security/stream-route-cache';
 import { resolveCoverFileName } from './modules/library-scanner/cover-service';
 import { parseQyFileUrl } from './modules/platform/qy-file-url';
 import { ImageCacheService } from './modules/cache/image-cache-service';
+import { createSecretStore, resolveServerApiKey } from './modules/security/secret-store';
 
 let mainWindow: BrowserWindow | null = null;
 const player = new PlayerCore();
@@ -289,7 +291,32 @@ app.whenReady().then(() => {
   {
     const coversRoot = resolve(app.getPath('userData'), 'covers');
     const imageCacheRoot = resolve(app.getPath('userData'), 'image-cache');
-    const imageCacheService = new ImageCacheService({ cacheDir: imageCacheRoot });
+    const imageSecretStore = createSecretStore(getDatabase());
+    const imageCacheService = new ImageCacheService({
+      cacheDir: imageCacheRoot,
+      resolveHeaders: (key, remoteUrl) => {
+        try {
+          const m = key.match(/^s(\d+)-/);
+          if (!m) return {};
+          const serverId = Number(m[1]);
+          const server = createStorage(getDatabase())
+            .getServers()
+            .find((s) => s.id === serverId && s.is_active);
+          if (!server?.base_url) return {};
+          if (new URL(remoteUrl).origin !== new URL(server.base_url).origin) {
+            return {};
+          }
+          const apiKey = resolveServerApiKey(server, imageSecretStore);
+          return {
+            'X-Emby-Authorization':
+              `MediaBrowser Client="QY-Player", Device="QY-Player", DeviceId="qy-player-desktop", Version="${formatAppDisplayVersion(app.getVersion())}"`,
+            ...(apiKey ? { 'X-Emby-Token': apiKey } : {}),
+          };
+        } catch {
+          return {};
+        }
+      },
+    });
     const sep = require('node:path').sep;
     // Bounded cache of resolved cover filenames to avoid repeated sync stat() on scroll
     const coverPathCache = new Map<string, string>();

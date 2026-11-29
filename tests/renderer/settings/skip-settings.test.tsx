@@ -82,4 +82,15 @@ describe('PlaybackSettings 跳过片头/片尾开关', () => {
     expect(select.value).toBe('vaapi');
     expect(addToast).toHaveBeenCalledWith('已开启硬件加速解码', 'success');
   });
+
+  it('collapses subtitle style, danmaku and advanced tuning sections by default', async () => {
+    render(<PlaybackSettings />);
+    const advBtn = await screen.findByRole('button', { name: /高级音画与播放/ });
+    expect(screen.getByRole('button', { name: /字幕外观/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /实时弹幕/ })).toBeTruthy();
+    expect(screen.queryByRole('radiogroup', { name: 'HDR 色调映射' })).toBeNull();
+
+    fireEvent.click(advBtn);
+    expect(await screen.findByRole('radiogroup', { name: 'HDR 色调映射' })).toBeTruthy();
+  });
 });

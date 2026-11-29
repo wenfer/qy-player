@@ -74,7 +74,10 @@ describe('QYP4-011: StorageAboutSettings & privacy server URL masking', () => {
     expect(await screen.findByText('subtitles')).toBeTruthy();
     expect(screen.getByText('受保护')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '清理 subtitles' })).toBeNull();
-    expect(screen.getByText('310ms')).toBeTruthy();
+    expect(screen.queryByText('310ms')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /诊断与运行指标/ }));
+    expect(await screen.findByText('310ms')).toBeTruthy();
     expect(screen.getByText('4 / 1')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '清理 image-cache' }));

@@ -66,8 +66,36 @@ describe('QYP4-017: danmaku parser, collision-free ASS compiler & Lua 5.1/5.2 sc
     });
     const elapsedMs = performance.now() - t0;
     expect(elapsedMs).toBeLessThan(1000);
-    // All 'top' comments blocked
-    expect(compiled.length).toBe(2600 - 130);
+    // All 'top' comments blocked and saturated overflow dropped to prevent overlap
+    expect(compiled.every((e) => e.mode === 'scroll')).toBe(true);
+    expect(compiled.length).toBeGreaterThan(0);
+    expect(compiled.length).toBeLessThan(2600 - 130);
+
+    // Per-row sequential events never overlap or rear-end
+    const byRow = new Map<number, typeof compiled>();
+    for (const ev of compiled) {
+      const list = byRow.get(ev.row) ?? [];
+      list.push(ev);
+      byRow.set(ev.row, list);
+    }
+    for (const list of byRow.values()) {
+      for (let i = 1; i < list.length; i++) {
+        expect(list[i].start).toBeGreaterThan(list[i - 1].start);
+      }
+    }
+
+    // Staggered comments spread across multiple rows instead of piling onto row 0
+    const staggered = compileDanmakuAssEvents(
+      Array.from({ length: 6 }, (_, i) => ({
+        id: `st${i}`,
+        time: 20 + i * 2,
+        text: `分散弹幕 ${i}`,
+        mode: 'scroll',
+        color: '#FFFFFF',
+      })),
+      { ...DEFAULT_DANMAKU_SETTINGS, displayArea: '1/2' }
+    );
+    expect(new Set(staggered.map((e) => e.row)).size).toBe(6);
 
     // Concurrent scroll comments at same timestamp land on distinct vertical rows until rows fill
     const simultaneous = compileDanmakuAssEvents(
@@ -102,11 +130,14 @@ describe('QYP4-017: danmaku parser, collision-free ASS compiler & Lua 5.1/5.2 sc
   });
 
   it('validates settings clamping, uosc menu and Lua 5.1/5.2 danmaku overlay safety', () => {
-    const norm = normalizeDanmakuSettings({ opacity: 2, fontSize: 100, timeOffset: -99, displayArea: '3/4' });
+    expect(DEFAULT_DANMAKU_SETTINGS.speed).toBe(12);
+    const norm = normalizeDanmakuSettings({ opacity: 2, fontSize: 100, speed: 2, timeOffset: -99, displayArea: '3/4' });
     expect(norm.opacity).toBe(1);
     expect(norm.fontSize).toBe(64);
+    expect(norm.speed).toBe(5);
     expect(norm.timeOffset).toBe(-30);
     expect(norm.displayArea).toBe('3/4');
+    expect(normalizeDanmakuSettings({ speed: 30 }).speed).toBe(20);
 
     const menu = buildDanmakuUoscMenu(norm, 120);
     expect(menu.type).toBe('qy-danmaku');
@@ -116,6 +147,7 @@ describe('QYP4-017: danmaku parser, collision-free ASS compiler & Lua 5.1/5.2 sc
     expect(lua).toContain('qy-danmaku-load');
     expect(lua).toContain('qy-danmaku-enable');
     expect(lua).toContain('observe_property("pause"');
+    expect(lua).toContain('max_duration');
     expect(lua).toContain('\\pos(%d,%d)');
     expect(lua).not.toMatch(/\bgoto\b/);
   });

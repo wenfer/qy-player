@@ -10,17 +10,31 @@
  *      说明写 stdout。
  */
 import { readFileSync } from 'node:fs';
+import { formatDisplayVersion } from './bump-version.mjs';
 
 /**
  * 抽取 `## <version>`（后面可以带中文副标题）到下一个 `## ` 之间的内容，标题行本身
  * 不要（发布页的标题就是 tag）。找不到返回 null。
+ *
+ * 兼容周版本格式：Tag 传去前导零的 SemVer（如 `26.48.1`）时，若 `## 26.48.1` 不存在，
+ * 会自动再尝试两位补零展示格式（`## 26.48.01`）。
  */
 export function extractReleaseNotes(changelog, version) {
   const lines = changelog.split('\n');
-  // 版本号后面允许跟副标题（`（xxx）`）或直接换行；负向排除是为了 1.5.1 不匹配到
-  // 1.5.10 这类更长版本号的段落
-  const heading = new RegExp(`^##\\s+${escapeRegExp(version)}(?![0-9.])`);
-  const start = lines.findIndex((line) => heading.test(line.trim()));
+  const candidates = [version];
+  const displayVersion = formatDisplayVersion(version);
+  if (displayVersion && displayVersion !== version) {
+    candidates.push(displayVersion);
+  }
+
+  let start = -1;
+  for (const candidate of candidates) {
+    // 版本号后面允许跟副标题（`（xxx）`）或直接换行；负向排除是为了 1.5.1 不匹配到
+    // 1.5.10 这类更长版本号的段落
+    const heading = new RegExp(`^##\\s+${escapeRegExp(candidate)}(?![0-9.])`);
+    start = lines.findIndex((line) => heading.test(line.trim()));
+    if (start !== -1) break;
+  }
   if (start === -1) return null;
 
   const body = [];

@@ -26,3 +26,12 @@ declare module '*merge-mac-update-info.mjs' {
   export function parseUpdateInfo(text: string): UpdateInfo;
   export function mergeMacUpdateInfo(texts: string[]): string;
 }
+
+declare module '*bump-version.mjs' {
+  export function formatDisplayVersion(raw: string): string;
+  export function getIsoYearWeek(date?: Date): { year2: number; week: number };
+  export function computeNextWeeklyVersion(
+    currentVersion: string,
+    now?: Date
+  ): { semver: string; display: string };
+}

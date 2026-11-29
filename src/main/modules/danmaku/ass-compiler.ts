@@ -35,9 +35,9 @@ export function estimateDanmakuTextWidth(text: string, fontSize: number): number
   let width = 0;
   for (let i = 0; i < text.length; i += 1) {
     const code = text.charCodeAt(i);
-    width += code <= 0x7f ? fontSize * 0.56 : fontSize * 1.02;
+    width += code <= 0x7f ? fontSize * 0.64 : fontSize * 1.12;
   }
-  return Math.max(fontSize, Math.round(width));
+  return Math.max(fontSize, Math.round(width + fontSize * 0.4));
 }
 
 function escapeAssText(text: string): string {
@@ -76,7 +76,7 @@ export function compileDanmakuAssEvents(
   settings: DanmakuSettings
 ): CompiledDanmakuEvent[] {
   if (!comments || comments.length === 0) return [];
-  const lineHeight = Math.max(22, Math.round(settings.fontSize * 1.32));
+  const lineHeight = Math.max(24, Math.round(settings.fontSize * 1.45));
   const topMargin = 18;
   const maxY = areaMaxY(settings.displayArea);
   const maxRows = Math.max(1, Math.floor((maxY - topMargin) / lineHeight));
@@ -89,8 +89,9 @@ export function compileDanmakuAssEvents(
   const bottomTracks: number[] = Array.from({ length: maxRows }, () => -Infinity);
 
   const alphaTag = opacityToAssAlpha(settings.opacity);
-  const scrollDuration = Math.max(3, settings.speed);
+  const scrollDuration = Math.max(5, settings.speed);
   const fixedDuration = Math.min(4.5, Math.max(2.5, scrollDuration * 0.6));
+  const horizontalGapPx = Math.max(64, Math.round(settings.fontSize * 2.2));
 
   const ordered = [...comments]
     .map((c) => ({ ...c, start: c.time + settings.timeOffset }))
@@ -109,19 +110,14 @@ export function compileDanmakuAssEvents(
 
     if (item.mode === 'top') {
       let chosen = -1;
+      let bestEnd = Infinity;
       for (let r = 0; r < maxRows; r++) {
-        if (topTracks[r] <= item.start) {
+        if (topTracks[r] <= item.start && topTracks[r] < bestEnd) {
           chosen = r;
-          break;
+          bestEnd = topTracks[r];
         }
       }
-      if (chosen === -1) {
-        // Dense burst fallback: pick earliest-clearing row instead of dropping unless saturated
-        chosen = 0;
-        for (let r = 1; r < maxRows; r++) {
-          if (topTracks[r] < topTracks[chosen]) chosen = r;
-        }
-      }
+      if (chosen === -1) continue;
       const end = item.start + fixedDuration;
       topTracks[chosen] = end;
       const y = topMargin + chosen * lineHeight;
@@ -135,18 +131,14 @@ export function compileDanmakuAssEvents(
       });
     } else if (item.mode === 'bottom') {
       let chosen = -1;
+      let bestEnd = Infinity;
       for (let r = 0; r < maxRows; r++) {
-        if (bottomTracks[r] <= item.start) {
+        if (bottomTracks[r] <= item.start && bottomTracks[r] < bestEnd) {
           chosen = r;
-          break;
+          bestEnd = bottomTracks[r];
         }
       }
-      if (chosen === -1) {
-        chosen = 0;
-        for (let r = 1; r < maxRows; r++) {
-          if (bottomTracks[r] < bottomTracks[chosen]) chosen = r;
-        }
-      }
+      if (chosen === -1) continue;
       const end = item.start + fixedDuration;
       bottomTracks[chosen] = end;
       const y = VIRTUAL_HEIGHT - 44 - chosen * lineHeight;
@@ -161,27 +153,23 @@ export function compileDanmakuAssEvents(
     } else {
       const estW = estimateDanmakuTextWidth(item.text, settings.fontSize);
       const velocity = (VIRTUAL_WIDTH + estW) / scrollDuration;
-      const tailEnterAt = item.start + estW / velocity + 0.12;
+      const tailEnterAt = item.start + (estW + horizontalGapPx) / velocity;
       const headReachLeftAt = item.start + VIRTUAL_WIDTH / velocity;
       const end = item.start + scrollDuration;
 
-      // 碰撞检测：前一发必须已完全进入右边界，且本条头部到达左边界前不会追尾前一条
+      // 碰撞检测 + 均匀分散选轨：在无追尾轨道中选最久未发弹幕的轨道，饱和时丢弃溢出避免重叠
       let chosen = -1;
+      let bestTailEnteredAt = Infinity;
       for (let r = 0; r < maxRows; r++) {
         const slot = scrollTracks[r];
-        if (slot.tailEnteredAt <= item.start && headReachLeftAt >= slot.endAt) {
-          chosen = r;
-          break;
-        }
-      }
-      if (chosen === -1) {
-        chosen = 0;
-        for (let r = 1; r < maxRows; r++) {
-          if (scrollTracks[r].tailEnteredAt < scrollTracks[chosen].tailEnteredAt) {
+        if (slot.tailEnteredAt <= item.start && headReachLeftAt >= slot.endAt + 0.15) {
+          if (slot.tailEnteredAt < bestTailEnteredAt) {
             chosen = r;
+            bestTailEnteredAt = slot.tailEnteredAt;
           }
         }
       }
+      if (chosen === -1) continue;
       scrollTracks[chosen] = { tailEnteredAt: tailEnterAt, endAt: end };
       const y = topMargin + chosen * lineHeight;
       const startX = VIRTUAL_WIDTH + Math.round(estW / 2);
