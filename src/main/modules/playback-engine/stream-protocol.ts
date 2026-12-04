@@ -127,6 +127,8 @@ export interface StreamProtocolDeps {
  * Range 相关头。任何失败都返回 error 而不是「200 + 错误正文」——后者会被
  * Chromium 当成损坏媒体。
  */
+const MAX_STREAM_REDIRECTS = 5;
+
 export function createStreamProtocolHandler(deps: StreamProtocolDeps): StreamProtocolHandler {
   return (request, callback) => {
     const parsed = parseStreamRoute(request.url);
@@ -138,59 +140,104 @@ export function createStreamProtocolHandler(deps: StreamProtocolDeps): StreamPro
       return;
     }
 
-    let target: URL;
+    let initialTarget: URL;
     try {
-      target = new URL(route.url);
+      initialTarget = new URL(route.url);
     } catch {
       callback({ error: -2 }); // net::ERR_FAILED
       return;
     }
+    if (initialTarget.protocol !== 'http:' && initialTarget.protocol !== 'https:') {
+      callback({ error: -2 });
+      return;
+    }
 
-    const headers: Record<string, string> = {
+    const baseHeaders: Record<string, string> = {
       ...route.headers,
       // 字节代理必须拿未压缩正文，否则 Content-Length 与实体不再一致
       'accept-encoding': 'identity',
     };
     const range = headerOf(request.headers ?? {}, 'range');
-    if (range) headers.range = range;
+    if (range) baseHeaders.range = range;
     const accept = headerOf(request.headers ?? {}, 'accept');
-    if (accept) headers.accept = accept;
+    if (accept) baseHeaders.accept = accept;
     const ifRange = headerOf(request.headers ?? {}, 'if-range');
-    if (ifRange) headers['if-range'] = ifRange;
+    if (ifRange) baseHeaders['if-range'] = ifRange;
 
-    const isHttps = target.protocol === 'https:';
-    const send = isHttps ? httpsRequest : httpRequest;
     let responded = false;
-    const upstream = send(target, {
-      method: request.method === 'HEAD' ? 'HEAD' : 'GET',
-      headers,
-      agent: isHttps ? streamHttpsAgent : streamHttpAgent,
-    });
 
-    upstream.on('response', (res: IncomingMessage) => {
-      responded = true;
-      // 已交出响应流：此后上游的错误不能再 callback（Electron 只接受一次）
-      res.on('error', () => {
-        // 流中断由 Electron 侧感知；这里仅避免未捕获的 error 事件
+    const sendUpstream = (target: URL, headers: Record<string, string>, redirectCount: number): void => {
+      const isHttps = target.protocol === 'https:';
+      const send = isHttps ? httpsRequest : httpRequest;
+      const upstream = send(target, {
+        method: request.method === 'HEAD' ? 'HEAD' : 'GET',
+        headers,
+        agent: isHttps ? streamHttpsAgent : streamHttpAgent,
       });
-      callback({
-        statusCode: res.statusCode ?? 200,
-        headers: pickResponseHeaders(res.headers),
-        data: res,
-      });
-      // 客户端中止（换曲/seek/关窗）→ 关闭上游 socket，避免连接与带宽泄漏
-      res.on('close', () => {
-        if (!res.readableEnded) upstream.destroy();
-      });
-    });
 
-    upstream.on('error', () => {
-      if (responded) return;
-      responded = true;
-      callback({ error: -2 });
-    });
+      upstream.on('response', (res: IncomingMessage) => {
+        const status = res.statusCode ?? 200;
+        const location = res.headers.location;
+        if ([301, 302, 303, 307, 308].includes(status) && location && redirectCount < MAX_STREAM_REDIRECTS) {
+          res.resume();
+          let nextTarget: URL;
+          try {
+            nextTarget = new URL(location, target);
+          } catch {
+            if (!responded) {
+              responded = true;
+              callback({ error: -2 });
+            }
+            return;
+          }
+          if (nextTarget.protocol !== 'http:' && nextTarget.protocol !== 'https:') {
+            if (!responded) {
+              responded = true;
+              callback({ error: -2 });
+            }
+            return;
+          }
+          const nextHeaders = { ...headers };
+          if (nextTarget.origin !== target.origin) {
+            delete nextHeaders.authorization;
+            delete nextHeaders.Authorization;
+            delete nextHeaders.cookie;
+            delete nextHeaders.Cookie;
+          }
+          sendUpstream(nextTarget, nextHeaders, redirectCount + 1);
+          return;
+        }
 
-    upstream.end();
+        if (responded) {
+          res.resume();
+          return;
+        }
+        responded = true;
+        // 已交出响应流：此后上游的错误不能再 callback（Electron 只接受一次）
+        res.on('error', () => {
+          // 流中断由 Electron 侧感知；这里仅避免未捕获的 error 事件
+        });
+        callback({
+          statusCode: status,
+          headers: pickResponseHeaders(res.headers),
+          data: res,
+        });
+        // 客户端中止（换曲/seek/关窗）→ 关闭上游 socket，避免连接与带宽泄漏
+        res.on('close', () => {
+          if (!res.readableEnded) upstream.destroy();
+        });
+      });
+
+      upstream.on('error', () => {
+        if (responded) return;
+        responded = true;
+        callback({ error: -2 });
+      });
+
+      upstream.end();
+    };
+
+    sendUpstream(initialTarget, baseHeaders, 0);
   };
 }
 

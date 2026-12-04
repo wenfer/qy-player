@@ -31,6 +31,7 @@ interface HorizontalRowProps {
   items: MediaItem[];
   onItemClick?: (item: MediaItem) => void;
   onItemPlay?: (item: MediaItem) => void;
+  onItemContextMenu?: (item: MediaItem, e: React.MouseEvent) => void;
 }
 
 /**
@@ -38,7 +39,13 @@ interface HorizontalRowProps {
  * On narrow windows the cards flow onto a second line, which matches
  * desktop conventions better than a hidden scroll strip with arrows.
  */
-export default function HorizontalRow({ title, items, onItemClick, onItemPlay }: HorizontalRowProps) {
+export default function HorizontalRow({
+  title,
+  items,
+  onItemClick,
+  onItemPlay,
+  onItemContextMenu,
+}: HorizontalRowProps) {
   if (items.length === 0) return null;
 
   return (
@@ -61,6 +68,7 @@ export default function HorizontalRow({ title, items, onItemClick, onItemPlay }:
               episodeNumber={item.episodeNumber}
               onClick={() => onItemClick?.(item)}
               onPlay={() => onItemPlay?.(item)}
+              onContextMenu={onItemContextMenu ? (e) => onItemContextMenu(item, e) : undefined}
             />
           </div>
         ))}

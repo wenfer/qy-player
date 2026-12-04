@@ -161,11 +161,11 @@ export function useServers(addToast: AddToast) {
     }
   }, [addToast, editing, form, load, reset]);
 
-  /** 删除 = 置为未激活（saveServer 的既有语义）。 */
+  /** 彻底删除服务器及凭据。 */
   const remove = useCallback(
     async (server: SavedServer) => {
       try {
-        await window.electronAPI.saveServer({ ...server, isActive: false });
+        await window.electronAPI.deleteServer(server.id);
         void load();
         addToast('服务器已删除', 'success');
       } catch {

@@ -131,7 +131,18 @@ describe('MetadataEditor (QYP2-023)', () => {
     );
   });
 
-  it('restores a single field and refreshes', async () => {
+  it('restores a single manual field and refreshes', async () => {
+    const manualTitle = fieldInfo('title', {
+      winner: { provider: 'manual', revision: 2, value: '手工标题' },
+      providers: [
+        { provider: 'manual', revision: 2, value: '手工标题' },
+        { provider: 'nfo', revision: 1, value: 'NFO 值' },
+      ],
+    });
+    getMetadataFields.mockResolvedValueOnce({
+      ok: true,
+      data: { itemId: 5, fields: [manualTitle, ...BASE_FIELDS.slice(1)] },
+    });
     restoreMetadataFields.mockResolvedValue({ ok: true, data: { cleared: ['title'] } });
     renderEditor();
     await screen.findByText('编辑元数据');

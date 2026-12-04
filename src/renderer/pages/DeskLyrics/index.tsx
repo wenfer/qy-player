@@ -72,20 +72,25 @@ export default function DeskLyrics() {
             fontSize,
             color: '#ffffff',
             textShadow: '0 2px 6px rgba(0,0,0,0.9), 0 0 2px rgba(0,0,0,1)',
-            // 卡拉OK 式渐变填充：逐字标签存在时按进度推进
-            ...(progress === null
-              ? {}
-              : {
-                  backgroundImage: 'linear-gradient(90deg, #ffd166 0%, #ffd166 100%)',
-                  backgroundSize: `${progress * 100}% 100%`,
-                  backgroundRepeat: 'no-repeat' as const,
-                  WebkitBackgroundClip: 'text',
-                  backgroundClip: 'text',
-                  WebkitTextFillColor: 'transparent',
-                }),
           }}
         >
-          {current.text}
+          {progress === null ? (
+            current.text
+          ) : (
+            <span className="relative inline-block">
+              <span style={{ color: '#ffffff' }}>{current.text}</span>
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 overflow-hidden whitespace-pre-wrap"
+                style={{
+                  color: '#ffd166',
+                  clipPath: `inset(0 ${(1 - progress) * 100}% 0 0)`,
+                }}
+              >
+                {current.text}
+              </span>
+            </span>
+          )}
         </p>
       ) : (
         <p className="text-center font-semibold" style={{ fontSize, color: '#ffffff', textShadow: '0 2px 6px rgba(0,0,0,0.9)' }}>

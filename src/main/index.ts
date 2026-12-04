@@ -7,6 +7,7 @@ import {
   playbackStateManager,
   cancelMusicSpectrum,
   stopDlnaRelay,
+  cleanupLxMusic,
   syncResourcePressureToActivePlayer,
 } from './ipc';
 import { closeDatabase, getDatabase, createStorage } from './modules/storage/db';
@@ -375,18 +376,6 @@ app.whenReady().then(() => {
     });
   }
 
-  // Forward renderer console to main stdout
-  ipcMain.on('renderer-console', (_event, level: string, message: string) => {
-    const prefix = `[RENDERER:${level.toUpperCase()}]`;
-    if (level === 'error') {
-      console.error(prefix, message);
-    } else if (level === 'warn') {
-      console.warn(prefix, message);
-    } else {
-      console.log(prefix, message);
-    }
-  });
-
   const window = createWindow();
 
   // 系统外观主题变化推送（QYP4-001b）
@@ -472,21 +461,31 @@ app.on('window-all-closed', () => {
   app.quit();
 });
 
-app.on('will-quit', async () => {
+let quitCleanedUp = false;
+
+app.on('will-quit', (event) => {
+  if (quitCleanedUp) return;
+  event.preventDefault();
+
   unregisterGlobalShortcuts();
   stopResourceGuard();
   destroyTray();
   closeDeskLyrics(); // 桌面歌词窗口（QYP3-022）：随应用退出
-  // 离线频谱（QYP3-050）：同步杀掉正在跑的 ffmpeg 解码（will-quit 不 await，
-  // 所以这里必须是同步的 SIGKILL，不能等 Promise）
   cancelMusicSpectrum();
   stopDlnaRelay();
+  cleanupLxMusic();
   // 窗口记忆兜底（QYP3-051）：'close' 里已经落过盘，这里再同步补一次
   flushWindowMemory();
-  // Final progress save before exit
   if (playbackStateManager) {
     playbackStateManager.destroy();
   }
-  await player.quit();
-  closeDatabase();
+
+  const timeout = new Promise<void>((resolve) => setTimeout(resolve, 3000));
+  void Promise.race([player.quit(), timeout])
+    .catch(() => undefined)
+    .finally(() => {
+      closeDatabase();
+      quitCleanedUp = true;
+      app.quit();
+    });
 });

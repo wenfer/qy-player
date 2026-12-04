@@ -140,8 +140,8 @@ export default function MetadataField({
             <button
               type="button"
               onClick={onRestore}
-              disabled={!winnerProvider || winnerProvider === 'manual'}
-              title={winnerProvider === 'manual' ? '已是手工值' : '恢复来源值'}
+              disabled={winnerProvider !== 'manual'}
+              title={winnerProvider === 'manual' ? '恢复来源值' : '当前已是来源值'}
               className="p-0.5 text-muted-foreground hover:text-foreground rounded focus-ring disabled:opacity-40"
               aria-label={`恢复${label}的来源值`}
             >

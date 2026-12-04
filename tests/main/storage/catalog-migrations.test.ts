@@ -563,3 +563,91 @@ describe('offline_downloads (migration 021)', () => {
     );
   });
 });
+
+describe('storage P0 fixes (localOnly history clear & server delete)', () => {
+  it('clearWatchHistory({ localOnly: true }) clears only local history and local progress', () => {
+    const db = openDatabaseAtPath(makeDbPath());
+    const storage = createStorage(db);
+
+    storage.upsertLocalMedia({ path: '/movies/local.mp4', title: '本地电影' });
+    const localMedia = storage.getLocalMediaByPath('/movies/local.mp4')!;
+    storage.saveProgress({ mediaType: 'local', mediaId: '/movies/local.mp4', localMediaId: localMedia.id, position: 120 });
+    storage.saveProgress({ mediaType: 'jellyfin', mediaId: 'jf-100', serverRefId: 1, position: 240 });
+
+    storage.addWatchHistory({
+      mediaType: 'local',
+      mediaId: '/movies/local.mp4',
+      title: '本地电影',
+      path: '/movies/local.mp4',
+      position: 120,
+    });
+    storage.addWatchHistory({
+      mediaType: 'jellyfin',
+      mediaId: 'jf-100',
+      title: '在线电影',
+      position: 240,
+      serverId: 1,
+    });
+
+    storage.clearWatchHistory({ localOnly: true });
+
+    expect(storage.getWatchHistory(20, { localOnly: true })).toHaveLength(0);
+    const remainingHistory = storage.getWatchHistory(20);
+    expect(remainingHistory).toHaveLength(1);
+    expect(remainingHistory[0].media_id).toBe('jf-100');
+    expect(storage.getProgress('local', '/movies/local.mp4')).toBeUndefined();
+    expect(storage.getProgress('jellyfin', 'jf-100')?.position).toBe(240);
+  });
+
+  it('deleteServer removes server row completely', () => {
+    const db = openDatabaseAtPath(makeDbPath());
+    const storage = createStorage(db);
+
+    const id = storage.saveServer({
+      type: 'jellyfin',
+      name: '我的服务器',
+      baseUrl: 'http://127.0.0.1:8096',
+      username: 'user',
+      userId: 'u1',
+      isActive: true,
+    });
+    expect(storage.getServers()).toHaveLength(1);
+
+    storage.deleteServer(id);
+    expect(storage.getServers()).toHaveLength(0);
+  });
+
+  it('getWatchHistoryEntry still finds oldest entry when watch_history exceeds 200 rows', () => {
+    const db = openDatabaseAtPath(makeDbPath());
+    const storage = createStorage(db);
+
+    storage.addWatchHistory({
+      mediaType: 'openlist',
+      mediaId: '1:/oldest.mkv',
+      title: '老视频',
+      position: 540,
+      duration: 3600,
+    });
+    db.prepare('UPDATE watch_history SET watched_at = 1000 WHERE media_type = ? AND media_id = ?').run(
+      'openlist',
+      '1:/oldest.mkv'
+    );
+
+    for (let i = 0; i < 205; i++) {
+      storage.addWatchHistory({
+        mediaType: 'openlist',
+        mediaId: `1:/newer-${i}.mkv`,
+        title: `新视频 ${i}`,
+        position: 100 + i,
+        duration: 1800,
+      });
+    }
+
+    // getWatchHistory(200) 已截断最旧记录，但按主键点查仍应命中
+    expect(storage.getWatchHistory(200).some((h) => h.media_id === '1:/oldest.mkv')).toBe(false);
+    expect(storage.getWatchHistoryEntry('openlist', '1:/oldest.mkv')).toEqual({
+      position: 540,
+      duration: 3600,
+    });
+  });
+});

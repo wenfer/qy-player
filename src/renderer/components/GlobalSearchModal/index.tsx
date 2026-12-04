@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Clock, Film, Loader2, Search, Trash2, X } from 'lucide-react';
 import PosterCard from '../PosterCard';
+import CardContextMenu from '../CardContextMenu';
 import type { MediaItem } from '../HorizontalRow';
 import type { UnifiedCard } from '../../../main/modules/catalog/unified-query';
 import { unifiedToMediaItem } from '../../utils/media-card';
 import { getServerMap } from '../../utils/server-images';
 import { readSetting } from '../../utils/read-setting';
 import { usePlayItem } from '../../hooks/use-play-item';
+import { useCardContextMenu } from '../../hooks/use-card-context-menu';
 import { useAppModeStore } from '../../stores/app-mode-store';
 
 const MAX_HISTORY = 10;
@@ -36,6 +38,7 @@ export default function GlobalSearchModal() {
   const navigate = useNavigate();
   const mode = useAppModeStore((s) => s.mode);
   const playItem = usePlayItem();
+  const { openContextMenu, contextMenuProps } = useCardContextMenu();
 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -295,6 +298,7 @@ export default function GlobalSearchModal() {
                     seriesName={item.seriesName}
                     seasonNumber={item.seasonNumber}
                     episodeNumber={item.episodeNumber}
+                    onContextMenu={(e) => openContextMenu(item, e)}
                     onClick={() => {
                       setOpen(false);
                       if (
@@ -323,6 +327,7 @@ export default function GlobalSearchModal() {
           ) : null}
         </div>
       </div>
+      {contextMenuProps && <CardContextMenu {...contextMenuProps} />}
     </div>
   );
 }

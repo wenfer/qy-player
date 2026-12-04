@@ -717,7 +717,8 @@ export interface Storage {
     episode_number?: number;
     server_id?: number | null;
   }>;
-  clearWatchHistory(): void;
+  getWatchHistoryEntry(mediaType: string, mediaId: string): { position: number; duration?: number } | undefined;
+  clearWatchHistory(opts?: { localOnly?: boolean }): void;
   deleteWatchHistory(mediaType: string, mediaId: string): void;
   /** 按条目 id 批量取本地观看历史（剧集续播合并本地侧事实用）。 */
   getWatchHistoryByMediaIds(
@@ -765,6 +766,7 @@ export interface Storage {
     user_id?: string;
     is_active: number;
   }>;
+  deleteServer(id: number): void;
 
   // Config
   getConfig(key: string): string | undefined;
@@ -905,9 +907,22 @@ export function createStorage(db: Database.Database): Storage {
       );
     },
 
-    clearWatchHistory() {
-      db.prepare('DELETE FROM watch_history').run();
-      db.prepare('DELETE FROM playback_progress').run();
+    getWatchHistoryEntry(mediaType, mediaId) {
+      const row = db
+        .prepare('SELECT position, duration FROM watch_history WHERE media_type = ? AND media_id = ? LIMIT 1')
+        .get(mediaType, mediaId) as { position: number; duration: number | null } | undefined;
+      if (!row) return undefined;
+      return { position: row.position, duration: row.duration ?? undefined };
+    },
+
+    clearWatchHistory(opts) {
+      if (opts?.localOnly) {
+        db.prepare('DELETE FROM watch_history WHERE path IS NOT NULL').run();
+        db.prepare("DELETE FROM playback_progress WHERE media_type = 'local'").run();
+      } else {
+        db.prepare('DELETE FROM watch_history').run();
+        db.prepare('DELETE FROM playback_progress').run();
+      }
     },
 
     deleteWatchHistory(mediaType, mediaId) {
@@ -1071,6 +1086,10 @@ export function createStorage(db: Database.Database): Storage {
         user_id?: string;
         is_active: number;
       }>;
+    },
+
+    deleteServer(id) {
+      db.prepare('DELETE FROM servers WHERE id = ?').run(id);
     },
 
     getConfig(key) {

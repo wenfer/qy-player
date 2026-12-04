@@ -6,11 +6,13 @@ import MediaSources from '../../../src/renderer/pages/MediaSources';
 
 const getServers = vi.fn();
 const saveServer = vi.fn();
+const deleteServer = vi.fn();
 const testServer = vi.fn();
 
 vi.stubGlobal('electronAPI', {
   getServers,
   saveServer,
+  deleteServer,
   testServer,
   listSources: vi.fn(async () => []),
   isSecretsPersistent: vi.fn(async () => true),
@@ -53,6 +55,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getServers.mockResolvedValue([SERVER]);
   saveServer.mockResolvedValue(undefined);
+  deleteServer.mockResolvedValue(undefined);
 });
 
 describe('MediaSources page: 媒体服务器 section', () => {
@@ -100,13 +103,11 @@ describe('MediaSources page: 媒体服务器 section', () => {
     await waitFor(() => expect(getServers).toHaveBeenCalled());
   });
 
-  it('delete calls saveServer with isActive:false (soft delete)', async () => {
+  it('delete calls deleteServer with server id', async () => {
     renderPage();
     await screen.findByText('家庭 NAS');
     fireEvent.click(screen.getByRole('button', { name: '删除 家庭 NAS' }));
-    await waitFor(() =>
-      expect(saveServer).toHaveBeenCalledWith(expect.objectContaining({ id: 1, isActive: false }))
-    );
+    await waitFor(() => expect(deleteServer).toHaveBeenCalledWith(1));
   });
 
   it('toggles server between active and inactive states', async () => {

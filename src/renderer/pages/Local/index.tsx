@@ -188,10 +188,10 @@ export default function Local() {
 
   const handleClearAll = async () => {
     try {
-      await window.electronAPI.clearHistory();
+      await window.electronAPI.clearHistory({ localOnly: true });
       setRecentFiles([]);
       setConfirmingClear(false);
-      addToast('已清空所有播放记录', 'success');
+      addToast('已清空本地播放记录', 'success');
     } catch (err) {
       addToast(`清空失败: ${err instanceof Error ? err.message : '未知错误'}`, 'error');
     }

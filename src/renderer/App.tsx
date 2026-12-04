@@ -1,4 +1,4 @@
-import { HashRouter, Routes, Route } from 'react-router-dom';
+import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useEffect, useRef } from 'react';
 import Home from './pages/Home';
 import Detail from './pages/Detail';
@@ -6,13 +6,11 @@ import Settings from './pages/Settings';
 import MediaSources from './pages/MediaSources';
 import MediaSourcesPage from './pages/MediaSources/MediaSourcesPage';
 import DownloadsPage from './pages/Downloads';
-import Search from './pages/Search';
 import Local from './pages/Local';
 import MusicPage from './pages/Music';
 import PlaylistsPage from './pages/Playlists';
 import LibraryBrowse from './pages/LibraryBrowse';
 import History from './pages/History';
-import Shortcuts from './pages/Shortcuts';
 import DeskLyrics from './pages/DeskLyrics';
 import Navigation from './components/Navigation';
 import TitleBar, { WindowResizeHandles } from './components/TitleBar';
@@ -39,6 +37,7 @@ import type { NextEpisodeChoice } from './stores/auto-next-store';
 import { useResourceStore } from './stores/resource-store';
 import { useThemeStore } from './stores/theme-store';
 import { useLicenseStore } from './stores/license-store';
+import { useToastStore } from './stores/toast-store';
 import LicenseModal from './components/LicenseModal';
 
 /**
@@ -200,13 +199,13 @@ function Shell() {
             <Route path="/media-sources" element={<MediaSources />} />
             {/* 音乐模式媒体库（QYP3-040/041）：只显示音乐来源 */}
             <Route path="/music-sources" element={<MediaSourcesPage mode="music" />} />
-            <Route path="/search" element={<Search />} />
+            <Route path="/search" element={<Navigate to="/" replace />} />
             <Route path="/local" element={<Local />} />
             <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/music" element={<MusicPage />} />
             <Route path="/playlists" element={<PlaylistsPage />} />
             <Route path="/history" element={<History />} />
-            <Route path="/shortcuts" element={<Shortcuts />} />
+            <Route path="/shortcuts" element={<Navigate to="/settings" replace />} />
             <Route path="/desk-lyrics" element={<DeskLyrics />} />
           </Routes>
         </main>
@@ -290,7 +289,60 @@ function PlayerStateHost() {
   return null;
 }
 
+function MusicCommandHost() {
+  useEffect(() => {
+    const off = window.electronAPI.onMusicCommand?.((command: string) => {
+      const s = useMusicPlaybackStore.getState();
+      if (command === 'toggle') {
+        if (s.engine) {
+          if (s.isPlaying) s.pause();
+          else s.resume();
+        } else if (s.restored) {
+          void s.resumeRestored();
+        }
+      } else if (command === 'next') {
+        void s.next();
+      } else if (command === 'prev') {
+        void s.prev();
+      } else if (command === 'favorite') {
+        if (!s.current || s.current.id <= 0) return;
+        const trackId = s.current.id;
+        void (async () => {
+          try {
+            const favRes = (await window.electronAPI.getMusicFavorites(200)) as {
+              ok?: boolean;
+              data?: { tracks?: Array<{ id: number }> };
+            };
+            const currentlyFav = (favRes?.data?.tracks ?? []).some((t) => t.id === trackId);
+            const nextFav = !currentlyFav;
+            const res = (await window.electronAPI.setMusicFavorite(trackId, nextFav)) as {
+              ok?: boolean;
+            };
+            if (res?.ok === false) throw new Error('failed');
+            window.dispatchEvent(
+              new CustomEvent('qy:music-favorite-changed', {
+                detail: { trackId, isFavorite: nextFav },
+              })
+            );
+            useToastStore.getState().addToast(nextFav ? '已收藏' : '已取消收藏', 'success');
+          } catch {
+            useToastStore.getState().addToast('收藏失败，请重试', 'error');
+          }
+        })();
+      }
+    });
+    return () => {
+      if (typeof off === 'function') off();
+    };
+  }, []);
+  return null;
+}
+
 function App() {
+  // 桌面歌词独立透明窗口无需挂载主窗口 Hosts（避免启动多余监听与状态请求）
+  if (window.location.hash.includes('/desk-lyrics')) {
+    return <DeskLyrics />;
+  }
   return (
     <HashRouter
       future={{ v7_startTransition: true, v7_relativeSplatPath: true } as object}
@@ -305,6 +357,7 @@ function App() {
       <MediaSessionHost />
       <MusicSessionModeHost />
       <EpisodeShortcutHost />
+      <MusicCommandHost />
       <Shell />
     </HashRouter>
   );

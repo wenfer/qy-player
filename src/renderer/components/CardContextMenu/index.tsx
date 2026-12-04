@@ -67,7 +67,7 @@ export default function CardContextMenu({
       tabIndex={-1}
       aria-label={`${title} 操作菜单`}
       style={{ left, top }}
-      className="fixed z-50 w-52 rounded-xl apple-glass-popover p-1.5 text-xs text-foreground shadow-xl focus:outline-none"
+      className="fixed z-[60] w-52 rounded-xl apple-glass-popover p-1.5 text-xs text-foreground shadow-xl focus:outline-none"
     >
       <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground truncate border-b border-border mb-1">
         {title}

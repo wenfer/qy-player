@@ -13,6 +13,7 @@ import {
   type AudioChainPayload,
   type AudioFxSettings,
 } from '../../main/modules/playback-engine/audio-fx';
+import type { OnlineMusicItem, LXQuality } from '../../shared/types/lx-music';
 
 /** 音效链配置的 app_config 键（QYP3-068v）。 */
 export const AUDIO_FX_KEY = 'playback.audioFx';
@@ -158,6 +159,10 @@ export interface MusicPlaybackStore extends MusicPlayingState {
   enqueueNext: (track: MusicTrackInput) => void;
   /** 从当前队列移除指定下标曲目（QYP4-021）。 */
   removeFromQueue: (index: number) => Promise<void>;
+  /** 播放在线歌曲（洛雪音源直连解析并推入 WebAudio 引擎） */
+  playDirectOnlineTrack: (track: OnlineMusicItem, quality?: LXQuality) => Promise<void>;
+  /** 播放已下载的本地音乐文件（走 mpv 音乐会话） */
+  playDownloadedTrack: (filePath: string, track: OnlineMusicItem) => Promise<void>;
 }
 
 let engineSingleton: WebAudioEngine | null = null;
@@ -1478,6 +1483,119 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
       }
     }
     await get().playQueue(queue, startIndex, { startPosition: s.restorePosition });
+  },
+
+  playDirectOnlineTrack: async (track, quality) => {
+    if (get().engine === 'mpv') {
+      await window.electronAPI.playerControl('stop');
+    }
+    const res = (await window.electronAPI.resolveLxMusicUrl(track.source, track, quality || '320k')) as {
+      ok: boolean;
+      data?: { url: string; rawUrl?: string; headers?: Record<string, string> };
+      error?: { message: string };
+    };
+    if (!res.ok || !res.data?.url) {
+      const msg = res.error?.message ?? '获取在线播放链接失败';
+      set({ errorMessage: msg });
+      throw new Error(msg);
+    }
+    void window.electronAPI.setMusicEngineActive(true);
+    const engineInstance = getEngine();
+    const startFx = await readAudioFxSettings();
+    engineInstance.setAudioFx(startFx);
+    engineInstance.setVolume(get().volume / 100);
+    currentLyrics = null;
+    pushDeskLyrics(0, false);
+
+    const queueTrack: EngineExtTrack = {
+      id: -Date.now(),
+      title: track.name,
+      artist: track.singer,
+      album: track.album,
+      albumartist: track.singer,
+      duration: track.duration,
+      url: res.data.url,
+      codec: 'mp3',
+      trackId: 0,
+      sourceId: 0,
+      mediaId: `lx:${track.source}:${track.id}`,
+      musicInput: {
+        trackId: 0,
+        sourceId: 0,
+        title: track.name,
+        artist: track.singer,
+        albumartist: track.singer,
+        duration: track.duration ?? null,
+        path: res.data.url,
+        codec: 'mp3',
+      },
+    };
+
+    set({
+      engine: 'webaudio',
+      current: queueTrack,
+      currentSource: null,
+      position: 0,
+      duration: track.duration || 0,
+      isPlaying: true,
+      queueLength: 1,
+      queueIndex: 0,
+      queueSnapshot: [queueTrack],
+      errorMessage: null,
+      restored: false,
+      restoreInput: null,
+      restorePosition: 0,
+      serverQueue: [],
+      serverIndex: -1,
+      mpvQueue: [],
+      mpvQueueIndex: -1,
+      audioFx: startFx,
+    });
+
+    await engineInstance.playQueue([queueTrack], 0, get().repeat, get().shuffle);
+  },
+
+  playDownloadedTrack: async (filePath, track) => {
+    engineSingleton?.pause();
+    currentLyrics = null;
+    pushDeskLyrics(0, false);
+    void window.electronAPI.setMusicEngineActive(true);
+    const chain = await readAudioChainSettings();
+    set({
+      engine: 'mpv',
+      current: {
+        id: -Date.now(),
+        title: track.name,
+        artist: track.singer,
+        album: track.album,
+        albumartist: track.singer,
+        duration: track.duration,
+        url: filePath,
+      },
+      currentSource: null,
+      position: 0,
+      duration: track.duration || 0,
+      isPlaying: true,
+      queueLength: 1,
+      queueIndex: 0,
+      queueSnapshot: [],
+      errorMessage: null,
+      restored: false,
+      restoreInput: null,
+      restorePosition: 0,
+      serverQueue: [],
+      serverIndex: -1,
+      mpvQueue: [],
+      mpvQueueIndex: -1,
+    });
+    await window.electronAPI.playerLoadFile(
+      filePath,
+      0,
+      undefined,
+      { mediaType: 'local', mediaId: filePath, title: track.name },
+      undefined,
+      audioChainPayload(chain)
+    );
   },
 
   stop: () => {
