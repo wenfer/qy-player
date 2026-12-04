@@ -1,35 +1,31 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Play, Star, Calendar, Clock, ChevronLeft, Film, Users, Clapperboard, Tv, Heart, Loader2, ArrowUpDown, LayoutGrid, List, Layers, Download } from 'lucide-react';
+import { Star, Calendar, Clock, ChevronLeft, Film, Users, Clapperboard, Tv, Heart, Layers } from 'lucide-react';
 import {
   normalizeVersionPreference,
   rankMediaVersions,
   type MediaSourceLike,
   type VersionPreference,
 } from '../../../shared/media-version';
-import { QUALITY_PRESETS, type QualityPresetId } from '../../../shared/quality-presets';
+import { type QualityPresetId } from '../../../shared/quality-presets';
 import { readSetting } from '../../utils/read-setting';
-import SeriesResumeButton from './SeriesResumeButton';
-import EpisodeSwitchButtons from './EpisodeSwitchButtons';
-import EpisodeGrid from './EpisodeGrid';
 import ActorFilmographyDialog, { type ActorSummary } from './ActorFilmographyDialog';
 import OnlineSubtitlePanel from './OnlineSubtitlePanel';
 import BookmarkPanel from './BookmarkPanel';
-import PosterCard from '../../components/PosterCard';
 import type { ResumeEpisodeInput, ResumeTarget } from '../../../shared/types/playback';
 import { useAutoNextStore, type NextEpisodeChoice } from '../../stores/auto-next-store';
 import { syncEpisodeNav } from '../../utils/play-episode';
 import DetailSkeleton from '../../components/Skeleton/DetailSkeleton';
 import MediaInfoPanel, { type ProbePhase } from './MediaInfoPanel';
-import SkipOverrideDialog, { SkipOverrideTrigger } from './SkipOverrideDialog';
+import SkipOverrideDialog from './SkipOverrideDialog';
 import ProgressSummary from './ProgressSummary';
+import DetailLeftColumn from './DetailLeftColumn';
+import DetailSeasonsSection from './DetailSeasonsSection';
 import type { MediaProbeOutcome, ProbeItemInput } from '../../../shared/types/media-info';
 import { makeFavoriteTargetId, type FavoriteInput } from '../../../shared/types';
 import { useToastStore } from '../../stores/toast-store';
 import { buildImageUrl, getServerMap, resolveItemPrimaryImage, type ServerEntry } from '../../utils/server-images';
-import { usePlayerStore } from '../../stores/player-store';
 import { useStartingPlaybackStore } from '../../stores/starting-playback-store';
-import ExternalCastActions from '../../components/ExternalCastActions';
 import DoubanInsightBadge from './DoubanInsightBadge';
 
 interface ItemDetails {
@@ -179,14 +175,6 @@ export default function Detail() {
         : versionRanking.recommendedId
     );
   }, [details?.Id, versionRanking]);
-
-  const selectedVersion = useMemo(
-    () =>
-      versionRanking?.ranked.find((r) => r.spec.id === selectedMediaSourceId) ??
-      versionRanking?.ranked[0] ??
-      null,
-    [versionRanking, selectedMediaSourceId]
-  );
 
   const serverType = type || 'jellyfin';
   const serverId = Number(serverIdParam);
@@ -722,215 +710,30 @@ export default function Detail() {
       </button>
 
       <div className="flex gap-6">
-          {/* Poster */}
-          <div className="flex-shrink-0 w-[170px] md:w-[200px]">
-            <div className="relative aspect-[2/3] rounded-lg overflow-hidden bg-card border border-border">
-              {typeBadge && (
-                <div className="absolute top-2 left-2 z-10 flex items-center gap-1 px-2 py-1 bg-black/80 text-white text-[10px] font-medium rounded-md">
-                  {typeBadge.icon}
-                  {typeBadge.label}
-                </div>
-              )}
-              {posterUrl ? (
-                <img src={posterUrl} alt={details.Name} className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center">
-                  <Film size={48} className="text-muted-foreground/30" />
-                </div>
-              )}
-            </div>
-
-            {details.Type !== 'Series' && versionRanking && versionRanking.ranked.length > 1 && (
-              <div className="mt-4 bg-card border border-border rounded-lg p-2.5" data-testid="version-selector">
-                <div className="flex items-center justify-between gap-1 mb-1.5">
-                  <label htmlFor="detail-version-select" className="text-[11px] font-medium text-muted-foreground">
-                    片源版本 ({versionRanking.ranked.length})
-                  </label>
-                  {selectedVersion?.badgeLabel && (
-                    <span className="px-1.5 py-0.5 rounded bg-primary/15 text-primary text-[10px] font-medium">
-                      {selectedVersion.badgeLabel}
-                    </span>
-                  )}
-                </div>
-                <select
-                  id="detail-version-select"
-                  aria-label="选择片源版本"
-                  value={selectedVersion?.spec.id ?? ''}
-                  onChange={(e) => setSelectedMediaSourceId(e.target.value)}
-                  className="w-full bg-secondary text-foreground text-xs rounded-md px-2 py-1.5 border border-border focus-ring cursor-pointer"
-                >
-                  {versionRanking.ranked.map((v) => (
-                    <option key={v.spec.id} value={v.spec.id}>
-                      {v.isRecommended ? '[推荐] ' : ''}
-                      {v.spec.name}
-                    </option>
-                  ))}
-                </select>
-                {selectedVersion && (
-                  <p className="text-[10px] text-muted-foreground mt-1.5 leading-relaxed break-words">
-                    {selectedVersion.spec.summary}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {details.Type !== 'BoxSet' && (
-              <div className="mt-3 bg-card border border-border rounded-lg p-2.5">
-                <label htmlFor="detail-quality-select" className="block text-[11px] font-medium text-muted-foreground mb-1.5">
-                  清晰度 / 转码档位
-                </label>
-                <select
-                  id="detail-quality-select"
-                  aria-label="清晰度档位"
-                  value={qualityPreset}
-                  onChange={(e) => {
-                    const next = e.target.value as QualityPresetId;
-                    setQualityPreset(next);
-                    if (
-                      typeof window.electronAPI?.getMediaContext === 'function' &&
-                      typeof window.electronAPI?.setPlaybackQuality === 'function'
-                    ) {
-                      void (async () => {
-                        try {
-                          const snap = await window.electronAPI.getMediaContext();
-                          const sameMedia =
-                            snap &&
-                            (snap.mediaId === id ||
-                              (details.Type === 'Series' && snap.seriesName === details.Name));
-                          if (!sameMedia) return;
-                          const res = await window.electronAPI.setPlaybackQuality(next);
-                          if (res && !res.ok) {
-                            addToast(res.error?.message || '切换清晰度失败', 'error');
-                          } else {
-                            addToast('正在切换播放清晰度...', 'info');
-                          }
-                        } catch {
-                          // ignore
-                        }
-                      })();
-                    }
-                  }}
-                  className="w-full bg-secondary text-foreground text-xs rounded-md px-2 py-1.5 border border-border focus-ring cursor-pointer"
-                >
-                  {QUALITY_PRESETS.map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                      {preset.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {details.Type === 'Series' ? (
-              <div className="mt-4">
-                <SeriesResumeButton
-                  resolve={resolveResumeTarget}
-                  isStarting={isStarting && startingMode === 'direct'}
-                  onPlay={(target) =>
-                    void handlePlay(
-                      String(target.itemId),
-                      undefined,
-                      'direct',
-                      // 明确传 0：start/next/replay 不吃该集旧位置（§12.2）
-                      target.position > 0 ? Math.floor(target.position) : 0
-                    )
-                  }
-                />
-                {/* 手动切集（QYP3-068q）：自动连播只在整集播完时触发，这里随时可切 */}
-                <EpisodeSwitchButtons />
-              </div>
-            ) : (
-              <button
-                onClick={() => handlePlay(undefined, selectedMediaSourceId)}
-                disabled={isStarting}
-                className="w-full mt-4 flex items-center justify-center gap-2 px-5 py-3 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors focus-ring font-medium text-sm shadow-xs disabled:opacity-85 disabled:pointer-events-none"
-              >
-                {isStarting && startingMode === 'direct' ? (
-                  <>
-                    <Loader2 size={16} className="animate-spin" />
-                    正在启动播放…
-                  </>
-                ) : (
-                  <>
-                    <Play size={16} fill="currentColor" />
-                    立即播放
-                  </>
-                )}
-              </button>
-            )}
-            <button
-              onClick={() => {
-                const s = usePlayerStore.getState();
-                handlePlay(undefined, selectedMediaSourceId, 'transcode', s.isPlaying && s.currentTime > 5 ? Math.floor(s.currentTime) : undefined);
-              }}
-              disabled={isStarting}
-              className="w-full mt-2 flex items-center justify-center gap-1.5 px-3 py-2 bg-card text-foreground font-medium border border-border shadow-xs rounded-lg hover:bg-accent hover:border-border/80 transition-colors text-xs focus-ring disabled:opacity-75 disabled:pointer-events-none"
-              title="服务端解码转码，客户端压力小（8Mbps h264）"
-            >
-              {isStarting && startingMode === 'transcode' ? (
-                <>
-                  <Loader2 size={13} className="animate-spin text-primary" />
-                  正在准备转码…
-                </>
-              ) : (
-                '服务端转码播放'
-              )}
-            </button>
-            <p className="text-[10px] text-foreground/80 mt-1.5 leading-relaxed font-medium">
-              默认客户端直连解码，画质无损；如遇卡顿可选择服务端转码。
-            </p>
-            {/* 剧集自定义片头/片尾：弹窗配置，不占详情页版面 */}
-            {details.Type === 'Series' && Number.isInteger(serverId) && (
-              <SkipOverrideTrigger onClick={() => setSkipDialogOpen(true)} returnFocusRef={skipTriggerRef} />
-            )}
-            {Number.isInteger(serverId) && (
-              <ExternalCastActions
-                mediaRef={{
-                  provider: serverType === 'jellyfin' ? 'jellyfin' : 'emby',
-                  serverId,
-                  itemId: details.Id,
-                }}
-                title={details.Name}
-                mediaSourceId={selectedMediaSourceId}
-              />
-            )}
-            {Number.isInteger(serverId) && details.Type !== 'Series' && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const res = (await window.electronAPI.enqueueDownloads?.([
-                    {
-                      ref: {
-                        provider: serverType === 'jellyfin' ? 'jellyfin' : 'emby',
-                        serverId,
-                        itemId: details.Id,
-                      },
-                      title: details.Name,
-                      seriesId: details.SeriesId,
-                      seriesName: details.SeriesName,
-                      seasonNumber: details.ParentIndexNumber,
-                      episodeNumber: details.IndexNumber,
-                      mediaSourceId: selectedMediaSourceId,
-                    },
-                  ])) as { ok?: boolean; data?: { enqueued?: unknown[] }; error?: { message: string } };
-                  if (res?.ok) {
-                    addToast(
-                      (res.data?.enqueued?.length ?? 0) > 0
-                        ? `已加入离线下载队列：${details.Name}`
-                        : `${details.Name} 已在缓存队列或已缓存`,
-                      'success'
-                    );
-                  } else {
-                    addToast(res?.error?.message ?? '加入离线队列失败', 'error');
-                  }
-                }}
-                className="w-full mt-2 flex items-center justify-center gap-1.5 px-3 py-2 bg-card text-foreground font-medium border border-border shadow-xs rounded-lg hover:bg-accent text-xs focus-ring"
-              >
-                <Download size={13} />
-                离线缓存
-              </button>
-            )}
-          </div>
+          <DetailLeftColumn
+            itemId={details.Id}
+            title={details.Name}
+            itemType={details.Type}
+            seriesId={details.SeriesId}
+            seriesName={details.SeriesName}
+            seasonNumber={details.ParentIndexNumber}
+            episodeNumber={details.IndexNumber}
+            posterUrl={posterUrl}
+            typeBadge={typeBadge}
+            versionRanking={versionRanking}
+            selectedMediaSourceId={selectedMediaSourceId}
+            onSelectMediaSourceId={setSelectedMediaSourceId}
+            qualityPreset={qualityPreset}
+            onChangeQualityPreset={setQualityPreset}
+            serverType={serverType}
+            serverId={serverId}
+            isStarting={isStarting}
+            startingMode={startingMode}
+            resolveResumeTarget={resolveResumeTarget}
+            onPlay={handlePlay}
+            onOpenSkipDialog={() => setSkipDialogOpen(true)}
+            skipTriggerRef={skipTriggerRef}
+          />
 
           {/* Info */}
           <div className="flex-1 min-w-0">
@@ -1081,155 +884,29 @@ export default function Detail() {
               </div>
             )}
 
-            {/* Seasons */}
-            {details.Type === 'Series' && seasons.length > 0 && (
-              <div className="mt-8">
-                <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
-                  <h2 className="text-base font-semibold text-foreground">季与集</h2>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setEpisodeSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'))}
-                      aria-label={episodeSortOrder === 'asc' ? '切换为倒序' : '切换为正序'}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent transition-colors focus-ring"
-                    >
-                      <ArrowUpDown size={12} />
-                      {episodeSortOrder === 'asc' ? '正序' : '倒序'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEpisodeViewMode((v) => (v === 'grid' ? 'list' : 'grid'))}
-                      aria-label={episodeViewMode === 'grid' ? '切换为紧凑列表' : '切换为缩略图网格'}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent transition-colors focus-ring"
-                    >
-                      {episodeViewMode === 'grid' ? <List size={12} /> : <LayoutGrid size={12} />}
-                      {episodeViewMode === 'grid' ? '列表' : '网格'}
-                    </button>
-                    {Number.isInteger(serverId) && episodes.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const res = (await window.electronAPI.enqueueDownloads?.(
-                            episodes.map((ep) => ({
-                              ref: {
-                                provider: serverType === 'jellyfin' ? 'jellyfin' : 'emby',
-                                serverId,
-                                itemId: ep.Id,
-                              },
-                              title: ep.Name,
-                              seriesId: details.Id,
-                              seriesName: details.Name,
-                              seasonNumber: ep.ParentIndexNumber ?? selectedSeason,
-                              episodeNumber: ep.IndexNumber,
-                            }))
-                          )) as { ok?: boolean; data?: { enqueued?: unknown[]; skipped?: number }; error?: { message: string } };
-                          if (res?.ok) {
-                            addToast(
-                              `已批量入队 ${res.data?.enqueued?.length ?? 0} 集${res.data?.skipped ? `（跳过 ${res.data.skipped} 集已存在任务）` : ''}`,
-                              'success'
-                            );
-                          } else {
-                            addToast(res?.error?.message ?? '整季批量缓存失败', 'error');
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent transition-colors focus-ring"
-                      >
-                        <Download size={12} />
-                        缓存本季
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-2 mb-4">
-                  {seasons.map((season) => (
-                    <button
-                      key={season.Id}
-                      onClick={() => handleSeasonChange(season.IndexNumber, season.Id)}
-                      className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors focus-ring shadow-xs ${
-                        selectedSeason === season.IndexNumber
-                          ? 'bg-primary text-primary-foreground'
-                          : 'bg-card border border-border hover:border-primary/40 text-foreground/90 hover:text-foreground hover:bg-accent'
-                      }`}
-                    >
-                      第 {season.IndexNumber} 季
-                    </button>
-                  ))}
-                </div>
-
-                <EpisodeGrid
-                  episodes={episodeSortOrder === 'desc' ? [...episodes].reverse() : episodes}
-                  viewMode={episodeViewMode}
-                  getImageUrl={getImageUrl}
-                  startingId={isStarting ? startingTargetId : undefined}
-                  onPlay={(ep) => {
-                    handlePlay(ep.Id);
-                  }}
-                  onPlayFromStart={(ep) => {
-                    // 从头播放：显式 0 起播，不清除历史（§12.1）
-                    handlePlay(ep.Id, undefined, 'direct', 0);
-                  }}
-                />
-              </div>
-            )}
-
-            {/* BoxSet children */}
-            {details.Type === 'BoxSet' && (
-              <div className="mt-8">
-                <h2 className="text-base font-semibold mb-3 flex items-center gap-1.5 text-foreground">
-                  <Layers size={15} className="text-muted-foreground" />
-                  合集内容（{boxSetItems.length}）
-                </h2>
-                {boxSetItems.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-4">合集内暂无关联影片</p>
-                ) : (
-                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
-                    {boxSetItems.map((child) => {
-                      const img = resolveItemPrimaryImage(child);
-                      const imgUrl = img ? getImageUrl(img.itemId, 'Primary', img.tag) : undefined;
-                      return (
-                        <PosterCard
-                          key={child.Id}
-                          id={child.Id}
-                          name={child.Name || '未命名'}
-                          type={child.Type || 'Movie'}
-                          year={child.ProductionYear}
-                          rating={child.CommunityRating}
-                          imageUrl={imgUrl}
-                          onClick={() => navigate(`/detail/${serverType}/${serverId}/${child.Id}`)}
-                          onPlay={() => navigate(`/detail/${serverType}/${serverId}/${child.Id}`)}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Similar items */}
-            {(details.Type === 'Movie' || details.Type === 'Series') && similarItems.length > 0 && (
-              <div className="mt-10">
-                <h2 className="text-base font-semibold mb-3 text-foreground">相似推荐</h2>
-                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
-                  {similarItems.map((sim) => {
-                    const img = resolveItemPrimaryImage(sim);
-                    const imgUrl = img ? getImageUrl(img.itemId, 'Primary', img.tag) : undefined;
-                    return (
-                      <PosterCard
-                        key={sim.Id}
-                        id={sim.Id}
-                        name={sim.Name || '未命名'}
-                        type={sim.Type || 'Movie'}
-                        year={sim.ProductionYear}
-                        rating={sim.CommunityRating}
-                        imageUrl={imgUrl}
-                        onClick={() => navigate(`/detail/${serverType}/${serverId}/${sim.Id}`)}
-                        onPlay={() => navigate(`/detail/${serverType}/${serverId}/${sim.Id}`)}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            <DetailSeasonsSection
+              seriesId={details.Id}
+              seriesName={details.Name}
+              itemType={details.Type}
+              seasons={seasons}
+              episodes={episodes}
+              selectedSeason={selectedSeason}
+              episodeSortOrder={episodeSortOrder}
+              onToggleSortOrder={() => setEpisodeSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'))}
+              episodeViewMode={episodeViewMode}
+              onToggleViewMode={() => setEpisodeViewMode((v) => (v === 'grid' ? 'list' : 'grid'))}
+              onSeasonChange={handleSeasonChange}
+              serverType={serverType}
+              serverId={serverId}
+              getImageUrl={getImageUrl}
+              startingTargetId={isStarting ? startingTargetId : undefined}
+              onPlayEpisode={(ep, pos) =>
+                void handlePlay(ep.Id, undefined, pos === 0 ? 'direct' : undefined, pos)
+              }
+              boxSetItems={boxSetItems}
+              similarItems={similarItems}
+              onNavigateItem={(targetId) => navigate(`/detail/${serverType}/${serverId}/${targetId}`)}
+            />
           </div>
         </div>
 

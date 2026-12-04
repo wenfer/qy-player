@@ -28,7 +28,7 @@
 ```
 ┌─ Electron 主进程 (out/main.cjs)
 │   src/main/index.ts            入口：窗口、托盘、快捷键注册、will-quit 清理链
-│   src/main/ipc/index.ts         全部 ipcMain.handle 注册（单文件，勿拆散）
+│   src/main/ipc/                IPC 处理器注册（index.ts 为播放器核心路由，按域拆出 register-catalog/online/music-library/system/lx-music/remote-mounts/subsonic/extras）
 │   src/main/modules/
 │     player-core/               MPV 生命周期 + JSON IPC 封装
 │     playback-state/            进度保存（10s 定时 + pause/eof/disconnect/crashed）+ 服务器同步回调

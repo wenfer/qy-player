@@ -1,175 +1,34 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Disc3, Heart, ListMusic, ListPlus, User, AlertTriangle } from 'lucide-react';
+import { Disc3, Heart, ListMusic, User, Globe, Download } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
+import { useOnlineMusicStore } from '../../stores/online-music-store';
 import type { MusicAlbumRow, MusicArtistRow, MusicTrackRow } from '../../../shared/types/music';
 import ServerMusicBrowser from './ServerMusicBrowser';
 import SubsonicMusicBrowser, { type SubsonicServerSummary } from './SubsonicMusicBrowser';
+import OnlineMusicView from './OnlineMusicView';
+import DownloadsView from './DownloadsView';
 import PosterSkeleton from '../../components/Skeleton/PosterSkeleton';
 import { pickMusicLibraries, type MusicLibraryRef, type ServerLibraryGroup } from '../../utils/server-music';
-import { formatDuration } from '../../utils/format';
+import {
+  AlbumGrid,
+  coverUrl,
+  EmptyState,
+  LoadError,
+  TrackListSkeleton,
+  TrackRow,
+} from './MusicLibraryParts';
+import SubsonicConnectPanel from './SubsonicConnectPanel';
+import AddToPlaylistModal from './AddToPlaylistModal';
 
 /**
- * 音乐库页（三期 QYP3-008 / QYP3-008a）：专辑 / 歌手 / 全部曲目 / 收藏
- * 四个视图。来源 = 本地/WebDAV 音频（服务器音频查询三期未开放）。
+ * 音乐库页（三期 QYP3-008 / QYP3-008a）：专辑 / 歌手 / 全部曲目 / 收藏 / 在线音乐 / 下载
+ * 视图。来源 = 本地/WebDAV 音频 + 洛雪第三方在线音源。
  * 版式：拒绝横向滚动（1280×800 实测约束），网格自动换行。
  * 收藏标记在音轨行上（music_tracks.favorite，migration 008）。
  */
 
-type View = 'albums' | 'artists' | 'all' | 'favorites';
-
-const coverUrl = (trackId: number | null): string | null =>
-  trackId ? `qy-file://covers/${trackId}.png` : null;
-
-const fmtDuration = (sec: number | null): string => formatDuration(sec, { forceMinutes: true });
-
-function TrackRow({
-  track,
-  showTrackNo,
-  subtitle,
-  onPlay,
-  onEnqueueNext,
-  onToggleFavorite,
-}: {
-  track: MusicTrackRow;
-  showTrackNo?: boolean;
-  subtitle?: string;
-  onPlay: () => void;
-  onEnqueueNext?: () => void;
-  onToggleFavorite: () => void;
-}) {
-  const favorite = track.favorite === 1;
-  return (
-    <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-accent transition-colors">
-      {showTrackNo && (
-        <span className="text-xs text-muted-foreground w-6 text-right">{track.track_no ?? '–'}</span>
-      )}
-      <button
-        type="button"
-        onClick={onPlay}
-        className="flex items-center flex-1 min-w-0 text-left focus-ring"
-      >
-        <span className="flex-1 min-w-0">
-          <span className="block text-xs leading-tight truncate">{track.title}</span>
-          <span className="block text-[10px] leading-tight text-muted-foreground truncate">
-            {subtitle ?? ([track.artist, track.album].filter(Boolean).join(' · ') || '未知歌手')}
-          </span>
-        </span>
-      </button>
-      <span className="text-[10px] text-muted-foreground flex-shrink-0">{fmtDuration(track.duration)}</span>
-      {track.has_lyrics ? <span className="text-[10px] text-muted-foreground flex-shrink-0">词</span> : null}
-      {onEnqueueNext && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onEnqueueNext();
-          }}
-          aria-label={`下一首播放 ${track.title}`}
-          title="下一首播放"
-          className="p-1 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground focus-ring flex-shrink-0"
-        >
-          <ListPlus size={13} />
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={onToggleFavorite}
-        aria-label={favorite ? '取消收藏' : '收藏此曲'}
-        aria-pressed={favorite}
-        className="p-1 rounded-lg hover:bg-accent focus-ring flex-shrink-0"
-      >
-        <Heart size={13} className={favorite ? 'text-primary fill-primary' : 'text-muted-foreground'} />
-      </button>
-    </div>
-  );
-}
-
-function AlbumGrid({
-  albums,
-  onOpen,
-}: {
-  albums: MusicAlbumRow[];
-  onOpen: (albumartist: string, album: string) => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-2.5">
-      {albums.map((album, i) => (
-        <button
-          key={`${album.albumartist}-${album.album}-${i}`}
-          type="button"
-          onClick={() => onOpen(album.albumartist ?? '', album.album ?? '')}
-          className="w-28 sm:w-32 text-left group focus-ring"
-        >
-          <div className="aspect-square rounded-lg bg-muted border border-border overflow-hidden mb-2 flex items-center justify-center">
-            {album.cover_track_id ? (
-              <img
-                src={coverUrl(album.cover_track_id) ?? ''}
-                alt=""
-                className="w-full h-full object-cover"
-                loading="lazy"
-              />
-            ) : (
-              <Disc3 size={28} className="text-muted-foreground opacity-40" />
-            )}
-          </div>
-          <p className="text-xs truncate group-hover:text-foreground">{album.album || '未知专辑'}</p>
-          <p className="text-[10px] text-muted-foreground truncate">
-            {album.albumartist || '未知歌手'} · {album.track_count} 首
-          </p>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function EmptyState({ icon, title, hint }: { icon: React.ReactNode; title: string; hint?: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
-      {icon}
-      <p className="text-xs mt-3">{title}</p>
-      {hint && <p className="text-[11px] mt-1">{hint}</p>}
-    </div>
-  );
-}
-
-/**
- * 加载失败要显式呈现：此前失败只弹 Toast，页面拿 `?? []` 渲染出空网格，
- * 看着像"真的没有音乐"。
- */
-function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <div role="alert" className="flex flex-col items-center justify-center py-20 text-center">
-      <AlertTriangle size={32} className="text-destructive mb-3 opacity-80" />
-      <p className="text-sm mb-1">没能加载音乐库</p>
-      <p className="text-[11px] text-muted-foreground mb-4">{message}</p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 focus-ring"
-      >
-        重试
-      </button>
-    </div>
-  );
-}
-
-/** 曲目列表的骨架（曲目行是竖排列表，不能复用海报网格的骨架）。 */
-function TrackListSkeleton() {
-  return (
-    <div className="flex flex-col gap-1" aria-busy="true" aria-label="加载曲目">
-      {Array.from({ length: 8 }).map((_, i) => (
-        <div key={i} className="flex items-center gap-3 px-3 py-2">
-          <div className="w-8 h-8 rounded bg-muted animate-pulse flex-shrink-0" />
-          <div className="flex-1 space-y-1.5">
-            <div className="h-3 bg-muted rounded animate-pulse w-1/3" />
-            <div className="h-2.5 bg-muted rounded animate-pulse w-1/5" />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
+type View = 'all' | 'albums' | 'artists' | 'favorites' | 'online' | 'downloads';
 
 export default function MusicPage() {
   const addToast = useToastStore((s) => s.addToast);
@@ -194,11 +53,14 @@ export default function MusicPage() {
   const [subsonicServers, setSubsonicServers] = useState<SubsonicServerSummary[]>([]);
   const [activeSubsonic, setActiveSubsonic] = useState<SubsonicServerSummary | null>(null);
   const [showSubsonicModal, setShowSubsonicModal] = useState(false);
-  const [subName, setSubName] = useState('Navidrome');
-  const [subUrl, setSubUrl] = useState('');
-  const [subUser, setSubUser] = useState('');
-  const [subPass, setSubPass] = useState('');
-  const [subSaving, setSubSaving] = useState(false);
+
+  const downloadTasks = useOnlineMusicStore((s) => s.downloadTasks);
+  useEffect(() => {
+    void useOnlineMusicStore.getState().init();
+  }, []);
+  const downloadingCount = downloadTasks.filter((t) => t.status === 'downloading').length;
+
+  const [playlistModalTrack, setPlaylistModalTrack] = useState<MusicTrackRow | null>(null);
 
   const playFromList = useCallback(
     async (list: MusicTrackRow[], trackId: number) => {
@@ -386,6 +248,7 @@ export default function MusicPage() {
 
   useEffect(() => {
     if (activeLib || activeSubsonic) return; // 服务器/Subsonic 库由各自组件加载
+    if (view === 'online' || view === 'downloads') return;
     if (view === 'albums') void loadAlbums();
     else if (view === 'artists') {
       if (selectedArtist) void loadArtistAlbums(selectedArtist);
@@ -407,6 +270,7 @@ export default function MusicPage() {
   /** 错误态的「重试」：重跑当前视图那一个加载器。 */
   const reloadCurrent = useCallback(async (): Promise<void> => {
     if (activeLib || activeSubsonic) return;
+    if (view === 'online' || view === 'downloads') return;
     if (view === 'albums') await loadAlbums();
     else if (view === 'artists') {
       if (selectedArtist) await loadArtistAlbums(selectedArtist);
@@ -459,6 +323,7 @@ export default function MusicPage() {
             });
             addToast('已加入下一首播放', 'info');
           }}
+          onAddToPlaylist={() => setPlaylistModalTrack(t)}
           onToggleFavorite={() => void toggleFavorite(t)}
         />
       ))}
@@ -529,108 +394,20 @@ export default function MusicPage() {
       </div>
 
       {showSubsonicModal && (
-        <div className="mb-4 p-3 bg-card border border-border rounded-xl space-y-2.5 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="font-medium">连接 Subsonic / OpenSubsonic (Navidrome)</span>
-            <button
-              type="button"
-              onClick={() => setShowSubsonicModal(false)}
-              className="text-muted-foreground hover:text-foreground focus-ring"
-            >
-              关闭
-            </button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input
-              type="text"
-              value={subName}
-              onChange={(e) => setSubName(e.target.value)}
-              placeholder="名称（如 Navidrome）"
-              aria-label="Subsonic 名称"
-              className="px-2.5 py-1.5 bg-background border border-border rounded-lg focus-ring"
-            />
-            <input
-              type="url"
-              value={subUrl}
-              onChange={(e) => setSubUrl(e.target.value)}
-              placeholder="服务器地址（https://music.example.com）"
-              aria-label="Subsonic 地址"
-              className="px-2.5 py-1.5 bg-background border border-border rounded-lg focus-ring"
-            />
-            <input
-              type="text"
-              value={subUser}
-              onChange={(e) => setSubUser(e.target.value)}
-              placeholder="用户名"
-              aria-label="Subsonic 用户名"
-              className="px-2.5 py-1.5 bg-background border border-border rounded-lg focus-ring"
-            />
-            <input
-              type="password"
-              value={subPass}
-              onChange={(e) => setSubPass(e.target.value)}
-              placeholder="密码（加密存本地 SecretStore）"
-              aria-label="Subsonic 密码"
-              className="px-2.5 py-1.5 bg-background border border-border rounded-lg focus-ring"
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={subSaving}
-              onClick={async () => {
-                setSubSaving(true);
-                try {
-                  const testRes = (await window.electronAPI.testSubsonicConnection?.({
-                    baseUrl: subUrl,
-                    username: subUser,
-                    password: subPass,
-                  })) as { ok?: boolean; error?: { message: string } };
-                  if (!testRes?.ok) {
-                    addToast(testRes?.error?.message ?? '连接校验失败', 'error');
-                    return;
-                  }
-                  const saveRes = (await window.electronAPI.saveSubsonicServer?.({
-                    name: subName || 'Subsonic',
-                    baseUrl: subUrl,
-                    username: subUser,
-                    password: subPass,
-                  })) as { ok?: boolean; data?: SubsonicServerSummary; error?: { message: string } };
-                  if (saveRes?.ok && saveRes.data) {
-                    addToast('已保存 Subsonic 音乐源', 'success');
-                    setSubPass('');
-                    setShowSubsonicModal(false);
-                    refreshSubsonicServers();
-                    setActiveLib(null);
-                    setActiveSubsonic(saveRes.data);
-                  } else {
-                    addToast(saveRes?.error?.message ?? '保存失败', 'error');
-                  }
-                } finally {
-                  setSubSaving(false);
-                }
-              }}
-              className="px-3 py-1 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 focus-ring disabled:opacity-50"
-            >
-              测试并保存
-            </button>
-            {subsonicServers.map((s) => (
-              <button
-                key={`del-${s.id}`}
-                type="button"
-                onClick={async () => {
-                  await window.electronAPI.removeSubsonicServer?.(s.id);
-                  if (activeSubsonic?.id === s.id) setActiveSubsonic(null);
-                  refreshSubsonicServers();
-                  addToast(`已移除 ${s.name}`, 'info');
-                }}
-                className="px-2 py-1 text-[11px] text-destructive border border-border rounded-lg hover:bg-accent focus-ring"
-              >
-                移除 {s.name}
-              </button>
-            ))}
-          </div>
-        </div>
+        <SubsonicConnectPanel
+          subsonicServers={subsonicServers}
+          onClose={() => setShowSubsonicModal(false)}
+          onSaved={(saved) => {
+            setShowSubsonicModal(false);
+            refreshSubsonicServers();
+            setActiveLib(null);
+            setActiveSubsonic(saved);
+          }}
+          onRemoved={(id) => {
+            if (activeSubsonic?.id === id) setActiveSubsonic(null);
+            refreshSubsonicServers();
+          }}
+        />
       )}
 
       {activeSubsonic ? (
@@ -653,9 +430,24 @@ export default function MusicPage() {
         <button type="button" onClick={() => switchView('favorites')} className={tabClass(view === 'favorites')}>
           <Heart size={14} /> 收藏
         </button>
+        <button type="button" onClick={() => switchView('online')} className={tabClass(view === 'online')}>
+          <Globe size={14} /> 在线音乐
+        </button>
+        <button type="button" onClick={() => switchView('downloads')} className={tabClass(view === 'downloads')}>
+          <Download size={14} /> 下载
+          {downloadingCount > 0 && (
+            <span className="ml-1 px-1.5 py-0.5 bg-primary text-primary-foreground text-[10px] font-bold rounded-full leading-none">
+              {downloadingCount}
+            </span>
+          )}
+        </button>
       </div>
 
-      {loadError ? (
+      {view === 'online' ? (
+        <OnlineMusicView />
+      ) : view === 'downloads' ? (
+        <DownloadsView />
+      ) : loadError ? (
         <LoadError message={loadError} onRetry={() => void reloadCurrent()} />
       ) : openAlbum ? (
         /* 专辑详情（曲目列表） */
@@ -763,6 +555,13 @@ export default function MusicPage() {
         trackList(favorites)
       )}
       </>
+      )}
+
+      {playlistModalTrack && (
+        <AddToPlaylistModal
+          track={playlistModalTrack}
+          onClose={() => setPlaylistModalTrack(null)}
+        />
       )}
     </div>
   );

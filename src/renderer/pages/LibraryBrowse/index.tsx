@@ -1,7 +1,6 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Loader2, Film, AlertCircle, Play, Search, Star, Tv, Clapperboard, CheckSquare, ArrowUpDown, LayoutGrid, List, Check, MoreHorizontal } from 'lucide-react';
-import PosterCard from '../../components/PosterCard';
+import { ChevronLeft, Loader2, Film, AlertCircle, Search, CheckSquare } from 'lucide-react';
 import PosterSkeleton from '../../components/Skeleton/PosterSkeleton';
 import CardContextMenu from '../../components/CardContextMenu';
 import BatchBar from './BatchBar';
@@ -9,11 +8,10 @@ import { getServerMap, buildItemImageUrl } from '../../utils/server-images';
 import { useToastStore } from '../../stores/toast-store';
 import { usePlayItem } from '../../hooks/use-play-item';
 import type { MediaItem } from '../../components/HorizontalRow';
-import type { CatalogItemSummary, CatalogItemDetail } from '../../../shared/types/catalog';
+import type { CatalogItemSummary, PlaybackResolution } from '../../../shared/types/catalog';
 import { makeFavoriteTargetId } from '../../../shared/types';
 import type { VideoPlaylistSummary, VideoPlaylistItemInput } from '../../../shared/types/video-playlist';
 import { getCachedLibraryItems, setCachedLibraryItems } from '../../utils/media-cache';
-import { formatDuration } from '../../utils/format';
 import { readSetting } from '../../utils/read-setting';
 import type { MediaSourceLike } from '../../../shared/media-version';
 import {
@@ -30,7 +28,8 @@ import {
   type LibraryViewMode,
 } from '../../../shared/library-filter';
 import LibraryToolbar from './LibraryToolbar';
-import ExternalCastActions from '../../components/ExternalCastActions';
+import { LibraryCardViews } from './LibraryCardViews';
+import CatalogDetailView from '../Detail/CatalogDetailView';
 
 const PAGE_SIZE = 60;
 
@@ -48,452 +47,16 @@ interface RawItem {
   UserData?: { Played?: boolean; PlaybackPositionTicks?: number };
 }
 
-// Renderer consumes the shared resolution contract (QYP2-015/016).
-import type { PlaybackResolution } from '../../../shared/types/catalog';
-import SubtitleManager from '../Detail/SubtitleManager';
-import BookmarkPanel from '../Detail/BookmarkPanel';
-import MetadataEditor from '../Detail/MetadataEditor';
-import MediaActions from '../Detail/MediaActions';
-
 interface ResolvedPlayback {
   ok: boolean;
   data?: PlaybackResolution;
   error?: { message: string };
 }
 
-const formatTime = (seconds: number): string => formatDuration(seconds, { emptyText: '0:00' });
-
-function ProgressBadge({ progress }: { progress: NonNullable<CatalogItemSummary['progress']> }): React.ReactNode {
-  const pct = progress.duration > 0 ? Math.min(100, Math.round((progress.position / progress.duration) * 100)) : 0;
-  if (progress.isFinished) {
-    return <div className="mt-1 text-[10px] text-muted-foreground">已看完</div>;
-  }
-  if (pct <= 0) return null;
-  return (
-    <div className="mt-1">
-      <div className="h-1 w-full bg-muted rounded-full overflow-hidden" role="progressbar" aria-valuenow={pct}>
-        <div className="h-full bg-primary rounded-full" style={{ width: `${pct}%` }} />
-      </div>
-      <div className="text-[10px] text-muted-foreground mt-0.5">
-        {formatTime(progress.position)} / {formatTime(progress.duration || 0)}
-      </div>
-    </div>
-  );
-}
-
-/** Kind badge shared by browse rows and the detail view. */
-function KindBadge({ kind }: { kind: CatalogItemSummary['kind'] }): React.ReactNode {
-  const map: Record<string, { icon: React.ReactNode; label: string }> = {
-    movie: { icon: <Clapperboard size={12} />, label: '电影' },
-    series: { icon: <Tv size={12} />, label: '剧集' },
-    video: { icon: <Film size={12} />, label: '视频' },
-    season: { icon: <Tv size={12} />, label: '季' },
-    episode: { icon: <Tv size={12} />, label: '单集' },
-  };
-  const badge = map[kind];
-  if (!badge) return null;
-  return (
-    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-muted rounded text-[10px] text-muted-foreground">
-      {badge.icon}
-      {badge.label}
-    </span>
-  );
-}
-
-/** Catalog detail view: metadata + seasons/episodes + play/resume. */
-function CatalogItemDetailView({
-  sourceId,
-  itemId,
-  onBack,
-}: {
-  sourceId: number;
-  itemId: number;
-  onBack: () => void;
-}): React.ReactNode {
-  const addToast = useToastStore((s) => s.addToast);
-  const [detail, setDetail] = useState<CatalogItemDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [selectedSeasonNum, setSelectedSeasonNum] = useState<number | null>(null);
-  const [catEpisodeOrder, setCatEpisodeOrder] = useState<'asc' | 'desc'>('asc');
-  const [catEpisodeView, setCatEpisodeView] = useState<'grid' | 'list'>('grid');
-  const editButtonRef = useRef<HTMLButtonElement>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = (await window.electronAPI.getCatalogItem(sourceId, itemId)) as {
-        ok: boolean;
-        data?: CatalogItemDetail;
-        error?: { code: string; message: string };
-      };
-      if (!result.ok || !result.data) {
-        setError(result.error?.message ?? '条目不存在');
-        setDetail(null);
-      } else {
-        setDetail(result.data);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '未知错误');
-    } finally {
-      setLoading(false);
-    }
-  }, [sourceId, itemId]);
-
-  const handleDeleted = useCallback(
-    (outcome: { status: string; itemId: number }) => {
-      if (outcome.status === 'unknown') {
-        load(); // item may still exist; re-probe
-        return;
-      }
-      // Definite deletion: leave the detail view (the item is gone).
-      onBack();
-    },
-    [load, onBack]
-  );
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  // Unified resolver (QYP2-016): one call covers local files and WebDAV
-  // streams. When the server ignores Range, seeking is unreliable but
-  // play/resume keep working — the degradation is explicit, not silent.
-  const playItem = useCallback(
-    async (targetId: number, startPosition?: number) => {
-      setPlaying(true);
-      try {
-        const result = (await window.electronAPI.resolvePlayback(
-          { provider: 'catalog', sourceId, itemId: String(targetId) },
-          {}
-        )) as ResolvedPlayback;
-        if (!result.ok || !result.data) {
-          addToast(result.error?.message ?? '无法播放', 'error');
-          return;
-        }
-        const resolved = result.data;
-        if (!resolved.seekable) {
-          addToast('该来源不支持进度拖动，播放与续播正常', 'warning');
-        }
-        const resume = startPosition ?? (resolved.startPosition > 30 ? resolved.startPosition : 0);
-        await window.electronAPI.playerLoadFile(
-          resolved.url,
-          resume,
-          undefined,
-          resolved.mediaContext,
-          resolved.streamSessionId
-        );
-        addToast('开始播放', 'success');
-      } catch (err) {
-        addToast(`播放失败: ${err instanceof Error ? err.message : '未知错误'}`, 'error');
-      } finally {
-        setPlaying(false);
-      }
-    },
-    [sourceId, addToast]
-  );
-
-  const resolveFirstChild = useCallback(
-    async (children: CatalogItemSummary[], fallbackId: number): Promise<void> => {
-      const target = children[0];
-      await playItem(target ? Number(target.ref.itemId) : fallbackId);
-    },
-    [playItem]
-  );
-
-  if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20" role="status">
-        <Loader2 size={28} className="animate-spin text-muted-foreground" />
-        <p className="text-sm text-muted-foreground mt-3">加载详情中…</p>
-      </div>
-    );
-  }
-  if (error || !detail) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20" role="alert">
-        <AlertCircle size={36} className="text-muted-foreground mb-3" />
-        <p className="text-sm text-muted-foreground mb-4">{error ?? '无法加载详情'}</p>
-        <button onClick={load} className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm focus-ring">
-          重试
-        </button>
-      </div>
-    );
-  }
-
-  const { item, metadata, children, progress } = detail;
-  const seasons = children.filter((c) => c.kind === 'season');
-  const episodes = children.filter((c) => c.kind === 'episode');
-  const seriesItem = seasons.length > 0 ? detail : null;
-
-  return (
-    <div className="p-8 max-w-4xl">
-      <button
-        onClick={onBack}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors focus-ring rounded-md py-1 mb-6"
-      >
-        <ChevronLeft size={16} />
-        返回
-      </button>
-
-      <div className="flex gap-6">
-        <div className="flex-shrink-0 w-32 aspect-[2/3] rounded-xl bg-card border border-border overflow-hidden flex items-center justify-center">
-          {item.posterUrl ? (
-            <img src={item.posterUrl} alt={item.title} className="w-full h-full object-cover" />
-          ) : (
-            <Film size={36} className="text-muted-foreground/30" />
-          )}
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-2">
-            <KindBadge kind={item.kind} />
-            {item.availability === 'missing' && (
-              <span className="px-1.5 py-0.5 rounded text-[10px] bg-destructive/10 text-destructive">已缺失</span>
-            )}
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight break-words">{item.title}</h1>
-          {metadata.originalTitle && metadata.originalTitle !== item.title && (
-            <p className="text-sm text-muted-foreground mt-1">{metadata.originalTitle}</p>
-          )}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 text-sm text-muted-foreground">
-            {item.year && <span>{item.year}</span>}
-            {item.rating !== undefined && (
-              <span className="inline-flex items-center gap-1 text-primary">
-                <Star size={12} fill="currentColor" />
-                {item.rating.toFixed(1)}
-              </span>
-            )}
-            {metadata.runtime && <span>{metadata.runtime} 分钟</span>}
-            {metadata.contentRating && <span className="px-1.5 border border-border rounded text-xs">{metadata.contentRating}</span>}
-          </div>
-          {metadata.tagline && <p className="text-sm text-muted-foreground italic mt-3">{metadata.tagline}</p>}
-          {metadata.plot && <p className="text-sm text-muted-foreground leading-relaxed mt-3">{metadata.plot}</p>}
-          {metadata.genres && metadata.genres.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 mt-3">
-              {metadata.genres.map((g) => (
-                <span key={g} className="px-2 py-0.5 bg-muted rounded text-xs text-muted-foreground">{g}</span>
-              ))}
-            </div>
-          )}
-          {metadata.actors && metadata.actors.length > 0 && (
-            <p className="text-xs text-muted-foreground mt-3">主演：{metadata.actors.slice(0, 5).map((a) => a.name).join('、')}</p>
-          )}
-          {metadata.directors && metadata.directors.length > 0 && (
-            <p className="text-xs text-muted-foreground mt-1">导演：{metadata.directors.join('、')}</p>
-          )}
-        </div>
-      </div>
-
-      <button
-        onClick={() =>
-          seasons.length > 0
-            ? resolveFirstChild(seasons[0].kind === 'season' ? episodesOfFirstSeason(detail) : seasons, item.ref.itemId ? Number(item.ref.itemId) : 0)
-            : playItem(Number(item.ref.itemId), progress && !progress.isFinished ? progress.position : undefined)
-        }
-        disabled={playing || item.availability === 'missing'}
-        className="mt-6 flex items-center justify-center gap-2 px-6 py-2.5 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors focus-ring text-sm font-medium disabled:opacity-50"
-      >
-        {playing ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} fill="currentColor" />}
-        {progress && !progress.isFinished && progress.position > 30 ? `续播 ${formatTime(progress.position)}` : '立即播放'}
-      </button>
-      <button
-        ref={editButtonRef}
-        type="button"
-        onClick={() => setEditorOpen(true)}
-        className="w-full mt-2 flex items-center justify-center px-3 py-2 border border-border rounded-lg hover:bg-accent transition-colors focus-ring text-xs text-muted-foreground hover:text-foreground"
-      >
-        编辑元数据
-      </button>
-      <MetadataEditor
-        itemId={Number(item.ref.itemId)}
-        open={editorOpen}
-        onClose={() => {
-          setEditorOpen(false);
-          // Dialog close returns focus to the opener (a11y).
-          editButtonRef.current?.focus();
-          load();
-        }}
-      />
-
-      {(item.kind === 'movie' || item.kind === 'series' || item.kind === 'video') && (
-        <MediaActions
-          sourceId={sourceId}
-          itemId={Number(item.ref.itemId)}
-          onDeleted={handleDeleted}
-        />
-      )}
-
-      {(item.kind === 'movie' || item.kind === 'video' || item.kind === 'episode') && item.availability !== 'missing' && (
-        <ExternalCastActions
-          mediaRef={{ provider: 'catalog', sourceId, itemId: String(item.ref.itemId) }}
-          title={item.title}
-          startPosition={progress && !progress.isFinished && progress.position > 30 ? progress.position : undefined}
-        />
-      )}
-
-      {/* QYP2-021: sidecar + imported subtitles, one list; playback
-          injection happens main-side after loadFile. Containers (series/
-          season) carry no media file, so subtitles make no sense there. */}
-      {(item.kind === 'movie' || item.kind === 'episode') && (
-        <>
-          <SubtitleManager itemId={Number(item.ref.itemId)} />
-          <BookmarkPanel
-            mediaType="catalog"
-            mediaId={String(item.ref.itemId)}
-            onPlayAt={(pos) => void playItem(Number(item.ref.itemId), pos)}
-          />
-        </>
-      )}
-
-      {seriesItem && seasons.length > 0 && (() => {
-        const activeSeason =
-          seasons.find((s) => s.seasonNumber === selectedSeasonNum) ?? seasons[0];
-        const seasonEpisodes = episodes.filter((ep) => ep.seasonNumber === activeSeason?.seasonNumber);
-        const sortedEpisodes =
-          catEpisodeOrder === 'desc' ? [...seasonEpisodes].reverse() : seasonEpisodes;
-        return (
-          <div className="mt-8">
-            <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
-              <h2 className="text-base font-semibold">季与集</h2>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setCatEpisodeOrder((v) => (v === 'asc' ? 'desc' : 'asc'))}
-                  aria-label={catEpisodeOrder === 'asc' ? '切换为倒序' : '切换为正序'}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent transition-colors focus-ring"
-                >
-                  <ArrowUpDown size={12} />
-                  {catEpisodeOrder === 'asc' ? '正序' : '倒序'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCatEpisodeView((v) => (v === 'grid' ? 'list' : 'grid'))}
-                  aria-label={catEpisodeView === 'grid' ? '切换为紧凑列表' : '切换为网格'}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-secondary border border-border rounded-lg hover:bg-accent transition-colors focus-ring"
-                >
-                  {catEpisodeView === 'grid' ? <List size={12} /> : <LayoutGrid size={12} />}
-                  {catEpisodeView === 'grid' ? '列表' : '网格'}
-                </button>
-              </div>
-            </div>
-            <div role="tablist" aria-label="本地分季列表" className="flex flex-wrap gap-2 mb-4">
-              {seasons.map((season) => {
-                const isActive = season.ref.itemId === activeSeason?.ref.itemId;
-                return (
-                  <button
-                    key={season.ref.itemId}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setSelectedSeasonNum(season.seasonNumber ?? null)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors focus-ring ${
-                      isActive
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-accent'
-                    }`}
-                  >
-                    {season.title}
-                  </button>
-                );
-              })}
-            </div>
-            {activeSeason?.progress && !activeSeason.progress.isFinished && activeSeason.progress.position > 30 && (
-              <div className="text-xs text-muted-foreground mb-2">
-                当前季进度：看到 {formatTime(activeSeason.progress.position)}
-              </div>
-            )}
-            {catEpisodeView === 'list' ? (
-              <div className="flex flex-col gap-1.5">
-                {sortedEpisodes.map((ep) => (
-                  <button
-                    key={ep.ref.itemId}
-                    type="button"
-                    onClick={() =>
-                      playItem(
-                        Number(ep.ref.itemId),
-                        ep.progress && !ep.progress.isFinished ? ep.progress.position : undefined
-                      )
-                    }
-                    className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-card border border-border hover:border-primary/40 transition-colors text-left focus-ring"
-                  >
-                    <div className="min-w-0 flex items-center gap-2.5">
-                      <span className="text-xs font-mono font-bold text-muted-foreground w-8 flex-shrink-0">
-                        E{String(ep.episodeNumber ?? 0).padStart(2, '0')}
-                      </span>
-                      <span className="text-xs font-medium truncate">{ep.title}</span>
-                    </div>
-                    {ep.progress && !ep.progress.isFinished && ep.progress.duration > 0 && (
-                      <span className="text-[11px] text-primary flex-shrink-0">
-                        {Math.min(100, Math.round((ep.progress.position / ep.progress.duration) * 100))}%
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2">
-                {sortedEpisodes.map((ep) => (
-                  <button
-                    key={ep.ref.itemId}
-                    type="button"
-                    onClick={() =>
-                      playItem(
-                        Number(ep.ref.itemId),
-                        ep.progress && !ep.progress.isFinished ? ep.progress.position : undefined
-                      )
-                    }
-                    className="relative aspect-[16/10] rounded-lg bg-card border border-border hover:border-primary/40 transition-colors p-2 text-left focus-ring"
-                  >
-                    <div className="text-lg font-bold text-muted-foreground/40">{ep.episodeNumber}</div>
-                    <div className="text-[11px] line-clamp-2 leading-snug">{ep.title}</div>
-                    {ep.progress && !ep.progress.isFinished && (
-                      <div className="absolute bottom-0 left-0 right-0 h-1 bg-muted">
-                        <div
-                          className="h-full bg-primary"
-                          style={{
-                            width: `${ep.progress.duration > 0 ? Math.min(100, (ep.progress.position / ep.progress.duration) * 100) : 0}%`,
-                          }}
-                        />
-                      </div>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })()}
-    </div>
-  );
-}
-
-/** Episodes belonging to the first season of a detail payload. */
-function episodesOfFirstSeason(detail: CatalogItemDetail): CatalogItemSummary[] {
-  const firstSeason = detail.children.find((c) => c.kind === 'season');
-  if (!firstSeason) return detail.children;
-  return detail.children.filter((c) => c.kind === 'episode' && c.seasonNumber === firstSeason.seasonNumber);
-}
-
 function itemSourceIdOf(item: MediaItem): number | undefined {
   if (item.catalogRef && 'sourceId' in item.catalogRef) return item.catalogRef.sourceId;
   return item.serverId;
 }
-
-const GRID_CLASSES: Record<'poster' | 'backdrop', Record<LibraryGridDensity, string>> = {
-  poster: {
-    compact: 'grid-cols-4 sm:grid-cols-6 md:grid-cols-7 lg:grid-cols-8 xl:grid-cols-10 gap-2.5',
-    standard: 'grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-x-3 gap-y-4',
-    comfortable: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4',
-  },
-  backdrop: {
-    compact: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3',
-    standard: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 gap-4',
-    comfortable: 'grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-5',
-  },
-};
 
 export default function LibraryBrowse() {
   const { serverId, viewId, sourceId: sourceIdParam, itemId: itemParam } = useParams<{
@@ -1171,7 +734,7 @@ export default function LibraryBrowse() {
   // Catalog detail view takes over the whole page.
   if (isCatalog && catalogItemId !== null) {
     return (
-      <CatalogItemDetailView
+      <CatalogDetailView
         sourceId={catalogSourceId}
         itemId={catalogItemId}
         onBack={() => navigate(`/browse/${sourceIdParam}`)}
@@ -1295,148 +858,20 @@ export default function LibraryBrowse() {
         </div>
       ) : (
         <>
-          {viewMode === 'list' ? (
-            <div className="flex flex-col gap-2" data-testid="library-list-view">
-              {items.map((item, idx) => {
-                const specText = [item.resolution, item.hdr].filter(Boolean).join(' · ');
-                const isSelected = selectedIds.has(item.id);
-                return (
-                  <div
-                    key={item.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={(e) => {
-                      if (batchMode) {
-                        handleSelectToggle(idx, item.id, e.shiftKey);
-                      } else {
-                        handleItemClick(item);
-                      }
-                    }}
-                    onContextMenu={(e) => {
-                      if (batchMode) return;
-                      e.preventDefault();
-                      setContextMenu({ item, x: e.clientX, y: e.clientY });
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        if (batchMode) {
-                          handleSelectToggle(idx, item.id, e.shiftKey);
-                        } else {
-                          handleItemClick(item);
-                        }
-                      }
-                    }}
-                    className={`flex items-center gap-3 p-2.5 bg-card border rounded-lg transition-colors cursor-pointer focus-ring ${
-                      batchMode && isSelected ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40'
-                    }`}
-                  >
-                    {batchMode && (
-                      <span
-                        aria-hidden="true"
-                        className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 ${
-                          isSelected
-                            ? 'bg-primary border-primary text-primary-foreground'
-                            : 'border-muted-foreground/50 bg-background'
-                        }`}
-                      >
-                        {isSelected && <Check size={12} />}
-                      </span>
-                    )}
-                    <div className="w-10 h-14 rounded overflow-hidden bg-muted flex-shrink-0 flex items-center justify-center">
-                      {item.imageUrl ? (
-                        <img src={item.imageUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
-                      ) : (
-                        <Film size={16} className="text-muted-foreground/40" />
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium truncate">{item.name}</div>
-                      <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-muted-foreground">
-                        {showYear && item.year && <span>{item.year}</span>}
-                        {showRatingBadge && item.rating !== undefined && item.rating > 0 && (
-                          <span className="inline-flex items-center gap-0.5 text-yellow-500">
-                            <Star size={11} fill="currentColor" />
-                            {item.rating.toFixed(1)}
-                          </span>
-                        )}
-                        {showResolutionBadge && specText && (
-                          <span className="px-1.5 py-0.5 bg-secondary text-foreground rounded text-[10px] font-medium">
-                            {specText}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    {!batchMode && (
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handlePlayClick(item);
-                          }}
-                          aria-label={`播放 ${item.name}`}
-                          className="p-2 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground transition-colors focus-ring"
-                        >
-                          <Play size={14} fill="currentColor" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            setContextMenu({ item, x: rect.left, y: rect.bottom + 4 });
-                          }}
-                          aria-label={`更多操作 ${item.name}`}
-                          className="p-2 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground transition-colors focus-ring"
-                        >
-                          <MoreHorizontal size={14} />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className={`grid ${GRID_CLASSES[viewMode][gridDensity]}`} data-testid={`library-${viewMode}-view`}>
-              {items.map((item, idx) => (
-                <div key={item.id} className="min-w-0">
-                  <PosterCard
-                    id={item.id}
-                    name={item.name}
-                    imageUrl={item.imageUrl}
-                    backdropUrl={item.backdropUrl}
-                    layout={viewMode}
-                    year={item.year}
-                    rating={item.rating}
-                    type={item.type}
-                    resolution={item.resolution}
-                    hdr={item.hdr}
-                    showResolutionBadge={showResolutionBadge}
-                    showRatingBadge={showRatingBadge}
-                    showYear={showYear}
-                    selectable={batchMode}
-                    selected={selectedIds.has(item.id)}
-                    onSelectToggle={(e) => handleSelectToggle(idx, item.id, e.shiftKey)}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      setContextMenu({ item, x: e.clientX, y: e.clientY });
-                    }}
-                    onOpenMenu={(anchor) => {
-                      const rect = anchor.getBoundingClientRect();
-                      setContextMenu({ item, x: rect.left, y: rect.bottom + 4 });
-                    }}
-                    onClick={() => handleItemClick(item)}
-                    onPlay={() => handlePlayClick(item)}
-                  />
-                  {item.serverType === 'local' && item.catalogProgress && (
-                    <ProgressBadge progress={item.catalogProgress} />
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+          <LibraryCardViews
+            items={items}
+            viewMode={viewMode}
+            gridDensity={gridDensity}
+            batchMode={batchMode}
+            selectedIds={selectedIds}
+            showYear={showYear}
+            showRatingBadge={showRatingBadge}
+            showResolutionBadge={showResolutionBadge}
+            onSelectToggle={handleSelectToggle}
+            onItemClick={handleItemClick}
+            onPlayClick={(item) => handlePlayClick(item)}
+            onOpenContextMenu={(item, x, y) => setContextMenu({ item, x, y })}
+          />
 
           {contextMenu && (
             <CardContextMenu
