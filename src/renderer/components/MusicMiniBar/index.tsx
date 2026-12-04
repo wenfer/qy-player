@@ -6,13 +6,28 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from 'react';
-import { Activity, Disc3, Heart, ListMusic, Mic2, Minimize2, Moon, Music2, Pause, Play, SkipBack, SkipForward, X } from 'lucide-react';
+import {
+  Activity,
+  Disc3,
+  Heart,
+  ListMusic,
+  Mic2,
+  Minimize2,
+  Moon,
+  Music2,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import {
   attachMusicMpvBridge,
   useMusicPlaybackStore,
 } from '../../stores/music-playback-store';
 import { useCompactModeStore } from '../../stores/compact-mode-store';
-import { useAppModeStore } from '../../stores/app-mode-store';
 import { useSleepTimerStore, formatRemaining } from '../../stores/sleep-timer-store';
 import { useToastStore } from '../../stores/toast-store';
 import { readSetting } from '../../utils/read-setting';
@@ -62,9 +77,6 @@ export function resolveMode(setting: string): VisualizerMode | null {
 export default function MusicMiniBar() {
   const playback = useMusicPlaybackStore();
   const sleep = useSleepTimerStore();
-  // 音乐模式（竖窄屏）里停靠在窗口底部，成为音乐界面的常驻播放条（QYP3-045）；
-  // 其他模式仍是居中浮卡，不喧宾夺主
-  const docked = useAppModeStore((s) => s.mode === 'music');
   const [collapsed, setCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [showLyrics, setShowLyrics] = useState(false);
@@ -76,6 +88,21 @@ export default function MusicMiniBar() {
   // 收藏集合（QYP3-013a）：全局收藏快捷键与迷你条共用同一份状态
   const [favoriteIds, setFavoriteIds] = useState<Set<number>>(new Set());
   const addToast = useToastStore((s) => s.addToast);
+  const lastVolumeRef = useRef<number>(80);
+  const lastErrorRef = useRef<string | null>(null);
+
+  if (playback.volume > 0) {
+    lastVolumeRef.current = playback.volume;
+  }
+
+  useEffect(() => {
+    if (playback.errorMessage && playback.errorMessage !== lastErrorRef.current) {
+      lastErrorRef.current = playback.errorMessage;
+      addToast(playback.errorMessage, 'error');
+    } else if (!playback.errorMessage) {
+      lastErrorRef.current = null;
+    }
+  }, [playback.errorMessage, addToast]);
 
   const loadFavorites = useCallback(async (): Promise<void> => {
     try {
@@ -102,6 +129,11 @@ export default function MusicMiniBar() {
       try {
         const res = (await window.electronAPI.setMusicFavorite(trackId, next)) as { ok?: boolean };
         if (res?.ok === false) throw new Error('failed');
+        window.dispatchEvent(
+          new CustomEvent('qy:music-favorite-changed', {
+            detail: { trackId, isFavorite: next },
+          })
+        );
         addToast(next ? '已收藏' : '已取消收藏', 'success');
       } catch {
         setFavoriteIds((prev) => {
@@ -116,14 +148,20 @@ export default function MusicMiniBar() {
     [favoriteIds, addToast]
   );
 
-  // 快捷键回调在挂载时注册一次，用 ref 拿最新的切换实现（避免闭包过期）
-  const toggleFavoriteRef = useRef(toggleFavorite);
-  useEffect(() => {
-    toggleFavoriteRef.current = toggleFavorite;
-  }, [toggleFavorite]);
-
   useEffect(() => {
     void loadFavorites();
+    const onFavChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ trackId?: number; isFavorite?: boolean }>).detail;
+      if (!detail || typeof detail.trackId !== 'number') return;
+      setFavoriteIds((prev) => {
+        const copy = new Set(prev);
+        if (detail.isFavorite) copy.add(detail.trackId!);
+        else copy.delete(detail.trackId!);
+        return copy;
+      });
+    };
+    window.addEventListener('qy:music-favorite-changed', onFavChanged);
+    return () => window.removeEventListener('qy:music-favorite-changed', onFavChanged);
   }, [loadFavorites]);
 
   useEffect(() => {
@@ -196,26 +234,6 @@ export default function MusicMiniBar() {
     attachMusicMpvBridge();
   }, []);
 
-  useEffect(() => {
-    // 全局媒体键（QYP3-013）：main 侧在音乐会话期间转发
-    const off = window.electronAPI.onMusicCommand?.((command: string) => {
-      if (command === 'toggle') {
-        playback.isPlaying ? playback.pause() : playback.resume();
-      } else if (command === 'next') {
-        void playback.next();
-      } else if (command === 'prev') {
-        void playback.prev();
-      } else if (command === 'favorite') {
-        const current = useMusicPlaybackStore.getState().current;
-        // 服务器曲目不在本地库（id=0），没有可收藏的行
-        if (current && current.id > 0) void toggleFavoriteRef.current(current.id);
-      }
-    });
-    return () => {
-      if (typeof off === 'function') off();
-    };
-  }, []);
-
   // QYP3-053：恢复态（engine 为 null 但已有上次的曲目与进度）也要显示——
   // 这就是"下次打开保持上次的音乐"的可见形态；点播放才真正起播。
   if (!mounted || (!playback.engine && !playback.restored) || !playback.current) return null;
@@ -231,7 +249,7 @@ export default function MusicMiniBar() {
 
   if (collapsed) {
     return (
-      <div className={`fixed z-40 ${docked ? 'bottom-3 left-3 right-3 flex justify-end' : 'bottom-4 right-4'}`}>
+      <div className="fixed z-40 bottom-3 left-3 right-3 flex justify-end">
         <button
           type="button"
           onClick={() => setCollapsed(false)}
@@ -257,13 +275,7 @@ export default function MusicMiniBar() {
       )}
       {showQueue && <MusicQueueDrawer onClose={() => setShowQueue(false)} />}
       {showImmersive && <ImmersiveMusicView onClose={() => setShowImmersive(false)} />}
-      <div
-        className={`fixed z-40 bg-card border-border px-4 py-3 flex flex-col gap-2 ${
-          docked
-            ? 'bottom-0 left-0 right-0 border-t'
-            : 'bottom-4 left-1/2 -translate-x-1/2 w-[min(560px,calc(100vw-2rem))] border rounded-lg shadow-md'
-        }`}
-      >
+      <div className="fixed z-40 bg-card border-border px-4 py-3 flex flex-col gap-2 bottom-0 left-0 right-0 border-t">
         {/* 频谱：常驻一行（暂停时冻结最后一帧，不再退化成进度条——进度有自己的一行） */}
         {(() => {
           const mode = resolveMode(visualizer);
@@ -360,6 +372,29 @@ export default function MusicMiniBar() {
           </div>
 
           <div className="flex items-center gap-1 flex-shrink-0 ml-auto">
+            <div className="flex items-center gap-1 flex-shrink-0 mr-1">
+              <button
+                type="button"
+                onClick={() =>
+                  playback.setVolume(playback.volume === 0 ? Math.max(10, lastVolumeRef.current) : 0)
+                }
+                aria-label={playback.volume === 0 ? '取消静音' : '静音'}
+                title={playback.volume === 0 ? '取消静音' : '静音'}
+                className={ICON_BTN}
+              >
+                {playback.volume === 0 ? <VolumeX size={15} /> : <Volume2 size={15} />}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={playback.volume}
+                onChange={(e) => playback.setVolume(Number(e.target.value))}
+                aria-label="音量"
+                className="w-16 flex-shrink-0 accent-primary"
+              />
+            </div>
             <button
               type="button"
               onClick={() => canFavorite && playback.current && void toggleFavorite(playback.current.id)}

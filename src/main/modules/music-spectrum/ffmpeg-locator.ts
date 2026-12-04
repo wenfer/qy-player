@@ -88,7 +88,7 @@ export function createFfmpegLocator(deps: FfmpegLocatorDeps = {}): FfmpegLocator
       const pending = (async (): Promise<string | null> => {
         for (const candidate of ffmpegCandidates(homeDir, { platform: deps.platform })) {
           // PATH 上的名字不做 existsSync（由 spawn/退出码判定）
-          if (candidate.includes('/') && !exists(candidate)) continue;
+          if ((candidate.includes('/') || candidate.includes('\\')) && !exists(candidate)) continue;
           if (await probe(candidate)) {
             resolved = candidate;
             break;

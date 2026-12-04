@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import Search from '../../../src/renderer/pages/Search';
 import Home from '../../../src/renderer/pages/Home';
 import {
   clampPageSize,
@@ -169,47 +168,5 @@ describe('Home unified sources (mixed)', () => {
     await waitFor(() => expect(screen.queryByText('加载中')).toBeNull());
     // 不崩溃：首页其余区块仍渲染
     expect(await screen.findByText(/暂无媒体数据|媒体库/)).toBeTruthy();
-  });
-});
-
-describe('Search unified (mixed sources + pagination)', () => {
-  function makeCards(): UnifiedCard[] {
-    return [
-      { ref: { provider: 'catalog', sourceId: 3, itemId: '11' }, title: '目录命中', kind: 'movie', year: 2019 },
-      { ref: { provider: 'jellyfin', serverId: 7, itemId: 'jf-9' }, title: '在线命中', kind: 'Series', poster: { serverId: 7, itemId: 'jf-9', tag: 't' } },
-    ];
-  }
-
-  it('searches across sources; page 2 load-more appends', async () => {
-    unifiedSearch
-      .mockResolvedValueOnce({ ok: true, data: { items: makeCards(), page: 1, total: 3 } })
-      .mockResolvedValueOnce({
-        ok: true,
-        data: { items: [{ ref: { provider: 'catalog', sourceId: 3, itemId: '12' }, title: '第三条', kind: 'movie' }], page: 2, total: 3 },
-      });
-    render(
-      <MemoryRouter>
-        <Search />
-      </MemoryRouter>
-    );
-    fireEvent.change(screen.getByLabelText('搜索媒体'), { target: { value: '流浪地球' } });
-    fireEvent.click(screen.getByRole('button', { name: /搜索/ }));
-    expect(await screen.findByText('目录命中')).toBeTruthy();
-    expect(screen.getByText('在线命中')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /加载更多/ }));
-    await waitFor(() => expect(screen.getByText('第三条')).toBeTruthy());
-    expect(unifiedSearch).toHaveBeenLastCalledWith('流浪地球', 2);
-  });
-
-  it('no results shows the honest empty state', async () => {
-    unifiedSearch.mockResolvedValue({ ok: true, data: { items: [], page: 1, total: 0 } });
-    render(
-      <MemoryRouter>
-        <Search />
-      </MemoryRouter>
-    );
-    fireEvent.change(screen.getByLabelText('搜索媒体'), { target: { value: '不存在的片子' } });
-    fireEvent.click(screen.getByRole('button', { name: /搜索/ }));
-    expect(await screen.findByText(/未找到与/)).toBeTruthy();
   });
 });

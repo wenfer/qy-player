@@ -7,9 +7,9 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, statSync, unlinkSync } from 'node:fs';
 import { rename, unlink, writeFile } from 'node:fs/promises';
 import http from 'node:http';
-import https from 'node:https';
 import { join } from 'node:path';
 import axios from 'axios';
+import { createHttpsAgentPair, isPrivateHost, pickHttpsAgent } from '../security/net-guard';
 
 const imageHttpAgent = new http.Agent({
   keepAlive: true,
@@ -19,30 +19,13 @@ const imageHttpAgent = new http.Agent({
   timeout: 15000,
 });
 
-const imageHttpsAgent = new https.Agent({
+const imageHttpsAgents = createHttpsAgentPair({
   keepAlive: true,
   keepAliveMsecs: 5000,
   maxSockets: 16,
   maxFreeSockets: 6,
   timeout: 15000,
-  rejectUnauthorized: false,
 });
-
-function isPrivateHost(host: string): boolean {
-  if (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host === '::1' ||
-    host.endsWith('.local') ||
-    host.endsWith('.lan')
-  ) {
-    return true;
-  }
-  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  return false;
-}
 
 export function isValidImageBuffer(buf: Buffer, contentType?: string): boolean {
   if (!buf || buf.length < 12) return false;
@@ -279,7 +262,7 @@ export class ImageCacheService {
           responseType: 'arraybuffer',
           timeout: this.timeoutMs,
           httpAgent: imageHttpAgent,
-          httpsAgent: imageHttpsAgent,
+          httpsAgent: pickHttpsAgent(remoteUrl, imageHttpsAgents),
           proxy: isPrivate ? false : undefined,
           headers: {
             Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',

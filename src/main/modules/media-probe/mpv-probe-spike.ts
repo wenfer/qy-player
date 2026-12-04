@@ -29,7 +29,7 @@ export class ProbeError extends Error {
   }
 }
 
-/** Resolve the mpv binary the same way playback does (QYP3-061 委托平台模块). */
+/** Resolve the mpv binary + loader env the same way playback does (QYP3-061 委托平台模块). */
 export function resolveMpvBinary(homeDir?: string): string {
   return resolveMpvBinaryFromPlatform({ homeDir }).path;
 }
@@ -224,12 +224,19 @@ export interface ProbeDeps {
   timeoutMs?: number;
   /** Raw 'Key: Value' header lines for network targets (main-side only). */
   httpHeaders?: string[];
-  spawnFn?: (binary: string, args: string[]) => ProbeSpawn;
+  spawnFn?: (binary: string, args: string[], extraEnv?: NodeJS.ProcessEnv) => ProbeSpawn;
 }
 
 /** Default process plumbing (QYP2-018 reuses this for the probe service). */
-export function spawnProbeProcess(binary: string, args: string[]): ProbeSpawn {
-  const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+export function spawnProbeProcess(
+  binary: string,
+  args: string[],
+  extraEnv?: NodeJS.ProcessEnv
+): ProbeSpawn {
+  const child = spawn(binary, args, {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    ...(extraEnv ? { env: extraEnv } : {}),
+  });
   const stdoutChunks: Buffer[] = [];
   let stdoutBytes = 0;
   child.stdout?.on('data', (chunk: Buffer) => {
@@ -358,13 +365,16 @@ export async function runProbeSpike(deps: ProbeDeps): Promise<ProbeResult> {
   // QYP3-061：端点抽象（win32 命名管道 / unix socket），地址与就绪判定收敛
   const endpoint = createIpcEndpoint(socketDir, 'qy-probe');
   endpoint.cleanup();
-  const binary = deps.mpvBinary ?? resolveMpvBinary();
+  const resolved = deps.mpvBinary
+    ? { path: deps.mpvBinary, env: undefined }
+    : resolveMpvBinaryFromPlatform();
+  const binary = resolved.path;
   const args = buildProbeArgs(endpoint.address, deps.target, deps.httpHeaders);
   const spawnFn = deps.spawnFn ?? spawnProbeProcess;
 
   let spawned: ProbeSpawn;
   try {
-    spawned = spawnFn(binary, args);
+    spawned = spawnFn(binary, args, resolved.env);
   } catch (err) {
     throw new ProbeError('SPAWN', err instanceof Error ? `mpv 启动失败: ${err.message}` : 'mpv 启动失败');
   }

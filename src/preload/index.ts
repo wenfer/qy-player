@@ -21,22 +21,6 @@ export interface DeskLyricsEvent {
 const scanProgressCallbacks = new Set<(event: unknown) => void>();
 let scanProgressHandler: ((_event: unknown, payload: unknown) => void) | null = null;
 
-// Forward renderer console to main process for debugging
-['log', 'warn', 'error', 'info'].forEach((level) => {
-  const original = (console as unknown as Record<string, (...args: unknown[]) => void>)[level];
-  (console as unknown as Record<string, (...args: unknown[]) => void>)[level] = (...args: unknown[]) => {
-    original(...args);
-    try {
-      ipcRenderer.send('renderer-console', level, args.map((a) => {
-        try { return typeof a === 'object' ? JSON.stringify(a) : String(a); }
-        catch { return String(a); }
-      }).join(' '));
-    } catch {
-      // ignore
-    }
-  };
-});
-
 const electronAPI = {
   // Player
   playerLoadFile: (
@@ -65,14 +49,8 @@ const electronAPI = {
   // 联动更新 mpv 控制条切集状态（首集/尾集置灰，非剧集隐藏）
   setEpisodeNav: (nav: { isEpisode: boolean; hasPrev?: boolean; hasNext?: boolean }) =>
     ipcRenderer.invoke(IPC_CHANNELS.PLAYER.SET_EPISODE_NAV, nav),
-  setSecondarySubtitle: (id: number | 'no') =>
-    ipcRenderer.invoke(IPC_CHANNELS.PLAYER.SET_SECONDARY_SUB, id),
-  openDualSubMenu: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.PLAYER.OPEN_DUAL_SUB_MENU),
   setPlaybackQuality: (presetId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.PLAYER.SET_QUALITY, presetId),
-  getPlaybackQuality: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.PLAYER.GET_QUALITY),
   onPlayerStateChange: (callback: (state: unknown) => void) => {
     const handler = (_event: unknown, state: unknown) => callback(state);
     ipcRenderer.on(IPC_CHANNELS.PLAYER.ON_STATE_CHANGE, handler);
@@ -132,7 +110,8 @@ const electronAPI = {
   },
   getRecentlyPlayed: (limit?: number, opts?: { localOnly?: boolean }) =>
     ipcRenderer.invoke(IPC_CHANNELS.LIBRARY.GET_RECENTLY_PLAYED, limit, opts),
-  clearHistory: () => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY.CLEAR_HISTORY),
+  clearHistory: (opts?: { localOnly?: boolean }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LIBRARY.CLEAR_HISTORY, opts),
   deleteHistoryItem: (mediaType: string, mediaId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.LIBRARY.DELETE_HISTORY, mediaType, mediaId),
   clearItemProgress: (args: { provider: string; itemId: string; sourceId?: number }) =>
@@ -151,8 +130,6 @@ const electronAPI = {
   /** 服务器歌单条目（P2 只读）：歌单 id 必须配它的 serverId。 */
   getServerPlaylistItems: (playlistId: string, serverId: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_PLAYLIST_ITEMS, playlistId, serverId),
-  getTrickplayTile: (serverId: number, itemId: string, positionSec: number, mediaSourceId?: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.ONLINE.GET_TRICKPLAY, serverId, itemId, positionSec, mediaSourceId),
   markItemPlayed: (args: { serverId?: number; itemId: string; provider?: string }) =>
     ipcRenderer.invoke(IPC_CHANNELS.ONLINE.MARK_PLAYED, args),
   markItemUnplayed: (args: { serverId?: number; itemId: string; provider?: string }) =>
@@ -260,7 +237,6 @@ const electronAPI = {
   resumeDownload: (id: number) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.RESUME, id),
   removeDownload: (id: number) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.REMOVE, id),
   pickDownloadDir: () => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.PICK_DIR),
-  setDownloadDir: (dirPath: string) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.SET_DIR, dirPath),
   setDownloadQuota: (quotaBytes: number) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.SET_QUOTA, quotaBytes),
   onDownloadProgress: (cb: (item: unknown) => void) => {
     const listener = (_event: unknown, item: unknown): void => cb(item);
@@ -284,18 +260,6 @@ const electronAPI = {
   clearDoubanCache: () => ipcRenderer.invoke(IPC_CHANNELS.DOUBAN.CLEAR_CACHE),
   lookupDouban: (input: { title: string; year?: number }) =>
     ipcRenderer.invoke(IPC_CHANNELS.DOUBAN.LOOKUP, input),
-  // 受控自定义音乐音源脚本（QYP4-026）
-  listCustomMusicSources: () => ipcRenderer.invoke(IPC_CHANNELS.CUSTOM_MUSIC.LIST),
-  saveCustomMusicSource: (input: { id?: string; name: string; code: string }) =>
-    ipcRenderer.invoke(IPC_CHANNELS.CUSTOM_MUSIC.SAVE, input),
-  toggleCustomMusicSource: (id: string, enabled: boolean) =>
-    ipcRenderer.invoke(IPC_CHANNELS.CUSTOM_MUSIC.TOGGLE, id, enabled),
-  removeCustomMusicSource: (id: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.CUSTOM_MUSIC.REMOVE, id),
-  runCustomMusicSourceSearch: (id: string, query: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.CUSTOM_MUSIC.SEARCH, id, query),
-  resolveCustomMusicSourceUrl: (id: string, songId: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.CUSTOM_MUSIC.RESOLVE_URL, id, songId),
   // Danmaku (QYP4-017)
   getDanmakuSettings: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.GET_SETTINGS),
   setDanmakuSettings: (patch: Record<string, unknown>) =>
@@ -463,6 +427,7 @@ const electronAPI = {
   // 桌面歌词（QYP3-022）：主窗口推状态；歌词窗口收事件
   showDeskLyrics: () => ipcRenderer.invoke(IPC_CHANNELS.DESKLYRICS.SHOW),
   hideDeskLyrics: () => ipcRenderer.invoke(IPC_CHANNELS.DESKLYRICS.HIDE),
+  getDeskLyricsStatus: () => ipcRenderer.invoke(IPC_CHANNELS.DESKLYRICS.STATUS),
   pushDeskLyricsState: (args: {
     title: string;
     content: string | null;
@@ -527,6 +492,7 @@ const electronAPI = {
   getServers: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS.GET_SERVERS),
   isSecretsPersistent: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS.SECRETS_PERSISTENT),
   saveServer: (server: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS.SAVE_SERVER, server),
+  deleteServer: (id: number) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS.DELETE_SERVER, id),
   testServer: (server: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS.TEST_SERVER, server),
   detectServer: (rawUrl: string) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS.DETECT_SERVER, rawUrl),
   discoverLanServers: (customSubnetPrefix?: string) =>
@@ -653,6 +619,37 @@ const electronAPI = {
 
   // 平台标识（QYP3-063）：渲染层做 mac 红绿灯避让等平台微调
   platform: process.platform as NodeJS.Platform,
+
+  // 洛雪音源与在线音乐下载 (LX_MUSIC)
+  getLxSourceStatus: () => ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.GET_STATUS),
+  loadLxSource: (urlOrScript: string, isUrl: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.LOAD_SOURCE, { urlOrScript, isUrl }),
+  setLxSourceEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.SET_ENABLED, enabled),
+  searchOnlineMusic: (keyword: string, platform?: string, limit?: number, page?: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.SEARCH, { keyword, platform, limit, page }),
+  resolveLxMusicUrl: (source: string, track: unknown, quality?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.RESOLVE_URL, { source, track, quality }),
+  startMusicDownload: (track: unknown, quality?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.START_DOWNLOAD, { track, quality }),
+  cancelMusicDownload: (taskId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.CANCEL_DOWNLOAD, taskId),
+  removeMusicDownload: (taskId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.REMOVE_DOWNLOAD, taskId),
+  clearFinishedMusicDownloads: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.CLEAR_FINISHED_DOWNLOADS),
+  showMusicDownloadInFolder: (filePath: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.SHOW_IN_FOLDER, filePath),
+  getMusicDownloads: () => ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.GET_DOWNLOADS),
+  getMusicDownloadDir: () => ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.GET_DOWNLOAD_DIR),
+  pickMusicDownloadDir: () => ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.PICK_DOWNLOAD_DIR),
+  openMusicDownloadDir: () => ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.OPEN_DOWNLOAD_DIR),
+  pickLocalLxSource: () => ipcRenderer.invoke(IPC_CHANNELS.LX_MUSIC.PICK_LOCAL_SOURCE),
+  onMusicDownloadProgress: (cb: (task: unknown) => void) => {
+    const handler = (_event: unknown, task: unknown) => cb(task);
+    ipcRenderer.on(IPC_CHANNELS.LX_MUSIC.ON_DOWNLOAD_PROGRESS, handler);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.LX_MUSIC.ON_DOWNLOAD_PROGRESS, handler);
+  },
 };
 
 contextBridge.exposeInMainWorld('electronAPI', electronAPI);

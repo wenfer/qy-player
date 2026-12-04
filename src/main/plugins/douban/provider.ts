@@ -40,7 +40,8 @@ const DOUBAN_MAX_RESPONSE_BYTES = 1024 * 1024;
 async function defaultHttpGetText(
   urlStr: string,
   headers: Record<string, string>,
-  timeoutMs: number
+  timeoutMs: number,
+  redirectCount = 0
 ): Promise<{ status: number; text: string }> {
   return new Promise((resolve, reject) => {
     const req = https.get(
@@ -50,9 +51,14 @@ async function defaultHttpGetText(
         if ((res.statusCode ?? 0) >= 300 && (res.statusCode ?? 0) < 400) {
           const loc = res.headers.location ?? '';
           res.resume();
+          if (redirectCount >= 3) {
+            reject(new Error('豆瓣公开页重定向次数过多'));
+            return;
+          }
+          let nextUrl: URL;
           try {
-            const nextHost = new URL(loc, urlStr).hostname.toLowerCase();
-            if (nextHost !== 'movie.douban.com') {
+            nextUrl = new URL(loc, urlStr);
+            if (nextUrl.hostname.toLowerCase() !== 'movie.douban.com') {
               reject(new Error('豆瓣公开页禁止跳转到外部域名'));
               return;
             }
@@ -60,6 +66,8 @@ async function defaultHttpGetText(
             reject(new Error('豆瓣公开页重定向无效'));
             return;
           }
+          resolve(defaultHttpGetText(nextUrl.toString(), headers, timeoutMs, redirectCount + 1));
+          return;
         }
         const chunks: Buffer[] = [];
         let bytes = 0;

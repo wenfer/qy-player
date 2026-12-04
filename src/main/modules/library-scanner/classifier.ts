@@ -7,6 +7,8 @@
  * into movie/episode (plan §6.2).
  */
 
+import { SUBTITLE_EXTENSIONS } from '../../../shared/subtitle-extensions';
+
 export const VIDEO_EXTENSIONS: ReadonlySet<string> = new Set([
   '.mp4', '.mkv', '.avi', '.mov', '.wmv', '.flv', '.webm', '.m4v', '.mpg',
   '.mpeg', '.m2ts', '.ts', '.vob', '.ogv', '.3gp', '.rmvb', '.rm', '.asf',
@@ -27,7 +29,7 @@ export const CUE_EXTENSIONS: ReadonlySet<string> = new Set(['.cue']);
 const NFO_EXTENSIONS: ReadonlySet<string> = new Set(['.nfo']);
 const SIDECAR_EXTENSIONS: ReadonlySet<string> = new Set([
   '.jpg', '.jpeg', '.png', '.webp', '.tbn', // artwork
-  '.srt', '.ass', '.ssa', '.sub', '.smi', // subtitles
+  ...SUBTITLE_EXTENSIONS,
 ]);
 
 export type MediaFileClass = 'video' | 'audio' | 'audio-cue' | 'nfo' | 'sidecar' | 'ignored';

@@ -1,23 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import http from 'node:http';
-import https from 'node:https';
-
-/** 判断目标主机是否为局域网/本地私有地址 */
-function isPrivateHost(host: string): boolean {
-  if (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host === '::1' ||
-    host.endsWith('.local') ||
-    host.endsWith('.lan')
-  ) {
-    return true;
-  }
-  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  return false;
-}
+import { createHttpsAgentPair, isPrivateHost, pickHttpsAgent } from '../security/net-guard';
 
 const defaultHttpAgent = new http.Agent({
   keepAlive: true,
@@ -27,14 +10,12 @@ const defaultHttpAgent = new http.Agent({
   timeout: 15000,
 });
 
-const defaultHttpsAgent = new https.Agent({
+const httpsAgents = createHttpsAgentPair({
   keepAlive: true,
   keepAliveMsecs: 5000,
   maxSockets: 32,
   maxFreeSockets: 10,
   timeout: 15000,
-  // 允许局域网与自建媒体服务器自签名 SSL 证书与内网 IP HTTPS 握手
-  rejectUnauthorized: false,
 });
 
 export interface JellyfinServerInfo {
@@ -161,7 +142,7 @@ export class JellyfinClient {
       baseURL: this.baseUrl,
       timeout: 15000,
       httpAgent: defaultHttpAgent,
-      httpsAgent: defaultHttpsAgent,
+      httpsAgent: pickHttpsAgent(this.baseUrl, httpsAgents),
       // 局域网私有地址不走系统代理；公网域名允许遵循系统网络代理路由
       proxy: isPrivate ? false : undefined,
       headers: this.getHeaders(),

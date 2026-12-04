@@ -3,11 +3,11 @@ import { maskServerAddress } from '../../shared/mask-url';
 import { readSetting } from '../utils/read-setting';
 import type { SourceListEntry, SourcePingResult } from '../../shared/types';
 
-export type SourceCategory = 'all' | 'server' | 'local' | 'webdav';
+export type SourceCategory = 'all' | 'server' | 'local' | 'webdav' | 'remote';
 export type SourceNavigateFn = (to: string, options?: { state?: unknown }) => void;
 
 export interface UnifiedSourceEntry {
-  id: string; // 'all' | `server-${serverId}` | `source-${sourceId}`
+  id: string; // 'all' | `server-${serverId}` | `source-${sourceId}` | `remote-${provider}-${sourceId}`
   type: SourceCategory;
   name: string; // 媒体源显示名称
   detail: string; // 描述，例如 "所有已连接服务器与本地目录" 或 "Jellyfin (192.168.1.100)" 或 "/data/movies"
@@ -15,6 +15,7 @@ export interface UnifiedSourceEntry {
   serverType?: string;
   sourceId?: number;
   sourceRoot?: string;
+  remoteProvider?: 'openlist' | '115';
   itemCount?: number;
 }
 
@@ -133,6 +134,45 @@ export const useSourceSwitcherStore = create<SourceSwitcherState>((set, get) => 
         }
       }
 
+      // 3. 获取 OpenList / 115 远程网盘挂载
+      if (typeof window.electronAPI?.listRemoteMounts === 'function') {
+        try {
+          const res = (await window.electronAPI.listRemoteMounts()) as {
+            ok?: boolean;
+            data?: Array<{
+              id: number;
+              kind: 'openlist' | '115';
+              name: string;
+              baseUrl: string;
+              username?: string;
+              purpose: 'video' | 'music';
+              enabled: boolean;
+            }>;
+          };
+          if (res?.ok && Array.isArray(res.data)) {
+            for (const m of res.data) {
+              if (!m.enabled || m.purpose === 'music') continue;
+              const detail =
+                m.kind === 'openlist'
+                  ? `OpenList · ${maskUrl ? maskServerAddress(m.baseUrl) : m.baseUrl}`
+                  : m.username
+                    ? `115 云盘 · ${m.username}`
+                    : '115 云盘';
+              items.push({
+                id: `remote-${m.kind}-${m.id}`,
+                type: 'remote',
+                name: m.name,
+                detail,
+                sourceId: m.id,
+                remoteProvider: m.kind,
+              });
+            }
+          }
+        } catch {
+          // ignore remote mounts fetch error
+        }
+      }
+
       set({ sources: items });
     } finally {
       set({ loading: false });
@@ -163,6 +203,8 @@ export const useSourceSwitcherStore = create<SourceSwitcherState>((set, get) => 
       if (navigate) navigate('/');
     } else if ((entry.type === 'local' || entry.type === 'webdav') && entry.sourceId != null) {
       if (navigate) navigate(`/browse/${entry.sourceId}`);
+    } else if (entry.type === 'remote' && entry.remoteProvider && entry.sourceId != null) {
+      if (navigate) navigate(`/remote/${entry.remoteProvider}/${entry.sourceId}`);
     }
   },
 

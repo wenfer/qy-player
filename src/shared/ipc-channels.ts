@@ -11,13 +11,8 @@ export const IPC_CHANNELS = {
     GET_MEDIA_CONTEXT: 'player:get-media-context',
     /** 更新切集导航状态（上一集/下一集是否可用/隐藏）。 */
     SET_EPISODE_NAV: 'player:set-episode-nav',
-    /** 设定双语副字幕轨（MPV secondary-sid，0.29 自动降级兼容）。 */
-    SET_SECONDARY_SUB: 'player:set-secondary-sub',
-    /** 唤起 uosc 双语副字幕与延迟菜单。 */
-    OPEN_DUAL_SUB_MENU: 'player:open-dual-sub-menu',
-    /** 动态切换播放清晰度档位（6 档）与状态查询。 */
+    /** 动态切换播放清晰度档位（6 档）。 */
     SET_QUALITY: 'player:set-quality',
-    GET_QUALITY: 'player:get-quality',
     /** 纯听剧省电模式（QYP4-016：vid=no + force-window=no 动态切换与状态推送）。 */
     SET_AUDIO_ONLY: 'player:set-audio-only',
     GET_AUDIO_ONLY: 'player:get-audio-only',
@@ -106,6 +101,8 @@ export const IPC_CHANNELS = {
     /** 打开桌面歌词窗口（ADR-0008）。 */
     SHOW: 'desklyrics:show',
     HIDE: 'desklyrics:hide',
+    /** 查询当前桌面歌词窗口开关及样式（修复设置页重进状态丢失）。 */
+    STATUS: 'desklyrics:status',
     /** renderer → main：当前曲目 + 歌词 + 播放位置（节流 ≤10Hz）。 */
     STATE: 'desklyrics:state',
     /** main → 桌面歌词窗口：状态/样式推送。 */
@@ -142,8 +139,6 @@ export const IPC_CHANNELS = {
     MARK_UNPLAYED: 'online:mark-unplayed',
     /** 服务器歌单条目（P2 只读）：`/Playlists/{id}/Items`。 */
     GET_PLAYLIST_ITEMS: 'online:get-playlist-items',
-    /** Jellyfin 10.9+ Trickplay 雪碧图预览（QYP4-018）。 */
-    GET_TRICKPLAY: 'online:get-trickplay',
   },
   /** 影视自定义片单（QYP4-003，与音乐歌单 playlists 物理隔离）。 */
   VIDEO_PLAYLIST: {
@@ -164,6 +159,7 @@ export const IPC_CHANNELS = {
     SET: 'settings:set',
     GET_SERVERS: 'settings:get-servers',
     SAVE_SERVER: 'settings:save-server',
+    DELETE_SERVER: 'settings:delete-server',
     TEST_SERVER: 'settings:test-server',
     SECRETS_PERSISTENT: 'settings:secrets-persistent',
     DETECT_SERVER: 'settings:detect-server',
@@ -339,7 +335,6 @@ export const IPC_CHANNELS = {
     RESUME: 'downloads:resume',
     REMOVE: 'downloads:remove',
     PICK_DIR: 'downloads:pick-dir',
-    SET_DIR: 'downloads:set-dir',
     SET_QUOTA: 'downloads:set-quota',
     ON_PROGRESS: 'downloads:on-progress',
   },
@@ -360,15 +355,6 @@ export const IPC_CHANNELS = {
     CLEAR_CACHE: 'douban:clear-cache',
     LOOKUP: 'douban:lookup',
   },
-  /** 受控自定义音乐音源脚本（QYP4-026）。 */
-  CUSTOM_MUSIC: {
-    LIST: 'custom-music:list',
-    SAVE: 'custom-music:save',
-    TOGGLE: 'custom-music:toggle',
-    REMOVE: 'custom-music:remove',
-    SEARCH: 'custom-music:search',
-    RESOLVE_URL: 'custom-music:resolve-url',
-  },
   /** 授权与付费解锁（免费基础版 + Pro 付费全解锁）。 */
   LICENSE: {
     GET_STATUS: 'license:get-status',
@@ -378,5 +364,23 @@ export const IPC_CHANNELS = {
     DEACTIVATE: 'license:deactivate',
     CHECK_STATUS: 'license:check-status',
     ON_CHANGE: 'license:on-change',
+  },
+  LX_MUSIC: {
+    GET_STATUS: 'lx-music:get-status',
+    LOAD_SOURCE: 'lx-music:load-source',
+    SET_ENABLED: 'lx-music:set-enabled',
+    SEARCH: 'lx-music:search',
+    RESOLVE_URL: 'lx-music:resolve-url',
+    START_DOWNLOAD: 'lx-music:start-download',
+    CANCEL_DOWNLOAD: 'lx-music:cancel-download',
+    REMOVE_DOWNLOAD: 'lx-music:remove-download',
+    CLEAR_FINISHED_DOWNLOADS: 'lx-music:clear-finished-downloads',
+    SHOW_IN_FOLDER: 'lx-music:show-in-folder',
+    GET_DOWNLOADS: 'lx-music:get-downloads',
+    GET_DOWNLOAD_DIR: 'lx-music:get-download-dir',
+    PICK_DOWNLOAD_DIR: 'lx-music:pick-download-dir',
+    OPEN_DOWNLOAD_DIR: 'lx-music:open-download-dir',
+    PICK_LOCAL_SOURCE: 'lx-music:pick-local-source',
+    ON_DOWNLOAD_PROGRESS: 'lx-music:on-download-progress',
   },
 } as const;

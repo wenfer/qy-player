@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   X,
   HardDrive,
+  Cloud,
 } from 'lucide-react';
 import {
   useSourceSwitcherStore,
@@ -32,6 +33,7 @@ function getIconForSource(entry: UnifiedSourceEntry) {
   if (entry.type === 'all') return Sparkles;
   if (entry.type === 'webdav') return Globe;
   if (entry.type === 'local') return HardDrive;
+  if (entry.type === 'remote') return Cloud;
   return Server;
 }
 
@@ -121,7 +123,8 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
       (s) =>
         s.name.toLowerCase().includes(q) ||
         s.detail.toLowerCase().includes(q) ||
-        s.serverType?.toLowerCase().includes(q)
+        s.serverType?.toLowerCase().includes(q) ||
+        s.remoteProvider?.toLowerCase().includes(q)
     );
   }, [sources, searchQuery]);
 
@@ -132,6 +135,7 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
       server: [],
       local: [],
       webdav: [],
+      remote: [],
     };
 
     for (const item of filteredSources) {
@@ -341,6 +345,48 @@ export default function SourceSwitcher({ className = '' }: { className?: string 
                           {item.type === 'webdav' && <RttBadge ping={pingMap[item.id]} />}
                           {isSelected && <Check size={13} className="text-primary flex-shrink-0 ml-1.5" />}
                         </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 4. 网盘与远程挂载 */}
+            {groupedSources.remote.length > 0 && (
+              <div>
+                <div className="px-2 py-1 text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+                  <Cloud size={12} />
+                  <span>网盘与远程挂载</span>
+                </div>
+                <div className="space-y-0.5 mt-0.5">
+                  {groupedSources.remote.map((item) => {
+                    const isSelected = item.id === activeId;
+                    const Icon = getIconForSource(item);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => handleSelect(item)}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 ${
+                          isSelected
+                            ? 'bg-primary/10 text-primary border border-primary/20 shadow-xs font-semibold'
+                            : 'hover:bg-accent text-foreground'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Icon
+                            size={14}
+                            className={isSelected ? 'text-primary' : 'text-muted-foreground'}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium truncate">{item.name}</div>
+                            <div className="text-[10px] text-muted-foreground truncate">{item.detail}</div>
+                          </div>
+                        </div>
+                        {isSelected && <Check size={13} className="text-primary flex-shrink-0 ml-1.5" />}
                       </button>
                     );
                   })}

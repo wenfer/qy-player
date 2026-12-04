@@ -25,6 +25,7 @@ import type { StreamRouteCache } from '../security/stream-route-cache';
 import { buildStreamUrl } from '../playback-engine/stream-protocol';
 import type { createStorage } from '../storage/db';
 import { decodeConfigValue } from '../storage/config-value';
+import { isSingleLayerDolbyVisionSource } from '../../../shared/media-version';
 import {
   normalizeVersionPreference,
   selectBestMediaVersion,
@@ -57,54 +58,8 @@ export class ResolverError extends Error {
   }
 }
 
-/**
- * 判断 MediaSource 是否为缺少 HDR10/SDR 混合回退层的单层杜比视界（Dolby Vision Profile 5）。
- * 单层 DV 采用专有 IPTPQc2 色彩空间，非杜比专用硬件直解必然偏紫/偏红。
- */
-export function isSingleLayerDolbyVision(source: {
-  Name?: string;
-  Path?: string;
-  MediaStreams?: Array<{
-    Type?: string;
-    VideoRange?: string;
-    VideoRangeType?: string;
-    ExtendedVideoType?: string;
-    ColorTransfer?: string | null;
-    ColorPrimaries?: string | null;
-  }>;
-}): boolean {
-  const video = source.MediaStreams?.find((st) => st.Type === 'Video');
-  const range = (video?.VideoRange ?? '').toLowerCase();
-  const extType = (video?.ExtendedVideoType ?? '').toLowerCase();
-  const rangeType = (video?.VideoRangeType ?? '').toLowerCase();
-  const name = (source.Name ?? '').toLowerCase();
-  const path = (source.Path ?? '').toLowerCase();
-
-  const isDovi =
-    range.includes('dovi') ||
-    range.includes('dolbyvision') ||
-    extType.includes('dolbyvision') ||
-    rangeType.includes('dovi');
-
-  // 是否有 HDR10 / HLG / SDR 兼容回退层 (Profile 7/8/混合层)
-  const hasFallback =
-    rangeType.includes('hdr10') ||
-    rangeType.includes('hlg') ||
-    video?.ColorTransfer === 'smpte2084' ||
-    video?.ColorTransfer === 'arib-std-b67' ||
-    video?.ColorPrimaries === 'bt2020';
-
-  if (isDovi && !hasFallback) return true;
-
-  // 文件名/路径特征辅助判断：明确标注 DV 但无 HDR / HDR10 标示
-  const hasDvTag = /(^|[-._\s])dv([-._\s]|$)/i.test(name) || /(^|[-._\s])dv([-._\s]|$)/i.test(path);
-  const hasHdrTag = /hdr|smpte2084/i.test(name) || /hdr|smpte2084/i.test(path);
-  if (hasDvTag && !hasHdrTag && !hasFallback) {
-    return true;
-  }
-
-  return false;
-}
+/** 单层杜比视界 Profile 5 判定统一复用 shared/media-version 单源实现。 */
+export const isSingleLayerDolbyVision = isSingleLayerDolbyVisionSource;
 
 /**
  * 智能选取最佳可播 MediaSource：
@@ -956,7 +911,7 @@ export async function resolvePlayback(
       kind: 'music-direct',
       url: buildStreamUrl(routeId),
       seekable: true,
-      startPosition: deps.getResumePosition(binding.type, target.playId),
+      startPosition: 0,
       mediaContext: {
         mediaType: binding.type,
         mediaId: target.playId,

@@ -1,30 +1,9 @@
 import axios, { type AxiosInstance } from 'axios';
 import http from 'node:http';
-import https from 'node:https';
-
-function isPrivateHost(host: string): boolean {
-  if (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host === '::1' ||
-    host.endsWith('.local') ||
-    host.endsWith('.lan')
-  ) {
-    return true;
-  }
-  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  return false;
-}
+import { createHttpsAgentPair, isPrivateHost, pickHttpsAgent } from '../security/net-guard';
 
 const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 16, timeout: 15000 });
-const httpsAgent = new https.Agent({
-  keepAlive: true,
-  maxSockets: 16,
-  timeout: 15000,
-  rejectUnauthorized: false,
-});
+const httpsAgents = createHttpsAgentPair({ keepAlive: true, maxSockets: 16, timeout: 15000 });
 
 export interface OpenListConfig {
   url: string;
@@ -75,7 +54,7 @@ export class OpenListClient {
       baseURL: this.baseUrl,
       timeout: 15000,
       httpAgent,
-      httpsAgent,
+      httpsAgent: pickHttpsAgent(this.baseUrl, httpsAgents),
       proxy: isPrivate ? false : undefined,
       headers: { 'Content-Type': 'application/json' },
     });

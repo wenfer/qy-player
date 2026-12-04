@@ -13,13 +13,13 @@ import type { SecretStore } from '../security/secret-store';
 import { loadWebDavSecret, WebDavSourceAdapter } from '../library-sources/webdav-source';
 import { parseWebDavBaseUrl, relativePathToRequestPath } from '../library-sources/url-guard';
 import { parseNfo } from '../metadata/nfo-parser';
+import { isSupportedSubtitleExt } from '../../../shared/subtitle-extensions';
 import type { UnifiedCard } from '../catalog/unified-query';
 
 export const OPENLIST_SECRET_NAMESPACE = 'openlist';
 
 const VIDEO_EXTS = new Set(['.mp4', '.mkv', '.avi', '.mov', '.wmv', '.m2ts', '.ts', '.flv', '.webm', '.m4v', '.iso']);
 const AUDIO_EXTS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.ogg', '.opus', '.wav', '.ape', '.wv', '.alac']);
-const SUB_EXTS = new Set(['.srt', '.ass', '.ssa', '.vtt', '.sub']);
 
 export type RemoteMountKind = 'openlist' | '115';
 
@@ -59,7 +59,7 @@ export function classifyRemoteEntryKind(name: string, isDir: boolean): RemoteEnt
   const ext = extname(name).toLowerCase();
   if (VIDEO_EXTS.has(ext)) return 'video';
   if (AUDIO_EXTS.has(ext)) return 'audio';
-  if (SUB_EXTS.has(ext)) return 'subtitle';
+  if (isSupportedSubtitleExt(ext)) return 'subtitle';
   if (ext === '.nfo') return 'nfo';
   return 'other';
 }

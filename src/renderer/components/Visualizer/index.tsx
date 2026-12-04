@@ -54,13 +54,16 @@ interface VisualizerProps {
   getWaveform: () => Uint8Array | null;
   isPlaying: boolean;
   height?: number;
+  bars?: number;
+  segments?: number;
+  fillHeight?: boolean;
   className?: string;
 }
 
 /** QYP3-068r：48 → 32 柱（播放条 ~348px 宽、32px 高，再密就数不清灯珠了）。 */
-const BARS = 32;
+const DEFAULT_BARS = 32;
 /** 拾音器 32px 高，8 段 LED 已经够密。 */
-const SEGMENTS = 8;
+const DEFAULT_SEGMENTS = 8;
 const SPECTRUM_COLOR = 'rgba(255, 209, 102, 0.9)';
 const IDLE_LINE = 'rgba(148, 163, 184, 0.4)';
 
@@ -81,6 +84,9 @@ export default function Visualizer({
   getWaveform,
   isPlaying,
   height = 28,
+  bars = DEFAULT_BARS,
+  segments = DEFAULT_SEGMENTS,
+  fillHeight = false,
   className = '',
 }: VisualizerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -94,12 +100,12 @@ export default function Visualizer({
   const waveHeadsRef = useRef<Float32Array | null>(null);
 
   useEffect(() => {
-    // 换模式 / 换高度：柱数与段数变了，painter、回落缓存与波形柱高都作废
+    // 换模式 / 换高度 / 换柱数：柱数与段数变了，painter、回落缓存与波形柱高都作废
     painterRef.current = null;
     decayRef.current = null;
     frozenWaveRef.current = null;
     waveHeadsRef.current = null;
-  }, [mode, height]);
+  }, [mode, height, bars, segments]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -118,9 +124,13 @@ export default function Visualizer({
     const dpr = Math.min(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
     const resize = (): void => {
       canvas.width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
-      canvas.height = Math.max(1, Math.floor(height * dpr));
+      canvas.height = fillHeight
+        ? Math.max(1, Math.floor(canvas.clientHeight * dpr))
+        : Math.max(1, Math.floor(height * dpr));
     };
     resize();
+    const ro = fillHeight && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    ro?.observe(canvas);
 
     const draw = (now: number): void => {
       raf = requestAnimationFrame(draw);
@@ -142,7 +152,7 @@ export default function Visualizer({
         // 峰值帽随后落底，落定后停帧，绝不冻结最后一帧（会让人误以为还在出声）
         if (isPlaying ? liveOk : decay.hasSnapshot()) {
           const feed = decay.feed(liveOk ? live : null, isPlaying, dt);
-          painterRef.current ??= createBarsPainter(ctx, { bars: BARS, segments: SEGMENTS });
+          painterRef.current ??= createBarsPainter(ctx, { bars, segments });
           ctx.clearRect(0, 0, w, h);
           painterRef.current.paint(w, h, feed, dt);
           if (!isPlaying && painterRef.current.settled()) {
@@ -164,14 +174,14 @@ export default function Visualizer({
       if (isPlaying ? liveOk : frozenWaveRef.current !== null) {
         if (isPlaying && liveWave) frozenWaveRef.current = keep(frozenWaveRef.current, liveWave);
         const heads =
-          waveHeadsRef.current && waveHeadsRef.current.length === BARS
+          waveHeadsRef.current && waveHeadsRef.current.length === bars
             ? waveHeadsRef.current
-            : (waveHeadsRef.current = new Float32Array(BARS));
+            : (waveHeadsRef.current = new Float32Array(bars));
         const fall = (dt / 1000) * FALL_PER_SEC;
         let anyLit = false;
-        for (let i = 0; i < BARS; i += 1) {
+        for (let i = 0; i < bars; i += 1) {
           if (isPlaying && liveWave) {
-            const step = Math.max(1, Math.floor(liveWave.length / BARS));
+            const step = Math.max(1, Math.floor(liveWave.length / bars));
             let peak = 0;
             for (let k = i * step; k < (i + 1) * step && k < liveWave.length; k += 1) {
               const dev = Math.abs((liveWave[k] ?? 128) - 128);
@@ -186,8 +196,8 @@ export default function Visualizer({
         ctx.clearRect(0, 0, w, h);
         if (anyLit) {
           ctx.fillStyle = SPECTRUM_COLOR;
-          const barW = w / BARS;
-          for (let i = 0; i < BARS; i += 1) {
+          const barW = w / bars;
+          for (let i = 0; i < bars; i += 1) {
             if (heads[i] <= 0.01) continue;
             const barH = Math.max(1, heads[i] * h * 0.9);
             // 像素对齐（QYP3-068）：同 bars-painter，分数坐标的抗锯齿边让小柱发糊
@@ -208,15 +218,18 @@ export default function Visualizer({
     };
 
     raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, [mode, getSpectrum, getWaveform, isPlaying, height, frameMs]);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+    };
+  }, [mode, getSpectrum, getWaveform, isPlaying, height, bars, segments, fillHeight, frameMs]);
 
   return (
     <canvas
       ref={canvasRef}
       aria-hidden
-      className={`w-full block ${className}`}
-      style={{ height }}
+      className={fillHeight ? `absolute inset-0 w-full h-full block ${className}` : `w-full block ${className}`}
+      style={fillHeight ? undefined : { height }}
     />
   );
 }

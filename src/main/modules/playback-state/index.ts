@@ -232,9 +232,7 @@ export class PlaybackStateManager {
       return this.catalogProgress.getResumePosition(mediaType, mediaId);
     }
     if (mediaType === 'openlist' || mediaType === 'webdav-tree' || mediaType === '115') {
-      const row = this.storage
-        .getWatchHistory(200)
-        .find((h) => h.media_type === mediaType && h.media_id === mediaId);
+      const row = this.storage.getWatchHistoryEntry(mediaType, mediaId);
       if (!row || !row.position) return 0;
       if (row.duration && row.duration > 0 && row.position / row.duration > 0.9) return 0;
       return row.position;
