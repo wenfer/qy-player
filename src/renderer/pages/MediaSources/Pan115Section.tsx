@@ -124,7 +124,7 @@ export default function Pan115Section() {
           cookies: cookies.trim(),
         })) as { ok: boolean; error?: { message: string } };
         if (res?.ok) {
-          addToast('115 云盘已保存（Cookie 已加密存 SecretStore）', 'success');
+          addToast('115 云盘已保存', 'success');
           setCookies('');
           setShowForm(false);
           void loadMounts();
@@ -197,7 +197,7 @@ export default function Pan115Section() {
               <img src={qrState.qrcodeUrl} alt="115 登录二维码" className="w-24 h-24 rounded bg-white p-1" />
               <div className="space-y-1">
                 <p className="font-medium text-foreground">{qrState.status}</p>
-                <p className="text-[11px] text-muted-foreground">扫码确认后 Cookie 将自动加密写入本地安全存储</p>
+                <p className="text-[11px] text-muted-foreground">扫码确认后将自动保存登录状态</p>
               </div>
             </div>
           )}

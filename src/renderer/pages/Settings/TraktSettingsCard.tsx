@@ -149,7 +149,7 @@ export default function TraktSettingsCard() {
             Trakt 观影记录同步
           </span>
           <p className="text-xs text-muted-foreground mt-0.5">
-            非阻塞旁路实时同步（5s 超时静默容错），自动识别电影与剧集的 IMDb/TMDB/TVDB ID。
+            自动同步观影进度到 Trakt，网络异常时不影响正常播放。
           </p>
         </div>
         {status.connected && (

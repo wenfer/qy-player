@@ -107,14 +107,14 @@ export default function VideoPowerSleepSettings() {
   }, [audioOnlyActive, addToast]);
 
   return (
-    <>
-      <div className="bg-card border border-border rounded-xl p-4 space-y-3">
+    <div className="bg-card border border-border rounded-xl divide-y divide-border/60">
+      <div className="p-4 space-y-3">
         <div className="flex items-center gap-2">
           <Timer size={15} className="text-muted-foreground" />
           <div>
             <span className="text-sm font-medium">连播倒计时与全局片头/片尾跳过时长</span>
             <p className="text-xs text-muted-foreground mt-0.5">
-              倒计时期间会在 MPV 画面内每秒刷新提示（按 Esc 取消、Enter 立即切集）。
+              播完剧集后倒计时切集，按 Esc 取消、Enter 立即切换。
             </p>
           </div>
         </div>
@@ -185,14 +185,14 @@ export default function VideoPowerSleepSettings() {
         </div>
       </div>
 
-      <div className="bg-card border border-border rounded-xl p-4 space-y-3">
+      <div className="p-4 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             <Moon size={15} className="text-muted-foreground" />
             <div>
               <span className="text-sm font-medium">影视睡眠定时</span>
               <p className="text-xs text-muted-foreground mt-0.5">
-                支持播完本集后自动停播并阻断自动连播；亦可在 MPV 内按 Z 键调整。
+                到点或播完本集后自动停播；播放时按 Z 键可快速调整。
               </p>
             </div>
           </div>
@@ -243,7 +243,7 @@ export default function VideoPowerSleepSettings() {
             <div>
               <span className="text-sm font-medium">纯听剧省电模式</span>
               <p className="text-xs text-muted-foreground mt-0.5">
-                动态关闭视频解码与画面窗口（vid=no），仅保留音频与 10s 进度保存，可随时一键恢复视频画面。
+                关闭视频画面仅播音频以降低功耗，可随时一键恢复画面。
               </p>
             </div>
           </div>
@@ -261,6 +261,6 @@ export default function VideoPowerSleepSettings() {
           </button>
         </div>
       </div>
-    </>
+    </div>
   );
 }

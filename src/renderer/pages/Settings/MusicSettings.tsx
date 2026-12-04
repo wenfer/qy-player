@@ -1,13 +1,31 @@
 import { useCallback, useEffect, useState } from 'react';
-import { MonitorUp, Sliders } from 'lucide-react';
+import {
+  MonitorUp,
+  Sliders,
+  Globe,
+  Download,
+  FolderOpen,
+  RefreshCw,
+  FileCode,
+  AlertCircle,
+} from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
 import { useSleepTimerStore, formatRemaining } from '../../stores/sleep-timer-store';
 import { useResourceStore } from '../../stores/resource-store';
+import { useOnlineMusicStore } from '../../stores/online-music-store';
 import { readSetting } from '../../utils/read-setting';
 import AudioFxPanel from '../../components/AudioFxPanel';
 import ThemeSettings from './ThemeSettings';
-import CustomMusicSourcesCard from './CustomMusicSourcesCard';
 import AdvancedSection from './AdvancedSection';
+
+const PLATFORM_NAMES: Record<string, string> = {
+  kw: '酷我音乐',
+  tx: 'QQ 音乐',
+  wy: '网易云音乐',
+  mg: '咪咕音乐',
+  kg: '酷狗音乐',
+  xm: '虾米音乐',
+};
 
 /**
  * 音乐播放偏好（QYP3-012）：引擎偏好、ReplayGain、睡眠定时。
@@ -75,6 +93,70 @@ export default function MusicSettings() {
   );
   const [loaded, setLoaded] = useState(false);
 
+  const onlineStore = useOnlineMusicStore();
+  const [sourceUrlInput, setSourceUrlInput] = useState('');
+  const [isUpdatingSource, setIsUpdatingSource] = useState(false);
+
+  useEffect(() => {
+    void useOnlineMusicStore.getState().init();
+  }, []);
+
+  const handleLoadUrlSource = useCallback(async () => {
+    const url = sourceUrlInput.trim();
+    if (!url) {
+      addToast('请输入音源链接', 'error');
+      return;
+    }
+    setIsUpdatingSource(true);
+    try {
+      const res = await onlineStore.loadSource(url, true);
+      if (res.ok) {
+        addToast('音源加载成功', 'success');
+        setSourceUrlInput('');
+      } else {
+        addToast(res.message || '加载音源失败', 'error');
+      }
+    } finally {
+      setIsUpdatingSource(false);
+    }
+  }, [sourceUrlInput, onlineStore, addToast]);
+
+  const handlePickLocalSource = useCallback(async () => {
+    setIsUpdatingSource(true);
+    try {
+      const res = await onlineStore.pickLocalSource();
+      if (res.ok) {
+        addToast('本地音源加载成功', 'success');
+      } else if (res.message) {
+        addToast(res.message, 'error');
+      }
+    } finally {
+      setIsUpdatingSource(false);
+    }
+  }, [onlineStore, addToast]);
+
+  const handleResetDefaultSource = useCallback(async () => {
+    setIsUpdatingSource(true);
+    try {
+      const res = await onlineStore.loadSource('default', false);
+      if (res.ok) {
+        addToast('已恢复内置默认音源', 'success');
+      } else {
+        addToast(res.message || '恢复默认音源失败', 'error');
+      }
+    } finally {
+      setIsUpdatingSource(false);
+    }
+  }, [onlineStore, addToast]);
+
+  const handlePickDownloadDir = useCallback(async () => {
+    await onlineStore.pickDownloadDir();
+  }, [onlineStore]);
+
+  const handleOpenDownloadDir = useCallback(async () => {
+    await onlineStore.openDownloadDir();
+  }, [onlineStore]);
+
   useEffect(() => {
     (async () => {
       try {
@@ -95,6 +177,19 @@ export default function MusicSettings() {
         if (Number.isFinite(Number(f)) && Number(f) > 0) setDeskFontSize(Number(f));
         const l = await readSetting('deskLyrics.locked');
         setDeskLocked(l !== false && l !== 'false');
+        try {
+          const st = (await window.electronAPI.getDeskLyricsStatus?.()) as {
+            ok?: boolean;
+            data?: { open?: boolean; fontSize?: number; locked?: boolean };
+          } | undefined;
+          if (st?.ok && st.data) {
+            setDeskOpen(Boolean(st.data.open));
+            if (typeof st.data.fontSize === 'number' && st.data.fontSize > 0) setDeskFontSize(st.data.fontSize);
+            if (typeof st.data.locked === 'boolean') setDeskLocked(st.data.locked);
+          }
+        } catch {
+          // 忽略状态读取失败
+        }
         const v = await readSetting('playback.visualizer');
         if (typeof v === 'string') setVisualizer(v);
         const os = await readSetting('playback.offlineSpectrum');
@@ -229,9 +324,6 @@ export default function MusicSettings() {
       <div className="bg-card border border-border rounded-xl divide-y divide-border/60">
         <div className="px-4 py-3">
           <h2 className="text-sm font-semibold">播放与界面</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            常用桌面歌词、音效与播放器视图偏好。
-          </p>
         </div>
 
         <div className="px-4 py-3">
@@ -377,7 +469,7 @@ export default function MusicSettings() {
       {/* 按需展开区：高级音频与扩展 */}
       <AdvancedSection
         title="高级音频与扩展"
-        summary="解码引擎、ReplayGain 音量均衡、离线频谱、性能保护、自定义音源脚本"
+        summary="解码引擎、音量均衡、离线频谱、性能保护与在线音源"
       >
         <div className="flex flex-wrap items-center gap-3 bg-card border border-border rounded-xl p-4">
           <Sliders size={15} className="text-muted-foreground" />
@@ -391,7 +483,7 @@ export default function MusicSettings() {
             <option value="compat-first">兼容性优先（全部用 mpv 解码）</option>
           </select>
           <span className="text-xs text-muted-foreground w-full">
-            冷门格式（APE/WMA/DSF 等）始终由 mpv 引擎播放。
+            冷门格式（APE/WMA/DSF 等）将自动使用兼容解码播放。
           </span>
         </div>
 
@@ -453,14 +545,14 @@ export default function MusicSettings() {
                 <span className="text-xs text-muted-foreground">削波保护（增益过大时限制峰值）</span>
               </label>
               <span className="text-[11px] text-muted-foreground">
-                这些参数只在 mpv 引擎（服务器曲目 / 冷门格式）生效。
+                这些参数仅在使用兼容解码播放时生效。
               </span>
             </div>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3 bg-card border border-border rounded-xl p-4">
-          <span className="text-sm">mpv 音源频谱</span>
+          <span className="text-sm">特殊格式离线频谱</span>
           <label className="ml-auto flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
@@ -469,10 +561,10 @@ export default function MusicSettings() {
               className="accent-[var(--primary)]"
               aria-label="为 mpv 音源生成离线频谱"
             />
-            <span className="text-xs text-muted-foreground">后台生成（需要 ffmpeg）</span>
+            <span className="text-xs text-muted-foreground">后台分析（需 ffmpeg）</span>
           </label>
           <span className="text-xs text-muted-foreground w-full">
-            为 APE/WMA/转码等走 mpv 的音轨后台生成离线频谱；老旧设备可关闭。
+            为 APE/WMA 等格式在后台生成频谱；老旧设备可关闭。
           </span>
         </div>
 
@@ -493,7 +585,181 @@ export default function MusicSettings() {
           </span>
         </div>
 
-        <CustomMusicSourcesCard />
+        {/* 在线音源与洛雪脚本兼容 */}
+        <div className="bg-card border border-border rounded-xl p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm flex items-center gap-1.5 font-medium">
+              <Globe size={15} className="text-muted-foreground" />
+              在线音源（兼容洛雪脚本）
+            </span>
+            <label className="ml-auto flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={onlineStore.sourceStatus?.enabled ?? true}
+                onChange={(e) => void onlineStore.setSourceEnabled(e.target.checked)}
+                className="accent-[var(--primary)]"
+                aria-label="启用第三方在线音源"
+              />
+              <span className="text-xs text-muted-foreground">启用在线解析</span>
+            </label>
+          </div>
+
+          <p className="text-[11px] text-muted-foreground mt-1">
+            支持导入洛雪（LX Music）格式音源脚本（.js 文件或脚本链接）。
+          </p>
+
+          {/* 音源状态卡片 */}
+          <div className="mt-3 bg-muted/40 border border-border/80 rounded-lg p-3 text-xs space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">音源状态</span>
+              <div className="flex items-center gap-1.5">
+                {onlineStore.sourceStatus?.inited ? (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    <span className="text-emerald-500 font-medium">正常运行</span>
+                  </>
+                ) : onlineStore.sourceStatus?.error ? (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-destructive" />
+                    <span className="text-destructive font-medium">加载失败</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-amber-500" />
+                    <span className="text-amber-500 font-medium">未初始化</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {onlineStore.sourceStatus?.metadata && (
+              <>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">脚本名称</span>
+                  <span className="font-medium text-foreground">
+                    {onlineStore.sourceStatus.metadata.name}
+                    {onlineStore.sourceStatus.metadata.version ? ` (v${onlineStore.sourceStatus.metadata.version})` : ''}
+                  </span>
+                </div>
+                {onlineStore.sourceStatus.metadata.author && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">脚本作者</span>
+                    <span>{onlineStore.sourceStatus.metadata.author}</span>
+                  </div>
+                )}
+                {onlineStore.sourceStatus.metadata.description && (
+                  <div className="flex items-start justify-between gap-4">
+                    <span className="text-muted-foreground flex-shrink-0">描述</span>
+                    <span className="text-right text-muted-foreground truncate max-w-[280px]">
+                      {onlineStore.sourceStatus.metadata.description}
+                    </span>
+                  </div>
+                )}
+              </>
+            )}
+
+            {onlineStore.sourceStatus?.sources && Object.keys(onlineStore.sourceStatus.sources).length > 0 && (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">支持平台</span>
+                <span className="text-right font-medium">
+                  {Object.keys(onlineStore.sourceStatus.sources)
+                    .map((k) => PLATFORM_NAMES[k] ?? k)
+                    .join(' · ')}
+                </span>
+              </div>
+            )}
+
+            {onlineStore.sourceStatus?.error && (
+              <div className="p-2 rounded bg-destructive/10 text-destructive text-[11px] flex items-start gap-1.5">
+                <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
+                <span>{onlineStore.sourceStatus.error}</span>
+              </div>
+            )}
+          </div>
+
+          {/* 音源载入操作 */}
+          <div className="mt-3 flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                placeholder="输入在线音源脚本链接 (https://.../*.js)"
+                value={sourceUrlInput}
+                onChange={(e) => setSourceUrlInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleLoadUrlSource();
+                }}
+                className="flex-1 bg-input border border-border rounded-lg px-2.5 py-1.5 text-xs focus-ring"
+              />
+              <button
+                type="button"
+                onClick={() => void handleLoadUrlSource()}
+                disabled={isUpdatingSource}
+                className="px-3 py-1.5 text-xs rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 focus-ring disabled:opacity-50 flex items-center gap-1.5 flex-shrink-0"
+              >
+                <RefreshCw size={12} className={isUpdatingSource ? 'animate-spin' : ''} />
+                更新 / 载入
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handlePickLocalSource()}
+                disabled={isUpdatingSource}
+                className="px-3 py-1.5 text-xs rounded-lg border border-border hover:bg-accent focus-ring disabled:opacity-50 flex items-center gap-1.5"
+              >
+                <FileCode size={13} />
+                导入本地 .js 脚本
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleResetDefaultSource()}
+                disabled={isUpdatingSource}
+                className="px-3 py-1.5 text-xs rounded-lg border border-border hover:bg-accent focus-ring disabled:opacity-50 text-muted-foreground hover:text-foreground"
+              >
+                恢复内置默认音源
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 音乐下载设置 */}
+        <div className="bg-card border border-border rounded-xl p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm flex items-center gap-1.5 font-medium">
+              <Download size={15} className="text-muted-foreground" />
+              音乐下载
+            </span>
+          </div>
+          <p className="text-[11px] text-muted-foreground mt-1">
+            在线试听曲目可下载至本地，下载完成后将自动写入 ID3v2 标签（歌名、歌手、专辑、高清封面）。
+          </p>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted-foreground">存储目录：</span>
+            <span
+              className="text-xs bg-muted/60 px-2.5 py-1 rounded border border-border font-mono flex-1 min-w-[200px] truncate"
+              title={onlineStore.downloadDir}
+            >
+              {onlineStore.downloadDir || '加载中...'}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handlePickDownloadDir()}
+              className="px-3 py-1.5 text-xs rounded-lg border border-border hover:bg-accent focus-ring"
+            >
+              更改目录
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleOpenDownloadDir()}
+              className="px-3 py-1.5 text-xs rounded-lg border border-border hover:bg-accent focus-ring flex items-center gap-1.5"
+            >
+              <FolderOpen size={13} />
+              打开文件夹
+            </button>
+          </div>
+        </div>
       </AdvancedSection>
     </div>
   );

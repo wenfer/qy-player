@@ -215,7 +215,7 @@ export default function OpenListSection({ maskServerUrl }: { maskServerUrl: bool
                 type="password"
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
-                placeholder="openlist JWT token"
+                placeholder="访问令牌（可选）"
                 className="px-2.5 py-1.5 bg-background border border-border rounded-lg focus-ring"
               />
             </label>

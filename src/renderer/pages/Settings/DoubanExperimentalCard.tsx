@@ -57,7 +57,7 @@ export default function DoubanExperimentalCard() {
     };
     if (res?.ok && res.data) {
       setStatus(res.data);
-      addToast('已重置豆瓣契约熔断器', 'success');
+      addToast('已恢复豆瓣评分读取', 'success');
     }
   };
 
@@ -68,7 +68,7 @@ export default function DoubanExperimentalCard() {
     };
     if (res?.ok && res.data) {
       setStatus(res.data);
-      addToast('已清空豆瓣 30 天强缓存', 'info');
+      addToast('已清空豆瓣评分缓存', 'info');
     }
   };
 
@@ -83,7 +83,7 @@ export default function DoubanExperimentalCard() {
             </span>
           </div>
           <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-            遵循 ADR-0006 契约：仅无 Cookie 只读公开页，串行节流 ≥3s，30 天强缓存，页面结构变更自动熔断。
+            仅读取公开页面并缓存 30 天；页面结构变化时将自动暂停请求。
           </p>
         </div>
         <button
@@ -106,7 +106,7 @@ export default function DoubanExperimentalCard() {
         <div role="alert" className="p-2.5 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5">
             <AlertTriangle size={13} />
-            自动熔断中（UPSTREAM_CHANGED）：{status.trippedReason}
+            已暂停读取：{status.trippedReason}
           </span>
           <button
             type="button"

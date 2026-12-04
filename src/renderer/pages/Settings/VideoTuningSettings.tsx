@@ -102,14 +102,14 @@ export default function VideoTuningSettings() {
   );
 
   return (
-    <>
-      <div className="bg-card border border-border rounded-xl p-4 space-y-3">
+    <div className="bg-card border border-border rounded-xl divide-y divide-border/60">
+      <div className="p-4 space-y-3">
         <div className="flex items-center gap-2">
           <Cpu size={15} className="text-muted-foreground" />
           <div>
             <span className="text-sm font-medium">网络流媒体缓冲预设与 HDR 色调映射</span>
             <p className="text-xs text-muted-foreground mt-0.5">
-              控制 MPV `demuxer-max-bytes` 预载上限与 HDR → SDR 色调映射算法，播放中修改立即生效。
+              调整网络预载缓存与 HDR 画面映射，修改后立即生效。
             </p>
           </div>
         </div>
@@ -140,8 +140,8 @@ export default function VideoTuningSettings() {
             <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-amber-600 dark:text-amber-400">
               <AlertTriangle size={12} />
               {lowRam
-                ? '检测到当前设备总内存 ≤4GB，极客 1024M 缓冲可能引发内存交换或卡顿，建议使用均衡/4K 档位。'
-                : '极客大容量档将占用最高 1024 MiB 内存用于预载。'}
+                ? '检测到当前设备总内存 ≤4GB，极客 1024M 缓冲可能导致卡顿，建议使用均衡或 4K 档位。'
+                : '极客大容量档最高占用 1024 MiB 内存用于预载。'}
             </p>
           )}
         </div>
@@ -171,13 +171,13 @@ export default function VideoTuningSettings() {
         </div>
       </div>
 
-      <div className="bg-card border border-border rounded-xl p-4 space-y-3">
+      <div className="p-4 space-y-3">
         <div className="flex items-center gap-2">
           <Palette size={15} className="text-muted-foreground" />
           <div>
             <span className="text-sm font-medium">画面调色滤镜、变换与倍速记忆</span>
             <p className="text-xs text-muted-foreground mt-0.5">
-              可在 MPV 内按 V 键呼出菜单切换，按 l 切换 A-B 复读；长按 → 右键临时 2.0x 倍速，松开精准恢复。
+              播放时按 V 键呼出画面菜单，长按 → 键临时 2 倍速。
             </p>
           </div>
         </div>
@@ -237,7 +237,7 @@ export default function VideoTuningSettings() {
               onChange={() => void saveKey('playback.videoHflip', !videoHflip, setVideoHflip, !videoHflip ? '已开启水平镜像' : '已关闭水平镜像')}
               className="w-4 h-4 accent-primary"
             />
-            <span className="text-xs">水平镜像翻转 (hflip)</span>
+            <span className="text-xs">水平镜像翻转</span>
           </label>
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -246,7 +246,7 @@ export default function VideoTuningSettings() {
               onChange={() => void saveKey('playback.videoPanscan', !videoPanscan, setVideoPanscan, !videoPanscan ? '已开启超宽屏裁切' : '已关闭超宽屏裁切')}
               className="w-4 h-4 accent-primary"
             />
-            <span className="text-xs">超宽屏裁切去黑边 (panscan)</span>
+            <span className="text-xs">超宽屏裁切去黑边</span>
           </label>
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -260,13 +260,13 @@ export default function VideoTuningSettings() {
         </div>
       </div>
 
-      <div className="bg-card border border-border rounded-xl p-4 space-y-3">
+      <div className="p-4 space-y-3">
         <div className="flex items-center gap-2">
           <Volume2 size={15} className="text-muted-foreground" />
           <div>
-            <span className="text-sm font-medium">视频声道输出与夜间对白增强（独立于音乐 EQ）</span>
+            <span className="text-sm font-medium">视频声道与人声增强</span>
             <p className="text-xs text-muted-foreground mt-0.5">
-              仅作用于影视播放会话；切回音乐模式会自动复位，不串扰音乐均衡器与声场链路。
+              仅作用于影视播放，不影响音乐音效。
             </p>
           </div>
         </div>
@@ -335,6 +335,6 @@ export default function VideoTuningSettings() {
           <span className="text-xs">开启 HDMI / 光纤源码直通（AC3 / EAC3 / DTS / TrueHD）</span>
         </label>
       </div>
-    </>
+    </div>
   );
 }

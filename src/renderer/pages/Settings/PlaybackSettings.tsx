@@ -161,15 +161,12 @@ export default function PlaybackSettings() {
       <div className="bg-card border border-border rounded-xl divide-y divide-border/60">
         <div className="px-4 py-3">
           <h2 className="text-sm font-semibold">常规播放</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            日常观影的连播、片头片尾跳过与默认音轨字幕偏好。
-          </p>
         </div>
 
         <label className="flex items-center justify-between gap-4 px-4 py-3 cursor-pointer">
           <div>
             <span className="text-sm">整集播完后自动播放下一集</span>
-            <p className="text-xs text-muted-foreground mt-0.5">播到片尾后倒计时切换，可按 Esc 取消。</p>
+            <p className="text-xs text-muted-foreground mt-0.5">倒计时结束自动切换，可按 Esc 取消。</p>
           </div>
           <input
             type="checkbox"

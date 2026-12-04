@@ -24,9 +24,6 @@ export default function ThemeSettings() {
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <span className="text-sm font-medium">外观主题</span>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            支持浅色、深色或跟随操作系统自动切换。
-          </p>
         </div>
         <div role="radiogroup" aria-label="外观主题" className="flex flex-wrap gap-1.5">
           {OPTIONS.map((opt) => {

@@ -135,7 +135,7 @@ export default function StorageAboutSettings() {
         <div className="space-y-1 min-w-0">
           <BrandLogo height={22} />
           <p className="text-xs text-muted-foreground">
-            本地与在线混合影音播放器（MPV 内核 · Jellyfin / Emby）
+            本地与在线影音播放器
           </p>
         </div>
         {appVersion && (
@@ -237,17 +237,17 @@ export default function StorageAboutSettings() {
       {/* 5. 按需展开：诊断与运行指标 */}
       <AdvancedSection
         title="诊断与运行指标"
-        summary="首帧耗时、缓冲统计与脱敏诊断摘要"
+        summary="起播耗时、缓冲统计与脱敏诊断摘要"
       >
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <Activity size={14} className="text-muted-foreground" />
-            <span className="text-xs font-medium">播放质量指标（QoS）</span>
+            <span className="text-xs font-medium">播放统计</span>
           </div>
           {qos ? (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
-                <div className="text-[11px] text-muted-foreground">首帧耗时 (TTFF)</div>
+                <div className="text-[11px] text-muted-foreground">起播耗时</div>
                 <div className="text-sm font-semibold mt-0.5">
                   {qos.ttffAvgMs !== null ? `${qos.ttffAvgMs}ms` : '—'}
                 </div>
@@ -263,7 +263,7 @@ export default function StorageAboutSettings() {
                 </div>
               </div>
               <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
-                <div className="text-[11px] text-muted-foreground">软解/硬解 · API P95</div>
+                <div className="text-[11px] text-muted-foreground">软解 / 硬解 · 接口延迟</div>
                 <div className="text-sm font-semibold mt-0.5">
                   {totalDec > 0 ? `${qos.swdecCount}:${qos.hwdecCount}` : '0:0'} ·{' '}
                   {qos.apiP95Ms !== null ? `${qos.apiP95Ms}ms` : '—'}
@@ -275,7 +275,7 @@ export default function StorageAboutSettings() {
           )}
           <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">
-              诊断摘要自动剥离密码、Token、完整路径与服务器地址。
+              诊断摘要已自动移除密码、令牌与服务器地址。
             </span>
             <button
               type="button"

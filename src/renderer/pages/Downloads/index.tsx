@@ -182,7 +182,7 @@ export default function DownloadsPage() {
           <div>
             <h1 className="text-xl font-bold">离线下载中心</h1>
             <p className="text-xs text-muted-foreground">
-              支持 HTTP Range 断点续传与断网本地优先秒播（并发 ≤ 2）
+              支持断点续传，已缓存内容断网时优先本地播放
             </p>
           </div>
         </div>

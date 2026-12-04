@@ -60,15 +60,12 @@ export default function LibraryAppearanceSettings() {
       <div className="bg-card border border-border rounded-xl divide-y divide-border/60">
         <div className="px-4 py-3">
           <span className="text-sm font-medium">本地媒体信息识别</span>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            扫描本地或网盘目录时自动读取片名、简介和海报封面。
-          </p>
         </div>
         <label className="flex items-center justify-between gap-4 px-4 py-3 cursor-pointer">
           <div>
             <span className="text-sm">启用 NFO 元数据解析</span>
             <p className="text-xs text-muted-foreground mt-0.5">
-              读取影片同目录下的 NFO 信息文件；关闭后按文件名识别。
+              优先读取同目录 NFO 文件；关闭后按文件名识别。
             </p>
           </div>
           <input

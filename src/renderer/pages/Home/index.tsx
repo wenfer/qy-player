@@ -12,8 +12,6 @@ import {
   LayoutGrid,
   Server,
   Search,
-  X,
-  Loader2,
   Heart,
   ListVideo,
 } from 'lucide-react';
@@ -22,12 +20,14 @@ import { openGlobalSearchModal } from '../../components/GlobalSearchModal';
 import type { LucideIcon } from 'lucide-react';
 import HorizontalRow from '../../components/HorizontalRow';
 import PosterCard from '../../components/PosterCard';
+import CardContextMenu from '../../components/CardContextMenu';
 import RowSkeleton from '../../components/Skeleton/RowSkeleton';
 import PosterSkeleton from '../../components/Skeleton/PosterSkeleton';
 import { useToastStore } from '../../stores/toast-store';
 import { getServerMap, buildItemImageUrl, type ServerMediaItemLike } from '../../utils/server-images';
 import { unifiedToMediaItem } from '../../utils/media-card';
 import { usePlayItem } from '../../hooks/use-play-item';
+import { useCardContextMenu } from '../../hooks/use-card-context-menu';
 import type { MediaItem } from '../../components/HorizontalRow';
 import type { UnifiedCard } from '../../../main/modules/catalog/unified-query';
 import type { MediaRef } from '../../../shared/types/catalog';
@@ -474,6 +474,14 @@ export default function Home() {
   );
 
   const handleItemPlay = usePlayItem();
+  const { openContextMenu, contextMenuProps } = useCardContextMenu({
+    onFavoriteChanged: () => {
+      void loadFavorites();
+    },
+    onProgressCleared: () => {
+      void loadData({ silent: true });
+    },
+  });
 
   // 根据当前选中的服务器过滤展示
   const displayedLibraryRows = useMemo(() => {
@@ -505,93 +513,6 @@ export default function Home() {
     const srvId = Number(selectedServerId);
     return recentlyAdded.filter((it) => it.serverId === srvId);
   }, [recentlyAdded, selectedServerId]);
-
-  // 首页搜索集成：仅支持对指定媒体源进行搜索
-  const [searchQuery, setSearchQuery] = useState('');
-  const [isSearching, setIsSearching] = useState(false);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchResults, setSearchResults] = useState<MediaItem[]>([]);
-  const [searchServerId, setSearchServerId] = useState<string>('');
-
-  const activeSearchServerId = useMemo(() => {
-    if (selectedServerId !== 'all') return selectedServerId;
-    if (searchServerId) return searchServerId;
-    return servers[0] ? String(servers[0].id) : '';
-  }, [selectedServerId, searchServerId, servers]);
-
-  const activeSearchServer = useMemo(() => {
-    return servers.find((s) => String(s.id) === activeSearchServerId);
-  }, [servers, activeSearchServerId]);
-
-  const handleSearch = useCallback(async () => {
-    const trimmed = searchQuery.trim();
-    if (!trimmed) return;
-
-    const srvId = Number(activeSearchServerId);
-    if (!srvId || isNaN(srvId)) {
-      addToast('请先选择一个指定媒体源进行搜索', 'warning');
-      return;
-    }
-
-    setSearchLoading(true);
-    setIsSearching(true);
-
-    try {
-      const serverMap = await getServerMap();
-      const raw = (await window.electronAPI.getItems(
-        '',
-        {
-          searchTerm: trimmed,
-          includeItemTypes: 'Movie,Series',
-          recursive: true,
-          limit: 60,
-        },
-        srvId
-      )) as Array<Record<string, unknown>>;
-
-      const targetServer = servers.find((s) => s.id === srvId);
-      const serverType = targetServer?.type || 'jellyfin';
-
-      const mapped: MediaItem[] = (raw || []).map((item) => {
-        const id = String(item.Id ?? '');
-        const name = (item.Name as string) || '未知';
-        const imageUrl = buildItemImageUrl(
-          serverMap,
-          srvId,
-          serverType,
-          item as ServerMediaItemLike,
-          'Primary'
-        );
-        return {
-          id,
-          name,
-          imageUrl,
-          year: typeof item.ProductionYear === 'number' ? item.ProductionYear : undefined,
-          rating: typeof item.CommunityRating === 'number' ? item.CommunityRating : undefined,
-          type: (item.Type as string) || 'Movie',
-          serverId: srvId,
-          serverType,
-          seriesName: typeof item.SeriesName === 'string' ? item.SeriesName : undefined,
-          seasonNumber: typeof item.ParentIndexNumber === 'number' ? item.ParentIndexNumber : undefined,
-          episodeNumber: typeof item.IndexNumber === 'number' ? item.IndexNumber : undefined,
-        };
-      });
-
-      setSearchResults(mapped);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '搜索失败';
-      addToast(`搜索失败: ${msg}`, 'error');
-      setSearchResults([]);
-    } finally {
-      setSearchLoading(false);
-    }
-  }, [searchQuery, activeSearchServerId, servers, addToast]);
-
-  const handleClearSearch = useCallback(() => {
-    setSearchQuery('');
-    setIsSearching(false);
-    setSearchResults([]);
-  }, []);
 
   // Loading state with skeletons
   if (loading) {
@@ -731,74 +652,19 @@ export default function Home() {
           </div>
         </div>
 
-        {/* 顶部右侧：集成搜索栏 + Ctrl+K 跨源搜索入口 + 刷新 */}
+        {/* 顶部右侧：统一全局搜索 (Ctrl+K) + 刷新 */}
         <div className="flex items-center gap-2 z-10">
           <button
             type="button"
             onClick={openGlobalSearchModal}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs bg-secondary/70 border border-border rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors focus-ring"
-            title="全局跨源搜索 (Ctrl+K)"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-secondary/70 border border-border rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors focus-ring"
+            title="全局搜索 (Ctrl+K)"
             aria-label="全局跨源搜索"
           >
             <Search size={12} />
-            <span className="hidden sm:inline">跨源搜索</span>
+            <span className="hidden sm:inline">全局搜索</span>
             <kbd className="px-1 py-0.5 text-[10px] bg-card border border-border rounded">Ctrl+K</kbd>
           </button>
-          {servers.length > 0 && (
-            <div className="relative flex items-center bg-secondary/70 border border-border rounded-lg px-2.5 py-1 focus-within:bg-card focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20 transition-colors duration-150">
-              <Search size={13} className="text-muted-foreground mr-1.5 flex-shrink-0" />
-              {/* 若处于全部模式且有多台服务器，提供指定媒体源下拉选择 */}
-              {selectedServerId === 'all' && servers.length > 1 && (
-                <select
-                  value={activeSearchServerId}
-                  onChange={(e) => setSearchServerId(e.target.value)}
-                  className="bg-transparent text-xs font-semibold text-foreground/80 outline-none cursor-pointer pr-1 border-r border-border mr-1.5"
-                  title="选择搜索目标媒体源"
-                  aria-label="选择搜索目标媒体源"
-                >
-                  {servers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void handleSearch();
-                  if (e.key === 'Escape') handleClearSearch();
-                }}
-                placeholder={
-                  activeSearchServer
-                    ? `在「${activeSearchServer.name}」中搜索…`
-                    : '搜索指定媒体源…'
-                }
-                className="bg-transparent text-xs text-foreground placeholder:text-muted-foreground/70 outline-none w-36 sm:w-44 md:w-52"
-                aria-label="搜索指定媒体源"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={handleClearSearch}
-                  className="p-0.5 text-muted-foreground hover:text-foreground rounded-full mr-1"
-                  title="清空"
-                >
-                  <X size={12} />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void handleSearch()}
-                disabled={searchLoading || !searchQuery.trim()}
-                className="px-2 py-0.5 bg-primary text-primary-foreground text-[11px] font-medium rounded hover:bg-primary/90 disabled:opacity-40 transition-opacity"
-              >
-                {searchLoading ? <Loader2 size={11} className="animate-spin" /> : '搜索'}
-              </button>
-            </div>
-          )}
 
           <button
             onClick={() => {
@@ -855,6 +721,7 @@ export default function Home() {
                       episodeNumber={item.episodeNumber}
                       onClick={() => handleItemClick(item)}
                       onPlay={() => handleItemPlay(item)}
+                      onContextMenu={(e) => openContextMenu(item, e)}
                     />
                   </div>
                 );
@@ -924,60 +791,7 @@ export default function Home() {
             </nav>
           )}
 
-          {isSearching ? (
-            <section className="mb-8" aria-label="搜索结果">
-              <div className="flex items-center justify-between mb-4 pb-2 border-b border-border">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Search size={15} className="text-primary" />
-                  <h2 className="text-base font-semibold">
-                    搜索结果：<span className="text-primary">"{searchQuery}"</span>
-                  </h2>
-                  <span className="text-xs text-muted-foreground ml-2">
-                    来自媒体源「{activeSearchServer?.name || '指定媒体源'}」· 共 {searchResults.length} 部影片
-                  </span>
-                </div>
-                <button
-                  onClick={handleClearSearch}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs bg-card border border-border rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-ring"
-                >
-                  <X size={12} />
-                  退出搜索
-                </button>
-              </div>
-
-              {searchLoading ? (
-                <PosterSkeleton count={8} />
-              ) : searchResults.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-                  <Film size={36} className="opacity-30 mb-2" />
-                  <p className="text-sm">在「{activeSearchServer?.name || '指定媒体源'}」中未找到包含 "{searchQuery}" 的影片</p>
-                  <button onClick={handleClearSearch} className="mt-3 text-xs text-primary hover:underline">
-                    返回首页内容
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-3">
-                  {searchResults.map((item) => (
-                    <div key={item.id} className="min-w-0">
-                      <PosterCard
-                        id={item.id}
-                        name={item.name}
-                        imageUrl={item.imageUrl}
-                        year={item.year}
-                        rating={item.rating}
-                        type={item.type}
-                        seriesName={item.seriesName}
-                        seasonNumber={item.seasonNumber}
-                        episodeNumber={item.episodeNumber}
-                        onClick={() => handleItemClick(item)}
-                        onPlay={() => handleItemPlay(item)}
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          ) : hasContent ? (
+          {hasContent ? (
             <>
               {/* 媒体库分类入口卡片 */}
               {displayedLibraryRows.length > 0 && (
@@ -1010,6 +824,7 @@ export default function Home() {
                   items={displayedContinueWatching}
                   onItemClick={handleItemClick}
                   onItemPlay={handleItemPlay}
+                  onItemContextMenu={openContextMenu}
                 />
               )}
               {displayedNextUp.length > 0 && (
@@ -1018,6 +833,7 @@ export default function Home() {
                   items={displayedNextUp}
                   onItemClick={handleItemClick}
                   onItemPlay={handleItemPlay}
+                  onItemContextMenu={openContextMenu}
                 />
               )}
               {displayedBoxSets.length > 0 && (
@@ -1026,6 +842,7 @@ export default function Home() {
                   items={displayedBoxSets}
                   onItemClick={handleItemClick}
                   onItemPlay={handleItemPlay}
+                  onItemContextMenu={openContextMenu}
                 />
               )}
               {displayedRecentlyAdded.length > 0 && (
@@ -1034,6 +851,7 @@ export default function Home() {
                   items={displayedRecentlyAdded}
                   onItemClick={handleItemClick}
                   onItemPlay={handleItemPlay}
+                  onItemContextMenu={openContextMenu}
                 />
               )}
             </>
@@ -1044,6 +862,7 @@ export default function Home() {
           )}
         </>
       )}
+      {contextMenuProps && <CardContextMenu {...contextMenuProps} />}
     </div>
   );
 }

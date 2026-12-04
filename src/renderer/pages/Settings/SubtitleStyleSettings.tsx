@@ -22,7 +22,7 @@ export default function SubtitleStyleSettings() {
           setStyle(normalizeSubtitleStyle(saved));
         }
       })
-      .catch(() => {});
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -117,7 +117,7 @@ export default function SubtitleStyleSettings() {
             onChange={() => void applyUpdate({ bgBox: !style.bgBox })}
             className="w-4 h-4 accent-primary"
           />
-          <span>半透明黑底框（opaque-box）</span>
+          <span>半透明黑底框</span>
         </label>
         <label className="flex items-center gap-2 text-xs cursor-pointer">
           <input

@@ -102,9 +102,9 @@ export default function DanmakuSettingsCard() {
         <div className="flex items-center gap-2">
           <MessageSquare size={15} className="text-muted-foreground" />
           <div>
-            <span className="text-sm font-medium">MPV 实时弹幕系统（libass OSD 无冲突共存）</span>
+            <span className="text-sm font-medium">实时弹幕</span>
             <p className="text-xs text-muted-foreground mt-0.5">
-              独立叠加渲染，不占用主/副字幕轨道；播放时按 D 键开关，Alt+d 打开 MPV 内参数菜单。
+              与字幕互不冲突；播放时按 D 键开关，Alt+D 调整样式。
             </p>
           </div>
         </div>

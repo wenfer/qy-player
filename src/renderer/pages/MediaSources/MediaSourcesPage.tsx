@@ -401,8 +401,8 @@ export default function MediaSourcesPage({ mode }: { mode: 'video' | 'music' }) 
           </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
             {mode === 'video'
-              ? '管理媒体服务器（Jellyfin / Emby）与影视来源（本地目录 / WebDAV）；浏览与播放请到「本地」或「首页」。'
-              : '管理音乐来源（本地目录 / WebDAV）；浏览与播放请到「音乐」。音乐与影视不共用一个目录——影视来源请到影视模式的「媒体源」添加。'}
+              ? '管理媒体服务器、本地目录与云盘挂载。'
+              : '管理音乐目录与网盘挂载（独立于影视媒体源）。'}
           </p>
         </div>
       </header>
