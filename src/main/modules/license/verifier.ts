@@ -14,7 +14,7 @@ import {
  */
 export const DEFAULT_LICENSE_PUBLIC_KEY_PEM = [
   '-----BEGIN PUBLIC KEY-----',
-  'MCowBQYDK2VwAyEAV1ahuP2ChFvm1RVaMwV7P1dxyjUiKBbdeTAq4NWC0nA=',
+  'MCowBQYDK2VwAyEAydYmRO5YM9alh4j/cFX6T4OVXddiwjDll4jOm0+94fE=',
   '-----END PUBLIC KEY-----',
 ].join('\n');
 
