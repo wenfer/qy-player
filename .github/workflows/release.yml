@@ -9,7 +9,29 @@ permissions:
   contents: write
 
 jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 提前校验并生成发布说明，抽不到就立即失败，避免等完四端构建才报错
+      - name: Build release notes
+        run: node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/release-notes.md"
+
+      # 由单一前置 job 幂等创建唯一 Draft Release，彻底避免四路并行构建各自创建重复草稿
+      - name: Ensure draft release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+
   build-linux:
+    needs: prepare-release
     runs-on: ubuntu-latest
     # 使用 Debian 10 Buster 镜像打包，将原生模块严格锁定在 glibc 2.28 编译
     container:
@@ -59,18 +81,32 @@ jobs:
         run: npm ci
 
       - name: Build and package
-        run: npm run dist:all
+        run: |
+          npm run build:main
+          npm run build:preload
+          npm run build:renderer
+          ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ npx electron-builder --linux -c.electronDist=node_modules/electron/dist --publish never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
         with:
-          name: linux-builds
-          path: dist/*
-          if-no-files-found: error
+          draft: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pacman
+            dist/*.tar.gz
+            dist/*.tar.xz
+            dist/latest-linux.yml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   build-windows:
+    needs: prepare-release
     # 不用 windows-latest：它已经是 windows-2025-vs2026（**Visual Studio 2026**），
     # 而 node-gyp（含 11.x，只映射 major 15/16/17 → 2017/2019/2022）认不出 VS 18，
     # 报 "Could not find any Visual Studio installation to use"——1.5.0 首次发布
@@ -90,19 +126,28 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # dist:win 内部会跑 scripts/fetch-mpv-win.js（GitHub API 查 release →
-      # 下载 7z → 解压到 build/mpv-win）；GitHub runner 自带 7-Zip
       - name: Build and package
-        run: npm run dist:win
+        run: |
+          npm run typecheck
+          npm run build:main
+          npm run build:preload
+          npm run build:renderer
+          node scripts/fetch-mpv-win.js
+          npx electron-builder --win --publish never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
         with:
-          name: windows-builds
-          path: dist/*
-          if-no-files-found: error
+          draft: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # mac 的 x64/arm64 必须分架构构建：better-sqlite3 原生模块按 runner
   # 宿主架构编译，arm64 runner 上打出的 x64 包里会是 arm64 模块（Intel
@@ -114,6 +159,7 @@ jobs:
   # arm64**（`macos-15`/`macos-26`/`macos-latest` 全是 arm64），Intel 的
   # 标准标签是 `macos-15-intel`（`*-large` 属于付费大规格，别用）。
   build-mac-x64:
+    needs: prepare-release
     runs-on: macos-15-intel
     steps:
       - name: Checkout
@@ -138,25 +184,30 @@ jobs:
           npm run build:preload
           npm run build:renderer
           bash scripts/collect-mpv-mac.sh
-          npx electron-builder --mac dmg --x64
+          npx electron-builder --mac dmg --x64 --publish never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # electron-builder 给 **macOS** 写的更新元数据文件名不带架构后缀
-      # （getUpdateInfoFileName 只对 Linux 加 -<arch>），两个 mac job 的产物里
-      # 都是 dist/latest-mac.yml，release job 合并制品时会互相覆盖。按架构改名，
-      # 发布前再合成一份（scripts/merge-mac-update-info.mjs）。
+      # （getUpdateInfoFileName 只对 Linux 加 -<arch>），两个 mac job 各自先改名为
+      # latest-mac-<arch>.yml 上传草稿，最后 release job 合并为 latest-mac.yml。
       - name: Tag update metadata by arch
         run: mv dist/latest-mac.yml dist/latest-mac-x64.yml
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
         with:
-          name: mac-x64-builds
-          path: dist/*
-          if-no-files-found: error
+          draft: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.dmg
+            dist/*.blockmap
+            dist/latest-mac-x64.yml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   build-mac-arm64:
+    needs: prepare-release
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -181,7 +232,7 @@ jobs:
           npm run build:preload
           npm run build:renderer
           bash scripts/collect-mpv-mac.sh
-          npx electron-builder --mac dmg --arm64
+          npx electron-builder --mac dmg --arm64 --publish never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -189,12 +240,17 @@ jobs:
       - name: Tag update metadata by arch
         run: mv dist/latest-mac.yml dist/latest-mac-arm64.yml
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
         with:
-          name: mac-arm64-builds
-          path: dist/*
-          if-no-files-found: error
+          draft: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.dmg
+            dist/*.blockmap
+            dist/latest-mac-arm64.yml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   release:
     needs:
@@ -205,49 +261,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # 发布说明要从 CHANGELOG.md 抽、macOS 更新元数据要用 scripts/ 下的合并脚本，
-      # 而本 job 只拿制品——所以得单独 checkout 一次仓库源码
+      # 而本 job 只需拿脚本源码与草稿里的两份小元数据 yml
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: dist/
-          merge-multiple: true
-
-      # 发布说明取自 CHANGELOG 里本版本的段落：workflow 原先挂的
-      # generate_release_notes 一直没产生内容（1.4.0 / 1.5.0 的说明都是空的），
-      # 而 CHANGELOG 本来就是人工维护的真说明。抽不到就报错退出，宁可 CI 红。
       - name: Build release notes
         run: node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/release-notes.md"
 
-      # 合成 macOS 双架构的 latest-mac.yml（写到 dist 外，避免被下一次 softprops
-      # 上传的动作当成待发布文件上传）
-      - name: Merge macOS update metadata
+      - name: Download and merge macOS update metadata
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          node scripts/merge-mac-update-info.mjs dist/latest-mac-x64.yml dist/latest-mac-arm64.yml > "$RUNNER_TEMP/latest-mac.yml"
-          rm dist/latest-mac-x64.yml dist/latest-mac-arm64.yml
+          gh release download "$GITHUB_REF_NAME" --pattern 'latest-mac-x64.yml' --pattern 'latest-mac-arm64.yml' --dir "$RUNNER_TEMP"
+          node scripts/merge-mac-update-info.mjs "$RUNNER_TEMP/latest-mac-x64.yml" "$RUNNER_TEMP/latest-mac-arm64.yml" > "$RUNNER_TEMP/latest-mac.yml"
 
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # 说明必须自己写：softprops 在「本 tag 已有草稿」的那条路径（electron-builder
-      # 每个 build job 都会先传一份草稿，release job 拿到的是这个局面）会走
-      # "Creating new release → 改复用已有草稿"，此时 with.body_path 不落盘——
-      # 1.5.3 实测：其余步骤全绿，body 长度仍是 0。gh 是确定的写。
-      - name: Set release notes
-        run: gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
+      - name: Upload merged metadata, clean temp files and publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # 两个 mac job 各自往草稿里传过自己的 latest-mac.yml（同名，后完成的覆盖先
-      # 完成的），这里用合并后的版本覆盖。--clobber 是确定的覆盖语义，不依赖
-      # action 对同名资产的处理方式。
-      - name: Upload merged macOS update metadata
-        run: gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/latest-mac.yml" --clobber
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/latest-mac.yml" --clobber
+          gh release delete-asset "$GITHUB_REF_NAME" latest-mac-x64.yml --yes
+          gh release delete-asset "$GITHUB_REF_NAME" latest-mac-arm64.yml --yes
+          gh release edit "$GITHUB_REF_NAME" --draft=false --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
