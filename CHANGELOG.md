@@ -1,5 +1,16 @@
 # Changelog
 
+## 26.50.01（安全纵深加固、核心播放修复、低配性能优化与三端构建升级）
+
+### 新增与优化
+- **渲染层首屏分包与低配性能优化**：对非首页路由启用 `React.lazy` 懒加载分包；重构迷你播放条、精简浮窗与 `MediaSession` 状态订阅消除 4Hz Canvas 重建与 MPRIS 洪泛；首页并发查询与 30s 切窗冷却、详情页剧集请求去重、音乐库突破 200 首上限分页加载及 `localStorage` 24h TTL / 10 库 LRU 淘汰；移除残余 `backdrop-blur` 并为长列表补齐 `content-visibility: auto`。
+- **界面交互与播控组件打磨**：抽离统一 `PlaybackControls` 与 `Select` 组件、更新品牌图标与 MPV uosc 控制栏细节；新增全局与页面级 `ErrorBoundary` 防止无边框窗口白屏死锁；修复随机模式下 `prev()` 回退顺序与起播锚点，支持设置页拾音器即时联动迷你播放条、黑胶封面断图兜底及全屏歌词自动居中滚动。
+- **工程门禁与三端构建升级**：新增 GitHub Actions CI 工作流与发版前全量测试门禁（`test:meta` / `test:all` / 静态 IPC 契约测试）；合并 `build:electron` 单次双入口构建；修复 Linux `.deb`/`.rpm` 包冗余 `libmpv1` 依赖、Windows 补齐 `d3dcompiler_47.dll`、macOS 修正 `collect-mpv-mac.sh` 依赖重写与外链泄漏校验。
+
+### 修复与安全
+- **沙箱、网络与权限边界加固**：封堵 LX 音源 `node:vm` 宿主异常逃逸风险并补齐解压/下载上限、路径包含校验与文件名清洗；为窗口补齐 `hardenWebContents` 导航与新窗防护；加固 `qy-stream://` 与离线下载跨源敏感头剥离及重定向 SSRF 防护；限制局域网发现仅扫 RFC1918 私网段，MPV IPC socket 目录收敛为单用户 `0o700` 权限，生产环境禁止 `QY_LICENSE_PUBLIC_KEY` 覆盖，并补齐 Trakt/115 授权门禁与通用设置受管键拦截。
+- **核心播放、同步与退出链路修复**：修复播过 WebAudio 后 mpv 离线频谱失效、队列播完状态卡死、切歌异步竞态与「兼容性优先」设置失效问题；修复切换媒体串轴污染、多服务器进度路由与 `Transcode`/`DirectPlay` 上报、音乐歌单向上拖拽 SQLite `UNIQUE` 冲突、`MpvIpcClient` 异常断连崩溃及桌面歌词阻塞主窗口退出问题；补齐启动扫描恢复、空目录音轨清理与 `will-quit` 扫描/下载/进度同步收尾链路。
+
 ## 26.49.01（在线音乐与 LX 音源生态、界面文案精简、架构模块化与安全加固）
 
 ### 新增与优化
