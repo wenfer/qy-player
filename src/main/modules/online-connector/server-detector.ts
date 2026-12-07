@@ -1,5 +1,8 @@
 import axios from 'axios';
+import { createHttpsAgentPair, pickHttpsAgent, resolveAxiosProxy } from '../security/net-guard';
 import type { DetectedServerInfo } from '../../../shared/types/discovery';
+
+const detectorHttpsAgents = createHttpsAgentPair({ keepAlive: false });
 
 export interface PublicSystemInfoLike {
   Id?: string;
@@ -43,6 +46,7 @@ export function determineServerType(
 ): 'jellyfin' | 'emby' {
   const product = (info.ProductName ?? '').toLowerCase();
   const server = (info.ServerName ?? '').toLowerCase();
+  if (product.includes('yijie') || server.includes('yijie')) return 'jellyfin';
   if (product.includes('emby') || server.includes('emby')) return 'emby';
   if (product.includes('jellyfin') || server.includes('jellyfin')) return 'jellyfin';
   const major = Number.parseInt((info.Version ?? '').split('.')[0] ?? '', 10);
@@ -60,6 +64,8 @@ async function defaultHttpJsonGet(url: string, timeoutMs: number): Promise<Publi
   try {
     const res = await axios.get<PublicSystemInfoLike>(url, {
       timeout: timeoutMs,
+      httpsAgent: pickHttpsAgent(url, detectorHttpsAgents),
+      proxy: resolveAxiosProxy(url),
       headers: { Accept: 'application/json' },
       validateStatus: (status) => status >= 200 && status < 300,
     });

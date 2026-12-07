@@ -63,8 +63,8 @@ export default function DownloadsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setLoading(true);
     setError(null);
     try {
       const [listRes, statsRes] = await Promise.all([
@@ -141,19 +141,31 @@ export default function DownloadsPage() {
   );
 
   const handlePause = async (id: number): Promise<void> => {
-    await window.electronAPI.pauseDownload?.(id);
-    void loadAll();
+    try {
+      await window.electronAPI.pauseDownload?.(id);
+      void loadAll({ silent: true });
+    } catch {
+      addToast('暂停下载失败', 'error');
+    }
   };
 
   const handleResume = async (id: number): Promise<void> => {
-    await window.electronAPI.resumeDownload?.(id);
-    void loadAll();
+    try {
+      await window.electronAPI.resumeDownload?.(id);
+      void loadAll({ silent: true });
+    } catch {
+      addToast('恢复下载失败', 'error');
+    }
   };
 
   const handleRemove = async (id: number): Promise<void> => {
-    await window.electronAPI.removeDownload?.(id);
-    setItems((prev) => prev.filter((it) => it.id !== id));
-    addToast('已移除缓存任务与临时文件', 'info');
+    try {
+      await window.electronAPI.removeDownload?.(id);
+      setItems((prev) => prev.filter((it) => it.id !== id));
+      addToast('已移除缓存任务与临时文件', 'info');
+    } catch {
+      addToast('移除下载任务失败', 'error');
+    }
   };
 
   const handlePickDir = async (): Promise<void> => {

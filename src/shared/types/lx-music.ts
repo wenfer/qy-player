@@ -9,11 +9,14 @@ export type LXMusicSourceType = 'wy' | 'tx' | 'kw' | 'kg' | 'mg';
 export interface OnlineMusicItem {
   id: string;
   songmid?: string;
+  strMediaMid?: string;
   hash?: string;
   source: LXMusicSourceType;
   name: string;
   singer: string;
   album: string;
+  albumName?: string;
+  interval?: string;
   duration: number; // 秒
   pic?: string;
 }

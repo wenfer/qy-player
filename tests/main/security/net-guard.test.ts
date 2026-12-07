@@ -5,6 +5,8 @@ import {
   isPrivateHost,
   isPrivateOrReservedIp,
   pickHttpsAgent,
+  resolveAxiosProxy,
+  sanitizeMpvProxyEnv,
 } from '../../../src/main/modules/security/net-guard';
 
 describe('net-guard (isPrivateHost, SSRF guard & TLS policy)', () => {
@@ -75,5 +77,61 @@ describe('net-guard (isPrivateHost, SSRF guard & TLS policy)', () => {
     expect(pickHttpsAgent('https://media.example.com:8920', pair)).toBe(pair.strictAgent);
     expect(pickHttpsAgent('https://1.1.1.1/file.mkv', pair)).toBe(pair.strictAgent);
     expect(pickHttpsAgent('not a://valid url', pair)).toBe(pair.strictAgent);
+  });
+
+  it('bypasses proxy for private hosts, NO_PROXY matches, and unsupported SOCKS proxy env vars', () => {
+    expect(
+      resolveAxiosProxy('http://192.168.1.10:8096/Items', { HTTP_PROXY: 'http://127.0.0.1:7890' })
+    ).toBe(false);
+    expect(
+      resolveAxiosProxy('https://localhost:8443/System/Info/Public', {
+        HTTPS_PROXY: 'http://127.0.0.1:7890',
+      })
+    ).toBe(false);
+    expect(
+      resolveAxiosProxy('https://yj.192815.xyz:8443/System/Info/Public', {
+        HTTPS_PROXY: 'socks5://127.0.0.1:7897',
+      })
+    ).toBe(false);
+    expect(
+      resolveAxiosProxy('https://yj.192815.xyz:8443/System/Info/Public', {
+        https_proxy: 'socks5h://127.0.0.1:7897',
+      })
+    ).toBe(false);
+    expect(
+      resolveAxiosProxy('http://example.com/api', {
+        http_proxy: 'socks4://127.0.0.1:1080',
+      })
+    ).toBe(false);
+    expect(
+      resolveAxiosProxy('https://yj.192815.xyz:8443/System/Info/Public', {
+        HTTPS_PROXY: 'http://127.0.0.1:7890',
+      })
+    ).toBeUndefined();
+    expect(
+      resolveAxiosProxy('https://yj.192815.xyz:8443/System/Info/Public', {
+        HTTPS_PROXY: 'http://127.0.0.1:7890',
+        NO_PROXY: '192815.xyz',
+      })
+    ).toBe(false);
+    expect(resolveAxiosProxy('https://yj.192815.xyz:8443/System/Info/Public', {})).toBeUndefined();
+  });
+
+  it('strips unsupported socks proxy env vars for mpv while preserving http proxies', () => {
+    const cleaned = sanitizeMpvProxyEnv({
+      PATH: '/usr/bin',
+      LD_LIBRARY_PATH: '/home/user/.local/lib',
+      http_proxy: 'socks5://127.0.0.1:7897',
+      HTTPS_PROXY: 'socks5h://127.0.0.1:7897',
+      ALL_PROXY: 'socks5://127.0.0.1:7897',
+      HTTP_PROXY: 'http://127.0.0.1:7890',
+    });
+
+    expect(cleaned.PATH).toBe('/usr/bin');
+    expect(cleaned.LD_LIBRARY_PATH).toBe('/home/user/.local/lib');
+    expect(cleaned.http_proxy).toBeUndefined();
+    expect(cleaned.HTTPS_PROXY).toBeUndefined();
+    expect(cleaned.ALL_PROXY).toBeUndefined();
+    expect(cleaned.HTTP_PROXY).toBe('http://127.0.0.1:7890');
   });
 });

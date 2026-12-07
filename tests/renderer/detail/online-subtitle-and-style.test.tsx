@@ -63,7 +63,10 @@ describe('QYP4-010: subtitle style controls & online remote/local subtitle panel
   it('searches/downloads remote subtitles and attaches local subtitle on online Detail items', async () => {
     render(<OnlineSubtitlePanel serverType="jellyfin" serverId={1} itemId="item-88" />);
 
+    fireEvent.click(screen.getByRole('button', { name: '远程字幕语言' }));
+    fireEvent.click(screen.getByRole('option', { name: '英文' }));
     fireEvent.click(screen.getByRole('button', { name: /搜索远程字幕/ }));
+    expect(searchRemoteSubtitles).toHaveBeenCalledWith(1, 'item-88', 'eng');
     expect(await screen.findByText('双语字幕.ass')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /下载到服务器/ }));

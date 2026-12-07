@@ -9,7 +9,8 @@
  *   node scripts/bump-version.mjs --dry-run  # 仅打印，不修改文件
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const WEEKLY_VERSION_RE = /^(\d{2})\.(\d{1,2})\.(\d{1,2})$/;
 
@@ -73,7 +74,7 @@ function updateJsonVersion(filePath, newVersion, updateLockRoot = false) {
 
 function main(argv) {
   const dryRun = argv.includes('--dry-run');
-  const rootDir = resolve(new URL('..', import.meta.url).pathname);
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const pkgPath = resolve(rootDir, 'package.json');
   const lockPath = resolve(rootDir, 'package-lock.json');
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8'));
@@ -93,6 +94,6 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   process.exitCode = main(process.argv);
 }

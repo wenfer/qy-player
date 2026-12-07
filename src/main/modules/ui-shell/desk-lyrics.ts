@@ -2,6 +2,7 @@ import { BrowserWindow, screen } from 'electron';
 import { resolve } from 'path';
 import { isWin } from '../platform';
 import { IPC_CHANNELS } from '../../../shared/ipc-channels';
+import { hardenWebContents } from './window-security';
 
 /**
  * 桌面歌词窗口（ADR-0008 / QYP3-022）。
@@ -30,6 +31,14 @@ export interface DeskLyricsStyle {
 
 let window: BrowserWindow | null = null;
 let onMove: ((pos: { x: number; y: number }) => void) | null = null;
+let moveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearMoveTimer(): void {
+  if (moveTimer) {
+    clearTimeout(moveTimer);
+    moveTimer = null;
+  }
+}
 
 export function setDeskLyricsPersistence(
   handlers: {
@@ -86,23 +95,38 @@ export function openDeskLyrics(opts: { x?: number; y?: number; style: DeskLyrics
 
   applyMouseState(opts.style.locked);
   window.on('moved', () => {
+    clearMoveTimer();
     if (!window || window.isDestroyed()) return;
     const [nx, ny] = window.getPosition();
     onMove?.({ x: nx, y: ny });
   });
+  // Linux X11 下无边框窗口拖动通常只触发 'move' 而不触发 'moved'，防抖持久化末尾位置
+  window.on('move', () => {
+    clearMoveTimer();
+    moveTimer = setTimeout(() => {
+      moveTimer = null;
+      if (!window || window.isDestroyed()) return;
+      const [nx, ny] = window.getPosition();
+      onMove?.({ x: nx, y: ny });
+    }, 300);
+  });
   window.on('closed', () => {
+    clearMoveTimer();
     window = null;
   });
 
   if (process.env.VITE_DEV_SERVER_URL) {
+    hardenWebContents(window.webContents, resolve(__dirname, 'renderer/index.html'));
     void window.loadURL(`${process.env.VITE_DEV_SERVER_URL}#/desk-lyrics`);
   } else {
+    hardenWebContents(window.webContents, resolve(__dirname, 'renderer/index.html'));
     void window.loadFile(resolve(__dirname, 'renderer/index.html'), { hash: '/desk-lyrics' });
   }
   return true;
 }
 
 export function closeDeskLyrics(): void {
+  clearMoveTimer();
   if (!window || window.isDestroyed()) return;
   window.close();
   window = null;

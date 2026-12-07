@@ -136,6 +136,8 @@ export default function Detail() {
   // Latest request for staleness checks: an old probe resolving after the
   // item changed must never paint its outcome on the new item.
   const probeRequestRef = useRef<ProbeItemInput | null>(null);
+  const detailReqIdRef = useRef(0);
+  const seriesEpisodesCacheRef = useRef<{ key: string; promise: Promise<Episode[]> } | null>(null);
 
   useEffect(() => {
     if (typeof window.electronAPI?.getSettings !== 'function') return;
@@ -191,17 +193,25 @@ export default function Detail() {
   }, [serverId]);
 
   const loadDetails = useCallback(async () => {
+    const reqId = ++detailReqIdRef.current;
+    seriesEpisodesCacheRef.current = null;
     if (!id) {
       setDetails(null);
+      setSeasons([]);
+      setEpisodes([]);
       setError('缺少媒体标识，无法加载详情');
       setLoading(false);
       return;
     }
+    setSeasons([]);
+    setEpisodes([]);
+    setSelectedSeason(1);
     setLoading(true);
     setError(null);
     try {
       // Resolve the owning server's baseUrl by exact serverId first (single-server fallback)
       const serverMap = await getServerMap();
+      if (reqId !== detailReqIdRef.current) return;
       const exactServerMissing =
         Number.isInteger(serverId) && serverId > 0 && serverMap.size > 0 && !serverMap.has(serverId);
       const server =
@@ -211,6 +221,7 @@ export default function Detail() {
       setServerEntry(server ?? null);
 
       const data = await window.electronAPI.getItemDetails(id, Number.isInteger(serverId) ? serverId : undefined);
+      if (reqId !== detailReqIdRef.current) return;
       if (!data || typeof data !== 'object' || typeof (data as Partial<ItemDetails>).Type !== 'string') {
         setDetails(null);
         const msg = exactServerMissing
@@ -232,6 +243,7 @@ export default function Detail() {
             item.SeriesId,
             Number.isInteger(serverId) ? serverId : undefined
           )) as ItemDetails;
+          if (reqId !== detailReqIdRef.current) return;
           if (seriesData && seriesData.Type === 'Series') {
             displayItem = seriesData;
             seriesId = seriesData.Id;
@@ -252,15 +264,17 @@ export default function Detail() {
             { recursive: false, sortBy: 'SortName', sortOrder: 'Ascending', limit: 200 },
             Number.isInteger(serverId) ? serverId : undefined
           )) as RelatedCardItem[];
+          if (reqId !== detailReqIdRef.current) return;
           setBoxSetItems(Array.isArray(children) ? children : []);
         } catch {
-          setBoxSetItems([]);
+          if (reqId === detailReqIdRef.current) setBoxSetItems([]);
         }
       } else if (seriesId) {
         const items = await window.electronAPI.getItems(seriesId, {
           includeItemTypes: 'Season',
           recursive: true,
         }, Number.isInteger(serverId) ? serverId : undefined);
+        if (reqId !== detailReqIdRef.current) return;
         const seasonList = ((items as Season[]) || []).sort((a, b) => a.IndexNumber - b.IndexNumber);
         setSeasons(seasonList);
         if (seasonList.length > 0) {
@@ -282,18 +296,20 @@ export default function Detail() {
         window.electronAPI
           .getSimilarItems(displayItem.Id, Number.isInteger(serverId) ? serverId : undefined, 12)
           .then((sim) => {
+            if (reqId !== detailReqIdRef.current) return;
             setSimilarItems(Array.isArray(sim) ? (sim as RelatedCardItem[]) : []);
           })
           .catch(() => {
-            setSimilarItems([]);
+            if (reqId === detailReqIdRef.current) setSimilarItems([]);
           });
       }
     } catch (err) {
+      if (reqId !== detailReqIdRef.current) return;
       const msg = err instanceof Error ? err.message : '未知错误';
       setError(msg);
       addToast(`加载详情失败: ${msg}`, 'error');
     } finally {
-      setLoading(false);
+      if (reqId === detailReqIdRef.current) setLoading(false);
     }
   }, [id, serverId, serverType, addToast, loadEpisodes]);
 
@@ -459,6 +475,34 @@ export default function Detail() {
     loadEpisodes(seasonId);
   }, [loadEpisodes]);
 
+  const fetchSeriesEpisodes = useCallback(
+    (seriesId: string): Promise<Episode[]> => {
+      const cacheKey = `${serverId}:${seriesId}`;
+      const existing = seriesEpisodesCacheRef.current;
+      if (existing && existing.key === cacheKey) {
+        return existing.promise;
+      }
+      const promise = (
+        window.electronAPI.getItems(
+          seriesId,
+          {
+            includeItemTypes: 'Episode',
+            recursive: true,
+          },
+          serverId
+        ) as Promise<Episode[]>
+      ).catch((err) => {
+        if (seriesEpisodesCacheRef.current?.key === cacheKey) {
+          seriesEpisodesCacheRef.current = null;
+        }
+        throw err;
+      });
+      seriesEpisodesCacheRef.current = { key: cacheKey, promise };
+      return promise;
+    },
+    [serverId]
+  );
+
   // QYP2-035 / QYP3-068q: register the next-episode provider for the
   // auto-next countdown AND the manual prev/next controls. The provider
   // answers "given the current episode (season/episode from main's
@@ -470,12 +514,15 @@ export default function Detail() {
       setAutoNextProvider(null);
       return;
     }
+    const onFocusClearCache = () => {
+      if (seriesEpisodesCacheRef.current?.key === `${serverId}:${details.Id}`) {
+        seriesEpisodesCacheRef.current = null;
+      }
+    };
+    window.addEventListener('focus', onFocusClearCache);
     setAutoNextProvider(async ({ mediaId, seasonNumber, episodeNumber }, direction) => {
       try {
-        const all = await window.electronAPI.getItems(details.Id, {
-          includeItemTypes: 'Episode',
-          recursive: true,
-        }, serverId) as Episode[];
+        const all = await fetchSeriesEpisodes(details.Id);
         // EOF（或手动切集）的 media 必须属于本剧：A 剧详情页停留而 B 剧的集
         // 播完时，这里返回 null → 取消倒计时（绝不跨剧误播）。
         if (!all.some((ep) => ep.Id === mediaId)) return null;
@@ -523,10 +570,11 @@ export default function Detail() {
     })();
 
     return () => {
+      window.removeEventListener('focus', onFocusClearCache);
       setAutoNextProvider(null);
       void window.electronAPI.setEpisodeNav?.({ isEpisode: false });
     };
-  }, [details, serverId, serverType, setAutoNextProvider]);
+  }, [details, serverId, serverType, setAutoNextProvider, fetchSeriesEpisodes]);
 
   // QYP2-034: series primary-button target. The episode snapshots come
   // from the server (UserData preferred, §12.1); the DECISION runs
@@ -537,10 +585,7 @@ export default function Detail() {
   const resolveResumeTarget = useCallback(async (): Promise<ResumeTarget | null> => {
     if (!details || details.Type !== 'Series' || !Number.isInteger(serverId)) return null;
     try {
-      const all = await window.electronAPI.getItems(details.Id, {
-        includeItemTypes: 'Episode',
-        recursive: true,
-      }, serverId) as Episode[];
+      const all = await fetchSeriesEpisodes(details.Id);
       const inputs: ResumeEpisodeInput[] = all.map((ep) => ({
         itemId: ep.Id,
         seasonNumber: ep.ParentIndexNumber ?? null,
@@ -562,7 +607,7 @@ export default function Detail() {
     } catch {
       return null;
     }
-  }, [details, serverId]);
+  }, [details, fetchSeriesEpisodes, serverId, serverType]);
 
   const getImageUrl = useCallback(
     (itemId: string, imageType: string, tag?: string) => {

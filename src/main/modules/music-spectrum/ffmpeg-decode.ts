@@ -56,7 +56,16 @@ export const DECODE_TIMEOUT_MS = 90_000;
 /** ffmpeg 参数（纯函数，便于锁住契约）。 */
 export function buildFfmpegArgs(req: DecodeRequest): string[] {
   const args = ['-hide_banner', '-nostdin', '-loglevel', 'error'];
-  if (req.headers) args.push('-headers', req.headers);
+  if (req.headers) {
+    const normalizedHeaders = req.headers
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join('\r\n');
+    if (normalizedHeaders) {
+      args.push('-headers', `${normalizedHeaders}\r\n`);
+    }
+  }
   if (req.startSec && req.startSec > 0) args.push('-ss', String(req.startSec));
   if (req.durationSec && req.durationSec > 0) args.push('-t', String(req.durationSec));
   args.push(

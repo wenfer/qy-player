@@ -109,6 +109,7 @@ export function LibraryCardViews({
               className={`flex items-center gap-3 p-2.5 bg-card border rounded-lg transition-colors cursor-pointer focus-ring ${
                 batchMode && isSelected ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40'
               }`}
+              style={{ contentVisibility: 'auto', containIntrinsicSize: '0 68px' }}
             >
               {batchMode && (
                 <span
@@ -183,7 +184,14 @@ export function LibraryCardViews({
   return (
     <div className={`grid ${GRID_CLASSES[viewMode][gridDensity]}`} data-testid={`library-${viewMode}-view`}>
       {items.map((item, idx) => (
-        <div key={item.id} className="min-w-0">
+        <div
+          key={item.id}
+          className="min-w-0"
+          style={{
+            contentVisibility: 'auto',
+            containIntrinsicSize: viewMode === 'poster' ? '160px 260px' : '240px 180px',
+          }}
+        >
           <PosterCard
             id={item.id}
             name={item.name}

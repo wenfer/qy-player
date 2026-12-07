@@ -324,7 +324,7 @@ describe('webdav client', () => {
     await expect(client().stat('')).rejects.toThrow(/缺少自身条目/);
   });
 
-  it('rejects hostile multistatus payloads', () => {
+  it('rejects hostile multistatus payloads', async () => {
     const parsed = parseWebDavBaseUrl(baseUrl());
     expect(() => parseMultistatus('<!DOCTYPE x><D:multistatus/>', parsed, 10)).toThrow(/DOCTYPE/);
     expect(() => parseMultistatus('<D:multistatus><D:href>&xxe;</D:href></D:multistatus>', parsed, 10)).toThrow(/实体/);
@@ -336,6 +336,19 @@ describe('webdav client', () => {
         10
       )
     ).toThrow(/编码穿越/);
+
+    // Entities inside element text must not create synthetic tags (tag injection)
+    const injected = parseMultistatus(
+      '<D:multistatus><D:response><D:href>/dav/a%26b&lt;/D:href&gt;&lt;/D:response&gt;</D:href></D:response></D:multistatus>',
+      parsed,
+      10
+    );
+    expect(injected).toHaveLength(1);
+    expect(injected[0].path).toContain('</D:href></D:response>');
+
+    // Single backslash must be rejected by relativePathToRequestPath
+    const { relativePathToRequestPath } = await import('../../../src/main/modules/library-sources/url-guard');
+    expect(() => relativePathToRequestPath('Movies\\film.mkv', parsed)).toThrow(/非法相对路径/);
   });
 });
 

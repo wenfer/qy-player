@@ -311,6 +311,9 @@ export function launchExternalPlayer(
       stdio: 'ignore',
       windowsHide: true,
     });
+    (child as { on?: (ev: string, cb: () => void) => void }).on?.('error', () => {
+      // 外部播放器异步启动失败（如 EACCES），避免未捕获异常崩溃主进程
+    });
     child.unref();
     return { ok: true, path: executable, pid: child.pid };
   } catch (error) {

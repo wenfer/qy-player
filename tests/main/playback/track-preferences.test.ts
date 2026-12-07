@@ -1,11 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
 import { openDatabaseAtPath } from '../../../src/main/modules/storage/db';
 import {
+  DEFAULT_CHINESE_SLANG,
   applySeriesTrackPreferences,
   buildDualSubUoscMenu,
   buildSeriesPreferenceScope,
   createTrackPreferenceStore,
   matchTrackByPreference,
+  pickPreferredSubtitleTrack,
+  resolveEffectiveSubLang,
   type MpvTrackInfo,
   type PlayerTrackBridge,
 } from '../../../src/main/modules/playback-state/track-preferences';
@@ -96,5 +99,61 @@ describe('QYP4-008: series track preference memory & dual-subtitle system', () =
     const res = await player.setSecondarySubtitle(2);
     expect(res).toEqual({ supported: false });
     expect(showText).toHaveBeenCalledWith(expect.stringContaining('0.32'), expect.any(Number));
+  });
+
+  it('defaults to Chinese subtitles cleanly via resolveEffectiveSubLang and pickPreferredSubtitleTrack', () => {
+    expect(resolveEffectiveSubLang('')).toBe(DEFAULT_CHINESE_SLANG);
+    expect(resolveEffectiveSubLang(null)).toBe(DEFAULT_CHINESE_SLANG);
+    expect(resolveEffectiveSubLang('eng,en')).toBe('eng,en');
+
+    const tracks: MpvTrackInfo[] = [
+      { id: 1, type: 'sub', lang: 'eng', title: 'English Forced', selected: true },
+      { id: 2, type: 'sub', lang: 'chi', title: '繁體中文' },
+      { id: 3, type: 'sub', lang: 'und', title: '简中双语字幕' },
+      { id: 4, type: 'sub', lang: 'chi', title: 'Forced 中文特效' },
+    ];
+    expect(pickPreferredSubtitleTrack(tracks)?.id).toBe(3);
+    expect(pickPreferredSubtitleTrack(tracks, 'cht,zh-tw,zh-hant,chi,zh')?.id).toBe(2);
+    expect(
+      pickPreferredSubtitleTrack(
+        [
+          { id: 1, type: 'sub', lang: 'eng', title: 'English (Forced)' },
+          { id: 2, type: 'sub', lang: 'eng', title: 'English Full' },
+        ],
+        'eng,en'
+      )?.id
+    ).toBe(2);
+  });
+
+  it('auto-selects Chinese subtitle for movies and unsaved series unless skipDefaultSub is set', async () => {
+    const db = openDatabaseAtPath(':memory:');
+    try {
+      const store = createTrackPreferenceStore(db);
+      const tracks: MpvTrackInfo[] = [
+        { id: 1, type: 'sub', lang: 'eng', title: 'English', selected: true },
+        { id: 2, type: 'sub', lang: 'chi', title: '简体中文' },
+      ];
+      const bridge: PlayerTrackBridge = {
+        getTracks: vi.fn(async () => tracks),
+        setTrack: vi.fn(async () => undefined),
+        setSecondarySubtitle: vi.fn(async () => ({ supported: true })),
+        setSubtitleDelay: vi.fn(async () => undefined),
+        getProperty: vi.fn(async () => 0),
+        showText: vi.fn(async () => undefined),
+        sendUoscMenu: vi.fn(async () => undefined),
+      };
+
+      await applySeriesTrackPreferences(bridge, store, null);
+      expect(bridge.setTrack).toHaveBeenCalledWith('sid', 2);
+
+      const bridgeSkip: PlayerTrackBridge = {
+        ...bridge,
+        setTrack: vi.fn(async () => undefined),
+      };
+      await applySeriesTrackPreferences(bridgeSkip, store, null, { skipDefaultSub: true });
+      expect(bridgeSkip.setTrack).not.toHaveBeenCalled();
+    } finally {
+      db.close();
+    }
   });
 });

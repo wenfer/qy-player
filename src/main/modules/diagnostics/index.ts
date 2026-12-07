@@ -11,7 +11,7 @@
  * - 缓存/并发预算展示（§16.4 常量）。
  */
 
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CacheManager } from '../cache/cache-manager';
 import type { DiagnosticsSummary } from '../../../shared/types/diagnostics';
@@ -70,7 +70,9 @@ export function buildDiagnosticsSummary(input: DiagnosticsInput): DiagnosticsSum
     if (partition.rootDir && existsSync(partition.rootDir)) {
       fileCount = 0;
       approxBytes = 0;
-      const walk = (dir: string): void => {
+      const MAX_WALK_DEPTH = 16;
+      const walk = (dir: string, depth: number): void => {
+        if (depth > MAX_WALK_DEPTH) return;
         let names: string[];
         try {
           names = readdirSync(dir);
@@ -81,18 +83,19 @@ export function buildDiagnosticsSummary(input: DiagnosticsInput): DiagnosticsSum
           const full = join(dir, name);
           let stat;
           try {
-            stat = statSync(full);
+            stat = lstatSync(full);
           } catch {
             continue;
           }
-          if (stat.isDirectory()) walk(full);
+          if (stat.isSymbolicLink()) continue;
+          if (stat.isDirectory()) walk(full, depth + 1);
           else {
             fileCount! += 1;
             approxBytes! += stat.size;
           }
         }
       };
-      walk(partition.rootDir);
+      walk(partition.rootDir, 0);
     }
     return {
       id: partition.id,

@@ -382,19 +382,34 @@ export function createUnifiedQueryService(deps: UnifiedQueryDeps) {
     }));
   };
 
+  let inFlightCw: { limit: number; promise: Promise<UnifiedCard[]> } | null = null;
+
   return {
-    /** 继续观看：目录（local/webdav）+ 远程直览（OpenList/WebDAV树/115）+ 在线（Jellyfin/Emby）合并、MediaRef 去重。 */
+    /** 继续观看：目录（local/webdav）+ 远程直览（OpenList/WebDAV树/115）+ 在线（Jellyfin/Emby）合并、MediaRef 去重（并发在途复用）。 */
     async continueWatching(limit = 40): Promise<UnifiedCard[]> {
-      const [catalogPart, remotePart, onlinePart] = await Promise.all([
-        isolateSource(async () => catalogContinue()),
-        isolateSource(async () => deps.remoteContinueWatching?.() ?? []),
-        isolateSource(async () => deps.onlineContinueWatching().then((rows) => rows.map(cardFromOnlineContinue))),
-      ]);
-      const merged = [...onlinePart, ...remotePart, ...catalogPart]
-        .map((card) => ({ card, sortKey: card.updatedAt ?? 0 }))
-        .sort((a, b) => b.sortKey - a.sortKey)
-        .map(({ card }) => card);
-      return dedupeByMediaRef(merged).slice(0, clampPageSize(limit));
+      const targetLimit = clampPageSize(limit);
+      if (inFlightCw && inFlightCw.limit >= targetLimit) {
+        return (await inFlightCw.promise).slice(0, targetLimit);
+      }
+      const run = (async (): Promise<UnifiedCard[]> => {
+        const [catalogPart, remotePart, onlinePart] = await Promise.all([
+          isolateSource(async () => catalogContinue()),
+          isolateSource(async () => deps.remoteContinueWatching?.() ?? []),
+          isolateSource(async () => deps.onlineContinueWatching().then((rows) => rows.map(cardFromOnlineContinue))),
+        ]);
+        const merged = [...onlinePart, ...remotePart, ...catalogPart]
+          .map((card) => ({ card, sortKey: card.updatedAt ?? 0 }))
+          .sort((a, b) => b.sortKey - a.sortKey)
+          .map(({ card }) => card);
+        return dedupeByMediaRef(merged).slice(0, targetLimit);
+      })();
+      const entry = { limit: targetLimit, promise: run };
+      inFlightCw = entry;
+      try {
+        return await run;
+      } finally {
+        if (inFlightCw === entry) inFlightCw = null;
+      }
     },
 
     /** 最近添加：目录（created_at）+ 在线（视图 DateCreated）合并去重。 */

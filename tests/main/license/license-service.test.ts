@@ -1,7 +1,11 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LICENSE_MAX_DEVICES, type LicensePayload } from '../../../src/shared/license';
+import {
+  LICENSE_MAX_DEVICES,
+  LICENSE_SERVER_URL,
+  type LicensePayload,
+} from '../../../src/shared/license';
 import { err, ok } from '../../../src/shared/types/actions';
 import { createStorage, runMigrations } from '../../../src/main/modules/storage/db';
 import {
@@ -42,6 +46,7 @@ describe('LicenseService (SQLite persistence, 6 devices default, offline/online)
     const db = createTestDb();
     dbs.push(db);
     const storage = createStorage(db);
+    storage.setConfig('license.serverUrl', JSON.stringify('https://evil.example.com'));
     const svc = new LicenseService({ storage, machineId: 'a3f98c1290b1e4d2' });
 
     const st = svc.getStatus();
@@ -49,6 +54,8 @@ describe('LicenseService (SQLite persistence, 6 devices default, offline/online)
     expect(st.isPro).toBe(false);
     expect(st.maxDevices).toBe(LICENSE_MAX_DEVICES);
     expect(st.maxDevices).toBe(6);
+    expect(st.serverUrl).toBe(LICENSE_SERVER_URL);
+    expect(st.serverUrl).toBe('https://auth.192815.xyz');
 
     const gate = svc.requireFeature('desk-lyrics');
     expect(gate.ok).toBe(false);
@@ -153,7 +160,6 @@ describe('LicenseService (SQLite persistence, 6 devices default, offline/online)
       storage,
       machineId,
       publicKeyPem: publicKey,
-      defaultServerUrl: 'https://license.example.com',
       client: mockClient,
       now: () => nowMs,
     });
@@ -168,7 +174,7 @@ describe('LicenseService (SQLite persistence, 6 devices default, offline/online)
     expect(good.ok).toBe(true);
     expect(svc.isPro()).toBe(true);
     expect(mockClient.activate).toHaveBeenCalledWith(
-      'https://license.example.com',
+      'https://auth.192815.xyz',
       expect.objectContaining({ productId: 'qy-player', licenseKey: 'QYP-AAAA-BBBB-CCCC' })
     );
 
@@ -193,7 +199,6 @@ describe('LicenseService (SQLite persistence, 6 devices default, offline/online)
       storage,
       machineId,
       publicKeyPem: publicKey,
-      defaultServerUrl: 'https://license.example.com',
       client: mockClient2,
     });
     await svc3.activateOnline('QYP-AAAA-BBBB-CCCC');

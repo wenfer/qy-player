@@ -1,12 +1,16 @@
 import { useState } from 'react';
-import { Gauge, Mic2, Pause, Play, SkipBack, SkipForward, Volume2 } from 'lucide-react';
+import { Gauge, Mic2 } from 'lucide-react';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
 import { useResourceStore } from '../../stores/resource-store';
 import { pressureLabel } from '../../../shared/resource-pressure';
 import SpectrumGraph from '../SpectrumGraph';
-import PlayModeButton from '../PlayModeButton';
+import {
+  PlaybackProgressBar,
+  PlaybackTransport,
+  PlaybackVolumeControl,
+  PlayModeButton,
+} from '../PlaybackControls';
 import LyricsPanel from '../LyricsPanel';
-import { formatDuration } from '../../utils/format';
 
 /**
  * 精简模式浮窗界面（QYP3-035）：主窗口缩成右上角小浮窗时渲染。
@@ -20,92 +24,55 @@ import { formatDuration } from '../../utils/format';
  * 播放模式按钮（顺序 → 列表循环 → 单曲循环 → 随机），控制行少一个键。
  */
 
-const fmt = (sec: number): string => formatDuration(sec, { emptyText: '0:00', forceMinutes: true });
-
 const BTN =
-  'p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent focus-ring flex-shrink-0';
+  'flex-shrink-0 p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent focus-ring';
+
+function CompactLyricsOverlay({ onClose }: { onClose: () => void }) {
+  const current = useMusicPlaybackStore((s) => s.current);
+  const currentSource = useMusicPlaybackStore((s) => s.currentSource);
+  const position = useMusicPlaybackStore((s) => s.position);
+  const seek = useMusicPlaybackStore((s) => s.seek);
+  if (!current || !currentSource) return null;
+  return (
+    <LyricsPanel
+      placement="overlay"
+      source={currentSource}
+      title={current.title}
+      position={position}
+      onSeek={seek}
+      onClose={onClose}
+    />
+  );
+}
 
 export default function CompactPlayer() {
-  const playback = useMusicPlaybackStore();
+  const engine = useMusicPlaybackStore((s) => s.engine);
+  const getSpectrum = useMusicPlaybackStore((s) => s.getSpectrum);
+  const isPlaying = useMusicPlaybackStore((s) => s.isPlaying);
+  const currentTitle = useMusicPlaybackStore((s) => s.current?.title ?? '未在播放');
+  const currentArtist = useMusicPlaybackStore((s) => s.current?.artist ?? null);
   const pressure = useResourceStore((s) => s.pressure);
   const powerSave = useResourceStore((s) => s.powerSave);
-  // 拖动进度时先本地跟手，松手才真正 seek（避免 mpv 引擎被连续 seek 刷屏）
-  const [dragPos, setDragPos] = useState<number | null>(null);
   // 歌词浮层（QYP3-058）：浮窗里也看歌词，整幅盖在播放器上
   const [showLyrics, setShowLyrics] = useState(false);
 
-  const duration = playback.duration;
-  const displayPos = dragPos ?? playback.position;
-
-  const commitSeek = (): void => {
-    if (dragPos !== null) {
-      playback.seek(dragPos);
-      setDragPos(null);
-    }
-  };
-
   return (
     <div className="h-full w-full flex flex-col gap-2 p-3 bg-background text-foreground overflow-hidden">
-      {showLyrics && playback.current && playback.currentSource && (
-        <LyricsPanel
-          placement="overlay"
-          source={playback.currentSource}
-          title={playback.current.title}
-          position={playback.position}
-          onSeek={playback.seek}
-          onClose={() => setShowLyrics(false)}
-        />
-      )}
+      {showLyrics && <CompactLyricsOverlay onClose={() => setShowLyrics(false)} />}
       <SpectrumGraph
-        engine={playback.engine}
-        getSpectrum={playback.getSpectrum}
-        isPlaying={playback.isPlaying}
-        title={playback.current?.title ?? '未在播放'}
-        artist={playback.current?.artist ?? null}
+        engine={engine}
+        getSpectrum={getSpectrum}
+        isPlaying={isPlaying}
+        title={currentTitle}
+        artist={currentArtist}
       />
 
       {/* 进度 */}
-      <div className="flex items-center gap-2">
-        <span className="text-[10px] text-muted-foreground tabular-nums w-9 text-right">
-          {fmt(displayPos)}
-        </span>
-        <input
-          type="range"
-          min={0}
-          max={Math.max(1, Math.floor(duration))}
-          value={Math.floor(displayPos)}
-          onChange={(e) => setDragPos(Number(e.target.value))}
-          onMouseUp={commitSeek}
-          onTouchEnd={commitSeek}
-          onKeyUp={commitSeek}
-          aria-label="播放进度"
-          className="flex-1 accent-primary"
-        />
-        <span className="text-[10px] text-muted-foreground tabular-nums w-9">{fmt(duration)}</span>
-      </div>
+      <PlaybackProgressBar variant="range" />
 
       {/* 传输控制 */}
       <div className="flex items-center gap-1.5">
-        <button type="button" onClick={() => void playback.prev()} aria-label="上一曲" className={BTN}>
-          <SkipBack size={16} />
-        </button>
-        <button
-          type="button"
-          // 恢复态（QYP3-053，浮窗跨重启恢复）：engine 还是 null，没有引擎可
-          // resume，点播放要从上次位置真正起播，否则浮窗里点了没反应
-          onClick={() => {
-            if (playback.isPlaying) playback.pause();
-            else if (playback.engine) playback.resume();
-            else void playback.resumeRestored();
-          }}
-          aria-label={playback.isPlaying ? '暂停' : '播放'}
-          className="p-2 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 focus-ring flex-shrink-0"
-        >
-          {playback.isPlaying ? <Pause size={16} /> : <Play size={16} />}
-        </button>
-        <button type="button" onClick={() => void playback.next()} aria-label="下一曲" className={BTN}>
-          <SkipForward size={16} />
-        </button>
+        <PlaybackTransport size="sm" buttonClassName={BTN} filledPlayIcon={false} />
         <PlayModeButton className={BTN} size={15} />
         <button
           type="button"
@@ -130,16 +97,7 @@ export default function CompactPlayer() {
         >
           <Gauge size={15} />
         </button>
-        <Volume2 size={14} className="text-muted-foreground flex-shrink-0" />
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={playback.volume}
-          onChange={(e) => playback.setVolume(Number(e.target.value))}
-          aria-label="音量"
-          className="w-20 flex-shrink-0 accent-primary"
-        />
+        <PlaybackVolumeControl buttonClassName={BTN} iconSize={14} sliderWidthClass="w-16" />
       </div>
     </div>
   );

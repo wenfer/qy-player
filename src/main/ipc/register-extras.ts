@@ -1,5 +1,5 @@
 import { app, ipcMain, type BrowserWindow } from 'electron';
-import { join } from 'path';
+import { join, posix, win32 } from 'path';
 import type Database from 'better-sqlite3';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
 import { err, isMediaRef, ok, type VideoPlaylistItemInput } from '../../shared/types';
@@ -52,7 +52,9 @@ export interface RegisterExtrasDeps {
 }
 
 /** 注册书签、自定义片单、外部播放器、DLNA、离线下载、Trakt 与豆瓣实验插件 IPC 处理器。 */
-export function registerExtrasHandlers(deps: RegisterExtrasDeps): { stopDlnaRelay: () => void } {
+export function registerExtrasHandlers(
+  deps: RegisterExtrasDeps
+): { stopDlnaRelay: () => void; pauseAllDownloads: () => void } {
   const {
     db,
     storage,
@@ -270,13 +272,21 @@ export function registerExtrasHandlers(deps: RegisterExtrasDeps): { stopDlnaRela
               .prepare(`SELECT 1 FROM offline_downloads WHERE file_path = ? AND status = 'completed' LIMIT 1`)
               .get(cleanUrl)
           );
-          const knownCatalog = Boolean(
-            db
-              .prepare(
-                `SELECT 1 FROM media_files f JOIN library_sources s ON s.id = f.source_id WHERE s.kind = 'local' AND (s.root || '/' || f.relative_path) = ? LIMIT 1`
-              )
-              .get(cleanUrl)
+          const localSources = db
+            .prepare(`SELECT id, root FROM library_sources WHERE kind = 'local'`)
+            .all() as Array<{ id: number; root: string }>;
+          const fileExistsStmt = db.prepare(
+            `SELECT 1 FROM media_files WHERE source_id = ? AND relative_path = ? LIMIT 1`
           );
+          const knownCatalog = localSources.some((src) => {
+            const isWinStyle = /^[a-zA-Z]:[\\/]/.test(src.root) || /^[a-zA-Z]:[\\/]/.test(cleanUrl);
+            const pathImpl = isWinStyle ? win32 : posix;
+            const rel = pathImpl.relative(src.root, cleanUrl);
+            if (!rel || rel === '..' || rel.startsWith(`..${pathImpl.sep}`) || pathImpl.isAbsolute(rel)) {
+              return false;
+            }
+            return Boolean(fileExistsStmt.get(src.id, rel.replace(/\\/g, '/')));
+          });
           if (!knownLocal && !knownDownload && !knownCatalog) {
             return err('VALIDATION_FAILED', '仅允许投屏媒体库或离线下载中的受管本地文件');
           }
@@ -349,7 +359,7 @@ export function registerExtrasHandlers(deps: RegisterExtrasDeps): { stopDlnaRela
       const stashed = resolved.streamSessionId ? streamHeaders.take(resolved.streamSessionId) : undefined;
       return {
         url: resolved.url,
-        headers: headerLinesToRecord(stashed ? stashed.split(/[\r\n,]+/).filter(Boolean) : undefined),
+        headers: headerLinesToRecord(stashed ? stashed.split(/\r?\n/).filter(Boolean) : undefined),
         title: resolved.mediaContext.title,
       };
     },
@@ -512,6 +522,8 @@ export function registerExtrasHandlers(deps: RegisterExtrasDeps): { stopDlnaRela
   ipcMain.handle(
     IPC_CHANNELS.TRAKT.POLL_DEVICE_TOKEN,
     async (_event, input: { clientId: string; clientSecret: string; deviceCode: string }) => {
+      const gate = licenseService.requireFeature('trakt-sync');
+      if (!gate.ok) return gate;
       try {
         return ok(await traktSync.pollDeviceToken(input));
       } catch (e) {
@@ -522,6 +534,8 @@ export function registerExtrasHandlers(deps: RegisterExtrasDeps): { stopDlnaRela
   ipcMain.handle(
     IPC_CHANNELS.TRAKT.SAVE_CREDENTIALS,
     async (_event, input: { clientId: string; accessToken: string; clientSecret?: string }) => {
+      const gate = licenseService.requireFeature('trakt-sync');
+      if (!gate.ok) return gate;
       const res = await traktSync.verifyAndSaveToken(input);
       return res.ok ? ok({ username: res.username }) : err('AUTH_REQUIRED', res.message);
     }
@@ -565,6 +579,9 @@ export function registerExtrasHandlers(deps: RegisterExtrasDeps): { stopDlnaRela
     stopDlnaRelay: () => {
       activeDlnaControlUrl = null;
       void dlnaMediaRelay.stop();
+    },
+    pauseAllDownloads: () => {
+      downloadManager.pauseAllActive();
     },
   };
 }

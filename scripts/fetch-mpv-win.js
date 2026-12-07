@@ -30,7 +30,7 @@ const tag = explicitTag || DEFAULT_TAG;
 const outDir = path.resolve('build/mpv-win');
 const exePath = path.join(outDir, 'mpv.exe');
 // 解压后只保留运行所需文件；doc/installer/mpv/ 等杂物清掉，安装包不带
-const KEEP_FILES = new Set(['mpv.exe', 'mpv.com']);
+const KEEP_FILES = new Set(['mpv.exe', 'mpv.com', 'd3dcompiler_47.dll']);
 
 function log(msg) {
   console.log(`[fetch-mpv-win] ${msg}`);

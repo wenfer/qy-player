@@ -119,6 +119,10 @@ export class PlaybackQueue {
   setQueue(tracks: QueueTrack[], startIndex: number): void {
     this.items = [...tracks];
     this.repeatQueueOrder();
+    if (this.shuffle) {
+      const at = this.order.indexOf(startIndex);
+      if (at > 0) [this.order[0], this.order[at]] = [this.order[at], this.order[0]];
+    }
     this.orderPos = this.order.indexOf(startIndex);
     this.index = startIndex;
   }
@@ -238,6 +242,19 @@ export class PlaybackQueue {
 
   prev(): QueueTrack | null {
     if (this.repeat === 'one') return this.current;
+    if (this.shuffle && this.order.length > 0) {
+      if (this.orderPos - 1 >= 0) {
+        this.orderPos -= 1;
+        this.index = this.order[this.orderPos];
+        return this.current;
+      }
+      if (this.repeat === 'all') {
+        this.orderPos = this.order.length - 1;
+        this.index = this.order[this.orderPos];
+        return this.current;
+      }
+      return this.current;
+    }
     if (this.index - 1 >= 0) {
       this.index -= 1;
       return this.current;
@@ -534,15 +551,21 @@ export class WebAudioEngine {
     }
   }
 
-  async next(auto: boolean): Promise<void> {
-    const nextTrack = this.queue.next();
-    if (auto && this.queue.repeat === 'one' && this.queue.current) {
-      // 单曲循环：重播当前
-      this.audio.currentTime = 0;
-      await this.audio.play?.();
-      return;
+  async next(auto: boolean): Promise<boolean> {
+    if (this.queue.repeat === 'one' && this.queue.current) {
+      if (auto) {
+        // 单曲循环自然播完：原地 seek 0 重播，不重载 src
+        this.audio.currentTime = 0;
+        await this.audio.play?.();
+        return true;
+      }
+      await this.playCurrent();
+      return true;
     }
-    if (nextTrack) await this.playCurrent();
+    const nextTrack = this.queue.next();
+    if (!nextTrack) return false;
+    await this.playCurrent();
+    return true;
   }
 
   async prev(): Promise<void> {
@@ -694,14 +717,19 @@ export class WebAudioEngine {
    */
   async recoverFlac(track: QueueTrack): Promise<boolean> {
     if (!isFlacUrl(track.url)) return false;
+    const seq = this.loadSeq;
     try {
       const blobUrl = await stripFlacPicture(track.url);
       if (!blobUrl) return false;
+      if (seq !== this.loadSeq) {
+        URL.revokeObjectURL(blobUrl);
+        return false;
+      }
       if (this.lastBlobUrl) URL.revokeObjectURL(this.lastBlobUrl);
       this.lastBlobUrl = blobUrl;
       this.audio.src = blobUrl;
       await this.audio.play?.();
-      return true;
+      return seq === this.loadSeq;
     } catch {
       return false;
     }

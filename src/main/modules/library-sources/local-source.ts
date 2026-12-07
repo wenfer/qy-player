@@ -118,8 +118,12 @@ export class LocalSourceAdapter implements SourceAdapter {
       return real;
     } catch (err) {
       if (err instanceof Error && err.message.startsWith('路径越界')) throw err;
-      // ENOENT and friends: the string-level check already passed.
-      return normalized;
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code === 'ENOENT') {
+        // ENOENT: target doesn't exist yet; string-level check already passed.
+        return normalized;
+      }
+      throw new Error(`路径校验失败 (${code ?? 'UNKNOWN'}): ${this.insideLabel(relativePath)}`);
     }
   }
 

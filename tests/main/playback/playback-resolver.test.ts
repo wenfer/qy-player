@@ -710,4 +710,37 @@ describe('selectOptimalMediaSource', () => {
     const chosen = selectOptimalMediaSource(sources);
     expect(chosen?.Id).toBe('hdr10');
   });
+
+  it('respects compat-first preference even when server Audio item lacks MediaStreams audioCodec', async () => {
+    servers = [{ id: 1, type: 'jellyfin', name: 'A', base_url: 'http://a:8096', user_id: 'u1', is_active: 1 }];
+    secretStore.setSecret(MEDIA_SERVER_NAMESPACE, '1', 'token-A');
+    const calls: ClientCall[] = [];
+    const factory = makeClientFactory(
+      {
+        'http://a:8096': {
+          song1: { Id: 'song1', Name: '无流信息音频', Type: 'Audio', MediaSources: [{ Id: 'ms-1', MediaStreams: [] }] },
+        },
+      },
+      calls
+    );
+    const deps = { ...makeDeps(factory), getEnginePreference: () => 'compat-first' as const };
+    const res = await resolvePlayback(deps, {
+      ref: { provider: 'jellyfin', serverId: 1, itemId: 'song1' },
+    });
+    expect(res.kind).toBe('online-direct');
+    expect(res.url).toContain('/Videos/song1/stream');
+    expect(res.engine).toBeUndefined();
+  });
+
+  it('findCatalogItemId resolves Windows backslash local paths to catalog items', async () => {
+    const { findCatalogItemId } = await import('../../../src/main/modules/player-core/playback-resolver');
+    const repo = {
+      listSources: () => [{ id: 9, kind: 'local', root: 'D:\\Movies' }],
+      getFileByPath: (_sourceId: number, rel: string) =>
+        rel === 'Action/Film.mkv' ? { item_id: 42 } : undefined,
+      listSubtitlesByItem: () => [],
+    };
+    expect(findCatalogItemId(repo, 'local', 'D:\\Movies\\Action\\Film.mkv')).toBe(42);
+    expect(findCatalogItemId(repo, 'local', 'D:\\Movies2\\Action\\Film.mkv')).toBeNull();
+  });
 });

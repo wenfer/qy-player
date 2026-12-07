@@ -66,4 +66,19 @@ describe('createIpcEndpoint (QYP3-061)', () => {
       endpoint.waitUntilReady(500, () => new Error('mpv exited early'))
     ).rejects.toThrow('mpv exited early');
   });
+
+  it('produces unique addresses across concurrent calls in the same millisecond', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'qy-endpoint-seq-'));
+    try {
+      const a = createIpcEndpoint(dir, 'qy-player-mpv', { platform: 'linux' });
+      const b = createIpcEndpoint(dir, 'qy-player-mpv', { platform: 'linux' });
+      expect(a.address).not.toBe(b.address);
+
+      const w1 = createIpcEndpoint(dir, 'qy-player-mpv', { platform: 'win32' });
+      const w2 = createIpcEndpoint(dir, 'qy-player-mpv', { platform: 'win32' });
+      expect(w1.address).not.toBe(w2.address);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

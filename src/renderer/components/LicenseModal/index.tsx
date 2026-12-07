@@ -41,8 +41,6 @@ export default function LicenseModal() {
 
   const [tab, setTab] = useState<'online' | 'offline'>('online');
   const [licenseKey, setLicenseKey] = useState('');
-  const [serverUrl, setServerUrl] = useState(status.serverUrl || '');
-  const [showServerInput, setShowServerInput] = useState(false);
   const [offlineToken, setOfflineToken] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showFeatures, setShowFeatures] = useState(false);
@@ -52,13 +50,12 @@ export default function LicenseModal() {
     if (!modalOpen) return;
     setErrorMsg(null);
     setShowForceLocal(false);
-    setServerUrl(status.serverUrl || '');
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeModal();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalOpen, status.serverUrl, closeModal]);
+  }, [modalOpen, closeModal]);
 
   if (!modalOpen) return null;
 
@@ -83,7 +80,7 @@ export default function LicenseModal() {
   const handleOnlineSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    const res = await activateOnline(licenseKey, showServerInput ? serverUrl : undefined);
+    const res = await activateOnline(licenseKey);
     if (!res.ok) {
       setErrorMsg(res.error.message);
       return;
@@ -140,7 +137,7 @@ export default function LicenseModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="license-modal-title"
@@ -333,27 +330,6 @@ export default function LicenseModal() {
                     placeholder="QYP-XXXX-XXXX-XXXX"
                     className="w-full px-3 py-2 text-xs font-mono bg-background border border-border rounded-lg focus-ring"
                   />
-                </div>
-
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setShowServerInput((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
-                  >
-                    {showServerInput ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                    高级：自定义激活服务器地址
-                  </button>
-                  {showServerInput && (
-                    <input
-                      type="url"
-                      value={serverUrl}
-                      onChange={(e) => setServerUrl(e.target.value)}
-                      placeholder="https://license.example.com"
-                      aria-label="激活服务器地址"
-                      className="mt-1.5 w-full px-3 py-1.5 text-xs bg-background border border-border rounded-lg focus-ring"
-                    />
-                  )}
                 </div>
 
                 {errorMsg && (

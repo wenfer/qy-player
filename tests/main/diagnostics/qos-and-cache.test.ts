@@ -86,6 +86,38 @@ describe('QYP4-011: QoS metrics collector, protected cache sweep & URL masking',
     }
   });
 
+  it('sweepToQuota only deletes oldest files exceeding maxBytes instead of clearing whole quota', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'qyp4-011-quota-'));
+    try {
+      const f1 = join(dir, 'old.qys');
+      const f2 = join(dir, 'mid.qys');
+      const f3 = join(dir, 'new.qys');
+      writeFileSync(f1, 'a'.repeat(100));
+      writeFileSync(f2, 'b'.repeat(100));
+      writeFileSync(f3, 'c'.repeat(100));
+      // Ensure distinct mtimes
+      const { utimesSync } = require('node:fs') as typeof import('node:fs');
+      utimesSync(f1, 1000, 1000);
+      utimesSync(f2, 2000, 2000);
+      utimesSync(f3, 3000, 3000);
+
+      const cm = new CacheManager();
+      cm.register({ id: 'music-spectrum', description: 'spectrum', rootDir: dir, quota: { maxBytes: 200 }, sweepable: true });
+
+      const under = cm.sweepToQuota('music-spectrum', 500);
+      expect(under.deletedFiles).toBe(0);
+
+      const swept = cm.sweepToQuota('music-spectrum', 200);
+      expect(swept.deletedFiles).toBe(1);
+      expect(swept.freedBytes).toBe(100);
+      expect(existsSync(f1)).toBe(false);
+      expect(existsSync(f2)).toBe(true);
+      expect(existsSync(f3)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('masks server hostnames while keeping protocol and port for display privacy', () => {
     expect(maskServerAddress('https://emby.example.com:8920/emby')).toBe('https://***:8920');
     expect(maskServerAddress('http://192.168.1.50:8096')).toBe('http://***:8096');

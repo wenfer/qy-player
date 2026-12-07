@@ -46,6 +46,28 @@ describe('QYP4-006: server-detector, lan-discovery & server-ping', () => {
     expect(normalizeServerUrl('javascript:alert(1)')).toBeNull();
     expect(determineServerType({ ProductName: 'Emby Server', Version: '4.8.0.0' })).toBe('emby');
     expect(determineServerType({ Version: '10.9.11' })).toBe('jellyfin');
+    expect(determineServerType({ ProductName: 'YiJie', ServerName: 'YiJie', Version: '12.4.0' }, false)).toBe(
+      'jellyfin'
+    );
+    expect(determineServerType({ ProductName: 'YiJie', ServerName: 'YiJie', Version: '12.4.0' }, true)).toBe(
+      'jellyfin'
+    );
+
+    const detectedYiJie = await detectServer('https://yj.192815.xyz:8443', {
+      httpGet: async () => ({
+        Id: 'debd48de03aba2d943473e13242e9c45',
+        ProductName: 'YiJie',
+        ServerName: 'YiJie',
+        Version: '12.4.0',
+      }),
+    });
+    expect(detectedYiJie).toEqual({
+      serverType: 'jellyfin',
+      serverName: 'YiJie',
+      normalizedUrl: 'https://yj.192815.xyz:8443',
+      version: '12.4.0',
+      serverId: 'debd48de03aba2d943473e13242e9c45',
+    });
 
     const detectedEmby = await detectServer('10.0.0.5:8096', {
       httpGet: async (url) => {
@@ -127,5 +149,40 @@ describe('QYP4-006: server-detector, lan-discovery & server-ping', () => {
     } finally {
       db.close();
     }
+  });
+
+  it('rejects public customSubnetPrefix and spoofed public UDP responses', async () => {
+    const publicSocket = new EventEmitter() as unknown as FakeUdpSocket;
+    (publicSocket as unknown as Record<string, unknown>).bind = (_p: number, cb?: () => void) => {
+      cb?.();
+      return publicSocket;
+    };
+    (publicSocket as unknown as Record<string, unknown>).setBroadcast = () => {};
+    (publicSocket as unknown as Record<string, unknown>).send = () => {
+      setTimeout(() => {
+        (publicSocket as unknown as EventEmitter).emit(
+          'message',
+          Buffer.from(JSON.stringify({ Id: 'spoof', Name: 'Evil', Address: 'http://8.8.8.8:8096' })),
+          { address: '8.8.8.8', port: 7359 }
+        );
+      }, 5);
+    };
+    (publicSocket as unknown as Record<string, unknown>).close = () => {};
+
+    const probed: string[] = [];
+    const results = await discoverLanServers({
+      customSubnetPrefix: '8.8.8',
+      udpWindowMs: 30,
+      timeoutMs: 200,
+      createUdpSocket: () => publicSocket as unknown as dgram.Socket,
+      listLocalSubnets: () => [],
+      probeUrl: async (url) => {
+        probed.push(url);
+        return null;
+      },
+    });
+
+    expect(probed.some((u) => u.includes('8.8.8.'))).toBe(false);
+    expect(results).toEqual([]);
   });
 });

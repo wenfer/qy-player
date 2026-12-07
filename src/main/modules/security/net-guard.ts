@@ -65,6 +65,96 @@ export function pickHttpsAgent(urlOrHost: string, pair: HttpsAgentPair): https.A
   return isPrivateHost(host) ? pair.lanAgent : pair.strictAgent;
 }
 
+function getProxyEnvForProtocol(protocol: string, env: NodeJS.ProcessEnv): string {
+  if (protocol === 'https:') {
+    return (env.HTTPS_PROXY || env.https_proxy || '').trim();
+  }
+  if (protocol === 'http:') {
+    return (env.HTTP_PROXY || env.http_proxy || '').trim();
+  }
+  return '';
+}
+
+function matchesNoProxy(hostname: string, env: NodeJS.ProcessEnv): boolean {
+  const raw = (env.NO_PROXY || env.no_proxy || '').trim();
+  if (!raw) return false;
+  const host = stripIpv6Brackets(hostname.toLowerCase());
+  for (const entry of raw.split(',')) {
+    const token = entry.trim().toLowerCase().replace(/:\d+$/, '');
+    if (!token) continue;
+    if (token === '*') return true;
+    const cleanToken = token.startsWith('.') ? token.slice(1) : token;
+    if (!cleanToken) continue;
+    if (host === cleanToken || host.endsWith(`.${cleanToken}`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 为 axios 决定 `proxy` 选项：
+ * - 私网地址直连 (`false`)
+ * - 命中 NO_PROXY 直连 (`false`)
+ * - 环境变量是 axios 不支持的 socks*:// 等非 HTTP(S) 代理或无效代理时返回 `false`，
+ *   避免 follow-redirects 抛出 AssertionError("protocol mismatch")
+ * - 其余情况返回 `undefined` 以沿用系统 HTTP/HTTPS 代理或直连
+ */
+export function resolveAxiosProxy(
+  targetUrl: string,
+  env: NodeJS.ProcessEnv = process.env
+): false | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(targetUrl);
+  } catch {
+    return undefined;
+  }
+  if (isPrivateHost(parsed.hostname)) {
+    return false;
+  }
+  const proxyRaw = getProxyEnvForProtocol(parsed.protocol, env);
+  if (!proxyRaw) {
+    return undefined;
+  }
+  if (matchesNoProxy(parsed.hostname, env)) {
+    return false;
+  }
+  const schemeMatch = proxyRaw.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/);
+  if (!schemeMatch) {
+    return false;
+  }
+  const scheme = `${schemeMatch[1].toLowerCase()}:`;
+  if (scheme === 'http:' || scheme === 'https:') {
+    return undefined;
+  }
+  return false;
+}
+
+const PROXY_ENV_KEYS = [
+  'http_proxy',
+  'HTTP_PROXY',
+  'https_proxy',
+  'HTTPS_PROXY',
+  'all_proxy',
+  'ALL_PROXY',
+] as const;
+
+/**
+ * 清理 mpv / ffmpeg 无法识别的 socks*:// 代理环境变量，避免公网 HTTPS 直链断流。
+ * 保留合法的 http:// / https:// 代理与其他环境变量。
+ */
+export function sanitizeMpvProxyEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const next: NodeJS.ProcessEnv = { ...env };
+  for (const key of PROXY_ENV_KEYS) {
+    const val = next[key];
+    if (typeof val === 'string' && /^\s*socks[45a-z]*:\/\//i.test(val)) {
+      delete next[key];
+    }
+  }
+  return next;
+}
+
 const FORBIDDEN_HOSTNAMES = new Set(['localhost', 'localhost.localdomain', 'ip6-localhost']);
 
 function stripIpv6Brackets(host: string): string {

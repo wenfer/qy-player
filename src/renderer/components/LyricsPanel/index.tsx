@@ -42,28 +42,36 @@ export default function LyricsPanel({
   const [loading, setLoading] = useState(true);
   const addToast = useToastStore((s) => s.addToast);
   const activeRef = useRef<HTMLButtonElement | null>(null);
+  const loadSeqRef = useRef(0);
   const { trackId, serverId, itemId } = source;
   const isServer = Boolean(serverId && itemId);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
-    const request =
-      serverId && itemId
-        ? source.provider === 'subsonic'
-          ? window.electronAPI.getServerLyrics(serverId, itemId, {
-              provider: 'subsonic',
-              artist: source.artist,
-              title: source.title,
-            })
-          : window.electronAPI.getServerLyrics(serverId, itemId)
-        : window.electronAPI.getMusicLyrics(trackId);
-    const res = (await request) as {
-      ok?: boolean;
-      data?: { hasLyrics: boolean; content: string | null };
-    };
-    setContent(res?.data?.content ?? null);
-    setLoading(false);
-  }, [trackId, serverId, itemId]);
+    try {
+      const request =
+        serverId && itemId
+          ? source.provider === 'subsonic'
+            ? window.electronAPI.getServerLyrics(serverId, itemId, {
+                provider: 'subsonic',
+                artist: source.artist,
+                title: source.title,
+              })
+            : window.electronAPI.getServerLyrics(serverId, itemId)
+          : window.electronAPI.getMusicLyrics(trackId);
+      const res = (await request) as {
+        ok?: boolean;
+        data?: { hasLyrics: boolean; content: string | null };
+      };
+      if (seq !== loadSeqRef.current) return;
+      setContent(res?.data?.content ?? null);
+    } catch {
+      if (seq === loadSeqRef.current) setContent(null);
+    } finally {
+      if (seq === loadSeqRef.current) setLoading(false);
+    }
+  }, [trackId, serverId, itemId, source.provider, source.artist, source.title]);
 
   useEffect(() => {
     void load();

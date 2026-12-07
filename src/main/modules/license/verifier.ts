@@ -18,8 +18,16 @@ export const DEFAULT_LICENSE_PUBLIC_KEY_PEM = [
   '-----END PUBLIC KEY-----',
 ].join('\n');
 
+function isProductionBuild(): boolean {
+  if (process.env.VITEST === 'true') return false;
+  if (process.env.NODE_ENV === 'production') return true;
+  const proc = process as NodeJS.Process & { resourcesPath?: string; defaultApp?: boolean };
+  return Boolean(proc.resourcesPath && !proc.defaultApp);
+}
+
 export function resolvePublicKeyPem(override?: string): string {
-  const raw = override?.trim() || process.env.QY_LICENSE_PUBLIC_KEY?.trim();
+  const envKey = isProductionBuild() ? undefined : process.env.QY_LICENSE_PUBLIC_KEY?.trim();
+  const raw = override?.trim() || envKey;
   if (!raw) return DEFAULT_LICENSE_PUBLIC_KEY_PEM;
   return raw.includes('\\n') ? raw.replace(/\\n/g, '\n') : raw;
 }

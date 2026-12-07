@@ -150,6 +150,8 @@ cp "$MPV_BIN" "$STAGING/mpv"
 
 QUEUE=("$MPV_BIN")
 COLLECTED=("$MPV_BIN")
+STAGED_ORIGS=()
+STAGED_FILES=()
 while [ ${#QUEUE[@]} -gt 0 ]; do
   current="${QUEUE[0]}"
   QUEUE=("${QUEUE[@]:1}")
@@ -160,6 +162,8 @@ while [ ${#QUEUE[@]} -gt 0 ]; do
       base="$(basename "$dep")"
       log "收集 $(basename "$dep")"
       cp "$dep" "$STAGING/lib/$base"
+      STAGED_ORIGS+=("$dep")
+      STAGED_FILES+=("$STAGING/lib/$base")
       QUEUE+=("$dep")
     fi
   done < <(collectable_deps "$current")
@@ -170,28 +174,32 @@ log "共收集 ${#COLLECTED[@]} 个文件（含主程序）"
 # 主程序（位于 $STAGING 根）：依赖 → @executable_path/lib/<name>
 deps_of() { otool -L "$1" | tail -n +2 | cut -d'(' -f1 | awk '{print $1}'; }
 
-# 把 $1 的非系统依赖引用改写到 $2（@executable_path/lib 或 @loader_path）。
-# **必须先经 resolve_dep 解析再查收集表**：表里存的是依赖的**真实路径**，而
-# otool 给出的可能是 `@rpath/libavcodec.dylib` 这类间接引用，拿原文去比对永远
-# 不命中——那样收进来的 dylib 会躺在包里没人引用，运行期照旧找不到
+# 把 $1（staged 文件）的非系统依赖引用改写到 $3（@executable_path/lib 或 @loader_path）。
+# **必须以 $2（原始路径）作为 referrer 传给 resolve_dep**：如果把 staging 里的文件
+# 当 referrer，@loader_path/@rpath 会优先命中 staging 目录从而不匹配 COLLECTED 里的
+# 原始路径，导致 install_name_tool 被静默跳过。
 rewrite_refs() {
-  local file="$1" prefix="$2" dep resolved
+  local staged="$1" orig_referrer="$2" prefix="$3" dep resolved
   while IFS= read -r dep; do
     [ -n "$dep" ] || continue
-    resolved="$(resolve_dep "$dep" "$file")"
+    resolved="$(resolve_dep "$dep" "$orig_referrer")"
     [ -n "$resolved" ] || continue
     collected "$resolved" || continue
     [ "$resolved" != "$MPV_BIN" ] || continue
-    install_name_tool -change "$dep" "$prefix/$(basename "$resolved")" "$file"
-  done < <(deps_of "$file")
+    install_name_tool -change "$dep" "$prefix/$(basename "$resolved")" "$staged"
+  done < <(deps_of "$staged")
 }
 
-rewrite_refs "$STAGING/mpv" "@executable_path/lib"
+rewrite_refs "$STAGING/mpv" "$MPV_BIN" "@executable_path/lib"
 
 # 每个 dylib：自身 id → @loader_path/<name>；对其它 dylib 的引用 → @loader_path/<name>
-for dylib in "$STAGING"/lib/*; do
+i=0
+while [ $i -lt ${#STAGED_FILES[@]} ]; do
+  dylib="${STAGED_FILES[$i]}"
+  orig="${STAGED_ORIGS[$i]}"
   install_name_tool -id "@loader_path/$(basename "$dylib")" "$dylib"
-  rewrite_refs "$dylib" "@loader_path"
+  rewrite_refs "$dylib" "$orig" "@loader_path"
+  i=$((i + 1))
 done
 
 # ---- 4. ad-hoc 重签名 ------------------------------------------------------
@@ -200,8 +208,23 @@ for dylib in "$STAGING"/lib/*; do
 done
 codesign -f -s - "$STAGING/mpv" >/dev/null 2>&1 || die "主程序签名失败"
 
-# ---- 5. 冒烟测试（仅 Darwin 可执行） --------------------------------------
+# ---- 5. 静态依赖断言 + 冒烟测试（仅 Darwin 可执行） -------------------------
 if [ "$(uname)" = "Darwin" ]; then
+  bad_refs=""
+  for target in "$STAGING/mpv" "$STAGING"/lib/*; do
+    while IFS= read -r dep; do
+      [ -n "$dep" ] || continue
+      case "$dep" in
+        /opt/homebrew/*|/usr/local/*|@rpath/*)
+          bad_refs="${bad_refs}  $target -> $dep\n"
+          ;;
+      esac
+    done < <(deps_of "$target")
+  done
+  if [ -n "$bad_refs" ]; then
+    printf '[collect-mpv-mac] 发现未改写的外部依赖引用：\n%b' "$bad_refs" >&2
+    die "dylib 引用改写不完整"
+  fi
   smoke_output="$("$STAGING/mpv" --version 2>&1 || true)"
   if ! echo "$smoke_output" | grep -q '^mpv'; then
     echo "$smoke_output" >&2

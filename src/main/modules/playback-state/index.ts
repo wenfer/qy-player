@@ -10,6 +10,7 @@ export interface ProgressSyncPayload {
   isFinished: boolean;
   mediaSourceId?: string;
   playSessionId?: string;
+  serverId?: number;
   /** 连接断开/退出等收尾场景：服务端走 Stopped（位置才能落 UserData）。 */
   final?: boolean;
 }
@@ -58,6 +59,8 @@ export class PlaybackStateManager {
    * 但仍要把进度回传给 Emby/Jellyfin；mpv 音乐由 `isMpvMusicActive()` 判定。
    */
   private isMusic?: () => boolean;
+  private unbindPlayerListeners: (() => void) | null = null;
+  private pendingFinalSync: Promise<void> | null = null;
 
   constructor(
     player: PlayerCore,
@@ -72,49 +75,64 @@ export class PlaybackStateManager {
   }
 
   init(): void {
+    this.unbindPlayerListeners?.();
+
     // Auto-save progress every 10 seconds - frequent enough to capture
     // position accurately, but not so often that it hammers SQLite/HTTP.
     this.saveInterval = setInterval(() => {
       this.saveCurrentProgress();
     }, 10000);
 
-    // Save immediately on pause / resume
-    this.player.on('pause', (paused?: boolean) => {
+    const onPause = (paused?: boolean): void => {
       this.saveCurrentProgress();
       this.emitTraktScrobble(paused === false ? 'start' : 'pause');
-    });
-
-    // Save on playback end (natural EOF only)
-    this.player.on('eof', () => {
+    };
+    const onEof = (): void => {
       this.saveCurrentProgress();
       this.emitTraktScrobble('stop');
-    });
-
-    // Save when MPV disconnects (window closed, process killed).
-    // final=true：服务端走 Stopped——Emby 仅以 Stopped 把位置写入
-    // UserData（实测教训），Progress 只更新会话状态。
-    this.player.on('disconnect', () => {
+    };
+    const onDisconnect = (): void => {
       this.saveCurrentProgress(true);
       this.emitTraktScrobble('stop');
       this.clearCurrentMedia();
-    });
-
-    // Save when MPV crashes/exits
-    this.player.on('crashed', () => {
+    };
+    const onCrashed = (): void => {
       this.saveCurrentProgress(true);
       this.emitTraktScrobble('stop');
       this.clearCurrentMedia();
-    });
+    };
+
+    this.player.on('pause', onPause);
+    this.player.on('eof', onEof);
+    this.player.on('disconnect', onDisconnect);
+    this.player.on('crashed', onCrashed);
+
+    this.unbindPlayerListeners = () => {
+      const target = this.player as unknown as {
+        off?: (ev: string, fn: (...args: any[]) => void) => void;
+        removeListener?: (ev: string, fn: (...args: any[]) => void) => void;
+      };
+      const detach = (target.off ?? target.removeListener)?.bind(this.player);
+      if (!detach) return;
+      detach('pause', onPause);
+      detach('eof', onEof);
+      detach('disconnect', onDisconnect);
+      detach('crashed', onCrashed);
+    };
   }
 
-  destroy(): void {
+  destroy(): Promise<void> {
     // Final save before shutdown
     this.saveCurrentProgress(true);
     this.emitTraktScrobble('stop');
+    this.clearCurrentMedia();
+    this.unbindPlayerListeners?.();
+    this.unbindPlayerListeners = null;
     if (this.saveInterval) {
       clearInterval(this.saveInterval);
       this.saveInterval = null;
     }
+    return this.pendingFinalSync ?? Promise.resolve();
   }
 
   setOnProgressSaved(callback: (payload: ProgressSyncPayload) => void | Promise<void>): void {
@@ -129,9 +147,10 @@ export class PlaybackStateManager {
     if (!this.onTraktScrobble || !this.currentMediaType || !this.currentMediaId) return;
     if (this.isMusic?.()) return;
     const state = this.player.getState();
-    const duration = state.duration;
-    const position = state.currentTime;
-    const progressPercent = duration > 0 ? (position / duration) * 100 : action === 'start' ? 0 : 0;
+    const ready = state.mediaTimeReady !== false;
+    const duration = ready ? state.duration : 0;
+    const position = ready ? state.currentTime : 0;
+    const progressPercent = duration > 0 ? (position / duration) * 100 : 0;
     void Promise.resolve(
       this.onTraktScrobble(action, {
         mediaType: this.currentMediaType,
@@ -171,6 +190,12 @@ export class PlaybackStateManager {
     playSessionId?: string,
     serverId?: number
   ): void {
+    // 切换媒体前先保存旧媒体的收尾进度，再关闭时间轴就绪门禁防串轴污染
+    if (this.currentMediaType && this.currentMediaId) {
+      this.saveProgressNow();
+    }
+    (this.player as { markMediaSwitching?: () => void }).markMediaSwitching?.();
+
     this.currentMediaType = mediaType;
     this.currentMediaId = mediaId;
     this.currentTitle = title || extractTitleFromPath(mediaId);
@@ -249,6 +274,7 @@ export class PlaybackStateManager {
     if (!this.currentMediaType || !this.currentMediaId) return;
 
     const state = this.player.getState();
+    if (state.mediaTimeReady === false) return;
     const position = state.currentTime;
     const duration = state.duration;
     // Finished-ness is position-derived ONLY (plan §12.1): a stream that
@@ -311,16 +337,22 @@ export class PlaybackStateManager {
     // 本地写已被上面的 !music 闸门挡住。webdav/openlist 没有 Jellyfin/Emby 服务器。
     if (duration > 0 && (this.currentMediaType === 'jellyfin' || this.currentMediaType === 'emby')) {
       // Sync progress back to Emby/Jellyfin server
-      this.onProgressSaved?.({
-        mediaType: this.currentMediaType,
-        mediaId: this.currentMediaId,
-        position,
-        duration,
-        isFinished,
-        mediaSourceId: this.currentMediaSourceId ?? undefined,
-        playSessionId: this.currentPlaySessionId ?? undefined,
-        final,
-      });
+      const syncPromise = Promise.resolve(
+        this.onProgressSaved?.({
+          mediaType: this.currentMediaType,
+          mediaId: this.currentMediaId,
+          position,
+          duration,
+          isFinished,
+          mediaSourceId: this.currentMediaSourceId ?? undefined,
+          playSessionId: this.currentPlaySessionId ?? undefined,
+          ...(this.currentServerId !== null ? { serverId: this.currentServerId } : {}),
+          final,
+        })
+      ).catch(() => undefined);
+      if (final) {
+        this.pendingFinalSync = syncPromise;
+      }
     }
   }
 }

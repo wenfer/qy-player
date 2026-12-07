@@ -283,4 +283,51 @@ describe('scan job controller (QYP2-006)', () => {
     expect(sanitized).not.toContain('\n');
     expect(sanitized.length).toBeLessThanOrEqual(300);
   });
+
+  it('waits for in-flight workers to drain before rejecting on error in runBounded', async () => {
+    let active = 0;
+    let drainedBeforeReject = false;
+    await expect(
+      runBounded(
+        [1, 2, 3, 4],
+        2,
+        async (item) => {
+          active += 1;
+          if (item === 1) {
+            await new Promise((r) => setTimeout(r, 5));
+            active -= 1;
+            throw new Error('worker-1 failed');
+          }
+          await new Promise((r) => setTimeout(r, 30));
+          active -= 1;
+          drainedBeforeReject = active === 0;
+        },
+        new AbortController().signal
+      )
+    ).rejects.toThrow('worker-1 failed');
+    expect(active).toBe(0);
+    expect(drainedBeforeReject).toBe(true);
+  });
+
+  it('runs driver.finalize even when discovered entries is empty', async () => {
+    const { repo, sourceId, root } = makeEnv();
+    let finalized = false;
+    const controller = new ScanJobController({
+      repo,
+      adapter: makeAdapter([]),
+      driver: {
+        index: async () => {},
+        enrich: async () => {},
+        finalize: async () => {
+          finalized = true;
+        },
+      },
+      sourceId,
+      root,
+      eventIntervalMs: 10,
+    });
+    const runId = await controller.start();
+    expect(repo.getScanRun(runId)!.status).toBe('completed');
+    expect(finalized).toBe(true);
+  });
 });

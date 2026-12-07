@@ -153,9 +153,15 @@ describe('CompactPlayer (QYP3-035)', () => {
     expect(useMusicPlaybackStore.getState().shuffle).toBe(false);
   });
 
-  it('volume slider writes the store volume', () => {
+  it('volume slider writes the store volume and mute button toggles/restores volume', () => {
     render(<CompactPlayer />);
     fireEvent.change(screen.getByLabelText('音量'), { target: { value: '35' } });
+    expect(useMusicPlaybackStore.getState().volume).toBe(35);
+
+    fireEvent.click(screen.getByLabelText('静音'));
+    expect(useMusicPlaybackStore.getState().volume).toBe(0);
+
+    fireEvent.click(screen.getByLabelText('取消静音'));
     expect(useMusicPlaybackStore.getState().volume).toBe(35);
   });
 

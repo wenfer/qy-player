@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Captions, Download, Loader2, Plus, Search, Trash2 } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
+import Select from '../../components/Select';
 
 interface RemoteSubtitleCandidate {
   Id: string;
@@ -166,16 +167,17 @@ export default function OnlineSubtitlePanel({
           外挂与远程字幕
         </h3>
         <div className="flex items-center gap-2 flex-wrap">
-          <select
-            aria-label="远程字幕语言"
+          <Select
+            ariaLabel="远程字幕语言"
+            size="sm"
             value={lang}
-            onChange={(e) => setLang(e.target.value)}
-            className="bg-secondary text-foreground text-xs rounded-lg px-2 py-1 border border-border focus-ring"
-          >
-            <option value="zho">中文 (zho)</option>
-            <option value="eng">英文 (eng)</option>
-            <option value="jpn">日文 (jpn)</option>
-          </select>
+            onChange={setLang}
+            options={[
+              { value: 'zho', label: '中文' },
+              { value: 'eng', label: '英文' },
+              { value: 'jpn', label: '日文' },
+            ]}
+          />
           <button
             type="button"
             onClick={() => void handleSearchRemote()}

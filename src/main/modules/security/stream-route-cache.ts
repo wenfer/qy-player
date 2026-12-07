@@ -15,11 +15,13 @@ export interface StreamRoute {
   url: string;
   /** 需要注入的认证头（X-Emby-Token / Authorization: Basic）。 */
   headers: Record<string, string>;
+  /** 仅允许公网 HTTP(S)（第三方音源每跳均做 SSRF 与 DNS Pinning 校验）。 */
+  publicOnly?: boolean;
   createdAt: number;
 }
 
 export interface StreamRouteCache {
-  put(id: string, route: { url: string; headers?: Record<string, string> }): void;
+  put(id: string, route: { url: string; headers?: Record<string, string>; publicOnly?: boolean }): void;
   /** 命中即刷新存活时间（滑动 TTL），非消费。 */
   get(id: string): StreamRoute | undefined;
   size(): number;
@@ -57,6 +59,7 @@ export function createStreamRouteCache(options: StreamRouteCacheOptions = {}): S
       entries.set(id, {
         url: route.url,
         headers: route.headers ?? {},
+        ...(route.publicOnly ? { publicOnly: true } : {}),
         createdAt: now(),
       });
     },

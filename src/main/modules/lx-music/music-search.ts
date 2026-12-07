@@ -5,6 +5,11 @@ import type { OnlineMusicItem, LXMusicSourceType } from '../../../shared/types/l
 const MAX_SEARCH_REDIRECTS = 5;
 const MAX_SEARCH_RESPONSE_BYTES = 2 * 1024 * 1024;
 
+function formatInterval(sec: number): string {
+  const s = Math.max(0, Math.floor(sec || 0));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
 function httpGetJson<T>(
   urlStr: string,
   headers: Record<string, string> = {},
@@ -94,15 +99,22 @@ export async function searchNetEase(keyword: string, limit = 20, page = 1): Prom
   });
 
   const songs = data.result?.songs || [];
-  return songs.map((s) => ({
-    id: String(s.id),
-    source: 'wy' as const,
-    name: s.name || '未知歌曲',
-    singer: (s.artists || []).map((a) => a.name).filter(Boolean).join(' / ') || '未知歌手',
-    album: s.album?.name || '未知专辑',
-    duration: Math.round((s.duration || 0) / 1000),
-    pic: s.album?.picUrl,
-  }));
+  return songs.map((s) => {
+    const duration = Math.round((s.duration || 0) / 1000);
+    const albumName = s.album?.name || '未知专辑';
+    return {
+      id: String(s.id),
+      songmid: String(s.id),
+      source: 'wy' as const,
+      name: s.name || '未知歌曲',
+      singer: (s.artists || []).map((a) => a.name).filter(Boolean).join(' / ') || '未知歌手',
+      album: albumName,
+      albumName,
+      interval: formatInterval(duration),
+      duration,
+      pic: s.album?.picUrl,
+    };
+  });
 }
 
 export async function searchTencent(keyword: string, limit = 20, page = 1): Promise<OnlineMusicItem[]> {
@@ -126,18 +138,26 @@ export async function searchTencent(keyword: string, limit = 20, page = 1): Prom
   });
 
   const list = data.data?.song?.list || [];
-  return list.map((s) => ({
-    id: s.songmid || String(s.songid),
-    songmid: s.songmid,
-    source: 'tx' as const,
-    name: s.songname || '未知歌曲',
-    singer: (s.singer || []).map((a) => a.name).filter(Boolean).join(' / ') || '未知歌手',
-    album: s.albumname || '未知专辑',
-    duration: s.interval || 0,
-    pic: s.albummid
-      ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${s.albummid}.jpg`
-      : undefined,
-  }));
+  return list.map((s) => {
+    const songmid = s.songmid || String(s.songid);
+    const duration = s.interval || 0;
+    const albumName = s.albumname || '未知专辑';
+    return {
+      id: songmid,
+      songmid,
+      strMediaMid: songmid,
+      source: 'tx' as const,
+      name: s.songname || '未知歌曲',
+      singer: (s.singer || []).map((a) => a.name).filter(Boolean).join(' / ') || '未知歌手',
+      album: albumName,
+      albumName,
+      interval: formatInterval(duration),
+      duration,
+      pic: s.albummid
+        ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${s.albummid}.jpg`
+        : undefined,
+    };
+  });
 }
 
 export async function searchKuWo(keyword: string, limit = 20, page = 1): Promise<OnlineMusicItem[]> {
@@ -154,17 +174,25 @@ export async function searchKuWo(keyword: string, limit = 20, page = 1): Promise
   }>(url);
 
   const list = data.abslist || [];
-  return list.map((s) => ({
-    id: (s.MUSICRID || '').replace(/^MUSIC_/, ''),
-    source: 'kw' as const,
-    name: s.SONGNAME || '未知歌曲',
-    singer: s.ARTIST || '未知歌手',
-    album: s.ALBUM || '未知专辑',
-    duration: s.DURATION ? Number(s.DURATION) : 0,
-    pic: s.web_albumpic_short
-      ? `https://img4.kuwo.cn/star/albumcover/${s.web_albumpic_short}`
-      : undefined,
-  }));
+  return list.map((s) => {
+    const rid = (s.MUSICRID || '').replace(/^MUSIC_/, '');
+    const duration = s.DURATION ? Number(s.DURATION) : 0;
+    const albumName = s.ALBUM || '未知专辑';
+    return {
+      id: rid,
+      songmid: rid,
+      source: 'kw' as const,
+      name: s.SONGNAME || '未知歌曲',
+      singer: s.ARTIST || '未知歌手',
+      album: albumName,
+      albumName,
+      interval: formatInterval(duration),
+      duration,
+      pic: s.web_albumpic_short
+        ? `https://img4.kuwo.cn/star/albumcover/${s.web_albumpic_short}`
+        : undefined,
+    };
+  });
 }
 
 export async function searchOnlineMusic(

@@ -50,6 +50,8 @@ export async function runBounded<T>(
   let next = 0;
   let active = 0;
   let settled = false;
+  let hasError = false;
+  let firstError: unknown = null;
   await new Promise<void>((resolve, reject) => {
     const settle = (err?: unknown): void => {
       if (settled) return;
@@ -58,7 +60,7 @@ export async function runBounded<T>(
       else resolve();
     };
     const launch = (): void => {
-      if (settled) return;
+      if (settled || hasError) return;
       if (signal.aborted) {
         if (active === 0) settle();
         return;
@@ -69,16 +71,20 @@ export async function runBounded<T>(
         worker(item, signal)
           .then(() => {
             active -= 1;
-            onProgress?.();
-            if (settled) {
-              if (active === 0) settle();
-            } else {
-              launch();
+            if (hasError) {
+              if (active === 0) settle(firstError);
+              return;
             }
+            onProgress?.();
+            launch();
           })
           .catch((err: unknown) => {
             active -= 1;
-            settle(err);
+            if (!hasError) {
+              hasError = true;
+              firstError = err;
+            }
+            if (active === 0) settle(firstError);
           });
       }
       if (next >= items.length && active === 0) settle();
@@ -237,6 +243,11 @@ export class ScanJobController {
           this.emit('enriching', { processed: enriched, total: entries.length });
         }
       );
+    }
+
+    if (this.driver.finalize) {
+      throwIfAborted(this.signal);
+      await this.driver.finalize(this.signal);
     }
   }
 

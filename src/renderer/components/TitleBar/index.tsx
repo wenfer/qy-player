@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { Minus, Maximize2, Minimize2, X } from 'lucide-react';
 import { useCompactModeStore } from '../../stores/compact-mode-store';
 import { useAppModeStore } from '../../stores/app-mode-store';
@@ -142,19 +142,57 @@ const EDGES = Object.keys(EDGE_CLASS) as ResizeEdge[];
  * （渲染层拿不到窗口在屏幕上的位置，只报增量才不会漂）。
  */
 export function WindowResizeHandles() {
+  const cleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cleanupRef.current?.(), []);
+
   const start = (edge: ResizeEdge) => (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
+    cleanupRef.current?.();
     // jsdom 没有 setPointerCapture；真机上捕获后鼠标移出热区也继续收到 move
     event.currentTarget.setPointerCapture?.(event.pointerId);
+
+    let rafId: number | null = null;
+    let pendingDx = 0;
+    let pendingDy = 0;
+
+    const flush = (): void => {
+      rafId = null;
+      if (pendingDx !== 0 || pendingDy !== 0) {
+        const dx = pendingDx;
+        const dy = pendingDy;
+        pendingDx = 0;
+        pendingDy = 0;
+        void window.electronAPI.resizeWindowBy(edge, dx, dy);
+      }
+    };
+
     const move = (e: PointerEvent): void => {
-      void window.electronAPI.resizeWindowBy(edge, e.movementX, e.movementY);
+      if (rafId === null) {
+        void window.electronAPI.resizeWindowBy(edge, e.movementX, e.movementY);
+        rafId = requestAnimationFrame(flush);
+      } else {
+        pendingDx += e.movementX;
+        pendingDy += e.movementY;
+      }
     };
-    const up = (): void => {
+
+    const cleanup = (): void => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      pendingDx = 0;
+      pendingDy = 0;
       window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointerup', cleanup);
+      window.removeEventListener('pointercancel', cleanup);
+      if (cleanupRef.current === cleanup) cleanupRef.current = null;
     };
+
+    cleanupRef.current = cleanup;
     window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    window.addEventListener('pointerup', cleanup);
+    window.addEventListener('pointercancel', cleanup);
   };
 
   // 容器贴顶贴边；右上角让出控制按钮区，确保盲点关闭与最大化/最小化不被遮挡

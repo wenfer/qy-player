@@ -27,6 +27,8 @@ export interface IpcEndpoint {
   cleanup(): void;
 }
 
+let endpointSeq = 0;
+
 export function createIpcEndpoint(
   dir: string,
   namePrefix: string,
@@ -51,7 +53,7 @@ export function createIpcEndpoint(
   };
 
   if (platform === 'win32') {
-    const address = `\\\\.\\pipe\\${namePrefix}-${process.pid}-${Date.now()}`;
+    const address = `\\\\.\\pipe\\${namePrefix}-${process.pid}-${Date.now()}-${++endpointSeq}`;
     const waitUntilReady = (timeoutMs: number, failed?: () => Error | null): Promise<void> =>
       new Promise((resolve, reject) => {
         const poll = setInterval(() => {
@@ -79,7 +81,7 @@ export function createIpcEndpoint(
 
   // unix（linux/darwin）：与历史行为一致——随机文件名 + 预清理 + existsSync 轮询
   // macOS 下 sockaddr_un.sun_path 上限仅 104 字符，时间戳取 base36 压缩长度
-  const address = join(dir, `${namePrefix}-${process.pid}-${Date.now().toString(36)}.sock`);
+  const address = join(dir, `${namePrefix}-${process.pid}-${Date.now().toString(36)}-${(++endpointSeq).toString(36)}.sock`);
   const waitUntilReady = (timeoutMs: number, failed?: () => Error | null): Promise<void> =>
     new Promise((resolve, reject) => {
       const initialErr = failed?.();

@@ -137,10 +137,8 @@ function singleRequest(
     opts.signal?.addEventListener('abort', abortListener, { once: true });
 
     const req: nodeHttp.ClientRequest = transport.request(options, (res) => {
-      clearTimeout(timer);
-      opts.signal?.removeEventListener('abort', abortListener);
-      // Small bodies (PROPFIND/redirects) are buffered with a cap; large
-      // media streams are passed through with byte counting by the caller.
+      // Small bodies (PROPFIND/redirects) are buffered with a cap; keep the
+      // deadline timer & abort listener active until the response body finishes.
       if (init.method === 'PROPFIND' || REDIRECT_STATUSES.has(res.statusCode ?? 0)) {
         const chunks: Buffer[] = [];
         let bytes = 0;
@@ -153,6 +151,8 @@ function singleRequest(
           chunks.push(chunk);
         });
         res.on('end', () => {
+          clearTimeout(timer);
+          opts.signal?.removeEventListener('abort', abortListener);
           settle(undefined, {
             status: res.statusCode ?? 0,
             headers: res.headers,
@@ -161,13 +161,13 @@ function singleRequest(
           });
         });
         res.on('error', (err: Error) => {
-          // Response-stream failures must not leak the deadline timer or
-          // the abort listener (the response already consumed both).
           clearTimeout(timer);
           opts.signal?.removeEventListener('abort', abortListener);
           settle(err);
         });
       } else {
+        clearTimeout(timer);
+        opts.signal?.removeEventListener('abort', abortListener);
         settle(undefined, { status: res.statusCode ?? 0, headers: res.headers, stream: res });
       }
     });
@@ -184,35 +184,34 @@ function singleRequest(
 
 /** PROPFIND multistatus parsing — namespace-tolerant, strictly bounded. */
 export function parseMultistatus(rawXml: string, base: ParsedWebDavBase, maxEntries: number): WebDavEntry[] {
-  // Predefined-entity decoding is part of the parser contract so every
-  // caller (tests included) sees the same normalization.
-  const xml = decodeEntitiesMinimal(rawXml);
-  if (/<!(?:[\w-]+:)?DOCTYPE/i.test(xml)) {
+  // 先在原始 XML 上校验 DOCTYPE/未知实体并匹配标签边界，最后仅对提取出的文本值
+  // 解码实体——防止文件名含 `&lt;/d:response&gt;` 时提前解码造成标签注入。
+  if (/<!(?:[\w-]+:)?DOCTYPE/i.test(rawXml)) {
     throw new WebDavError('PROPFIND 响应包含 DOCTYPE，已拒绝');
   }
-  if (/&(?!amp;|lt;|gt;|quot;|apos;|#)/.test(xml)) {
+  if (/&(?!amp;|lt;|gt;|quot;|apos;|#)/.test(rawXml)) {
     // Entities are never resolved (no parser); any non-predefined entity is
     // treated as hostile input rather than expanded.
     throw new WebDavError('PROPFIND 响应包含未支持实体，已拒绝');
   }
   const entries: WebDavEntry[] = [];
   const blockRe = /<(?:[\w-]+:)?response\b[\s\S]*?<\/(?:[\w-]+:)?response>/gi;
-  for (const block of xml.matchAll(blockRe)) {
+  for (const block of rawXml.matchAll(blockRe)) {
     if (entries.length >= maxEntries) {
       throw new WebDavError(`目录条目超过 ${maxEntries} 上限`);
     }
     const text = block[0];
     const hrefMatch = text.match(/<(?:[\w-]+:)?href[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?href>/i);
     if (!hrefMatch) continue;
-    const href = hrefMatch[1].trim();
+    const href = decodeEntitiesMinimal(hrefMatch[1]).trim();
     const isDirectory = /<(?:[\w-]+:)?collection\b[\s\S]*?\/(?:[\w-]+:)?collection>/i.test(text) ||
       /<(?:[\w-]+:)?collection\s*\/?>/i.test(text);
     const sizeRaw = text.match(/<(?:[\w-]+:)?getcontentlength[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?getcontentlength>/i);
-    const size = sizeRaw ? Number.parseInt(sizeRaw[1].trim(), 10) : undefined;
+    const size = sizeRaw ? Number.parseInt(decodeEntitiesMinimal(sizeRaw[1]).trim(), 10) : undefined;
     const modified = text.match(/<(?:[\w-]+:)?getlastmodified[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?getlastmodified>/i);
     let mtime: number | undefined;
     if (modified) {
-      const parsed = Date.parse(modified[1].trim());
+      const parsed = Date.parse(decodeEntitiesMinimal(modified[1]).trim());
       if (Number.isFinite(parsed)) mtime = parsed;
     }
     const etag = text.match(/<(?:[\w-]+:)?getetag[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?getetag>/i);
@@ -221,7 +220,7 @@ export function parseMultistatus(rawXml: string, base: ParsedWebDavBase, maxEntr
       isDirectory,
       ...(size !== undefined && Number.isFinite(size) ? { size } : {}),
       ...(mtime !== undefined ? { mtime } : {}),
-      ...(etag ? { etag: etag[1].trim().replace(/^&quot;|"&quot;|^"|\"$/g, '') } : {}),
+      ...(etag ? { etag: decodeEntitiesMinimal(etag[1]).trim().replace(/^"|"$|'/g, '') } : {}),
     });
   }
   return entries;

@@ -15,7 +15,7 @@ import { bandIndexForHz } from '../../../src/main/modules/music-spectrum/pcm-fft
  */
 
 const ffmpeg = spawnSync('which', ['ffmpeg']).status === 0;
-const suite = ffmpeg ? describe : describe.skip;
+const suite = describe.skipIf(!ffmpeg);
 
 let dir = '';
 let input = '';

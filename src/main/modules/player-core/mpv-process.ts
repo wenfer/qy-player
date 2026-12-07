@@ -2,11 +2,12 @@ import { spawn, ChildProcess } from 'child_process';
 import { EventEmitter } from 'events';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { mkdirSync, existsSync } from 'fs';
+import { mkdirSync, existsSync, chmodSync } from 'fs';
 import { getGeneratedConfPath } from '../ui-shell/mpv-bindings';
 import { resolveMpvBinary } from '../platform/binary-locator';
 import { resolveResourcePath } from '../platform/resource-path';
 import { createIpcEndpoint, type IpcEndpoint } from '../platform/ipc-endpoint';
+import { sanitizeMpvProxyEnv } from '../security/net-guard';
 
 export interface MpvOptions {
   extraArgs?: string[];
@@ -21,9 +22,23 @@ export class MpvProcessManager extends EventEmitter {
 
   constructor() {
     super();
-    this.sockDir = join(tmpdir(), 'qy-player');
+    if (process.platform === 'win32') {
+      this.sockDir = join(tmpdir(), 'qy-player');
+    } else {
+      const xdg = process.env.XDG_RUNTIME_DIR?.trim();
+      const xdgCandidate = xdg ? join(xdg, 'qy-player') : '';
+      const uid = typeof process.getuid === 'function' ? String(process.getuid()) : 'user';
+      this.sockDir = xdgCandidate && xdgCandidate.length < 60 ? xdgCandidate : join(tmpdir(), `qy-player-${uid}`);
+    }
     if (!existsSync(this.sockDir)) {
-      mkdirSync(this.sockDir, { recursive: true });
+      mkdirSync(this.sockDir, { recursive: true, mode: 0o700 });
+    }
+    if (process.platform !== 'win32') {
+      try {
+        chmodSync(this.sockDir, 0o700);
+      } catch {
+        // ignore chmod failure on read-only/unowned parent
+      }
     }
     // 地址在 start() 时重新生成（构造期的只作占位）
     this.endpoint = createIpcEndpoint(this.sockDir, 'qy-player-mpv');
@@ -82,7 +97,7 @@ export class MpvProcessManager extends EventEmitter {
     // 收敛在 binary-locator，Linux 行为与历史逐字节一致。
     const mpv = resolveMpvBinary();
     const mpvBinary = mpv.path;
-    const mpvEnv = mpv.env;
+    const mpvEnv = sanitizeMpvProxyEnv(mpv.env);
 
     const args = [
       '--input-ipc-server=' + this.endpoint.address,

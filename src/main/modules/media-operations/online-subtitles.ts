@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
-import { basename, extname, join } from 'node:path';
+import { basename, extname, join, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { createStorage } from '../storage/db';
 import { decodeConfigValue, encodeConfigValue } from '../storage/config-value';
@@ -21,11 +21,19 @@ function configKeyOf(serverType: string, serverId: number, itemId: string): stri
   return `online.subtitles.${sanitizeSegment(serverType)}.${serverId}.${sanitizeSegment(itemId)}`;
 }
 
+function isInsideManagedRoot(targetPath: string, managedRoot?: string): boolean {
+  if (!managedRoot) return true;
+  const root = resolve(managedRoot);
+  const abs = resolve(targetPath);
+  return abs.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
+}
+
 export function listOnlineLocalSubtitles(
   storage: ReturnType<typeof createStorage>,
   serverType: string,
   serverId: number,
-  itemId: string
+  itemId: string,
+  managedRoot?: string
 ): OnlineLocalSubtitleEntry[] {
   const raw = decodeConfigValue(storage.getConfig(configKeyOf(serverType, serverId, itemId)));
   if (!Array.isArray(raw)) return [];
@@ -35,6 +43,7 @@ export function listOnlineLocalSubtitles(
       item !== null &&
       typeof (item as OnlineLocalSubtitleEntry).id === 'string' &&
       typeof (item as OnlineLocalSubtitleEntry).managedPath === 'string' &&
+      isInsideManagedRoot((item as OnlineLocalSubtitleEntry).managedPath, managedRoot) &&
       existsSync((item as OnlineLocalSubtitleEntry).managedPath)
   );
 }
@@ -77,12 +86,17 @@ export function removeOnlineLocalSubtitle(
   serverType: string,
   serverId: number,
   itemId: string,
-  subId: string
+  subId: string,
+  managedRoot?: string
 ): boolean {
   const key = configKeyOf(serverType, serverId, itemId);
-  const existing = listOnlineLocalSubtitles(storage, serverType, serverId, itemId);
-  const target = existing.find((s) => s.id === subId);
-  if (!target) return false;
+  const raw = decodeConfigValue(storage.getConfig(key));
+  const rawEntries = Array.isArray(raw) ? (raw as OnlineLocalSubtitleEntry[]) : [];
+  const target = rawEntries.find((s) => s?.id === subId);
+  if (!target || typeof target.managedPath !== 'string') return false;
+  if (!isInsideManagedRoot(target.managedPath, managedRoot)) {
+    return false;
+  }
   try {
     rmSync(target.managedPath, { force: true });
   } catch {
@@ -90,7 +104,7 @@ export function removeOnlineLocalSubtitle(
   }
   storage.setConfig(
     key,
-    encodeConfigValue(existing.filter((s) => s.id !== subId))
+    encodeConfigValue(rawEntries.filter((s) => s?.id !== subId))
   );
   return true;
 }

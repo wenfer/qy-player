@@ -30,6 +30,8 @@ import AddToPlaylistModal from './AddToPlaylistModal';
 
 type View = 'all' | 'albums' | 'artists' | 'favorites' | 'online' | 'downloads';
 
+const TRACKS_PAGE_SIZE = 200;
+
 export default function MusicPage() {
   const addToast = useToastStore((s) => s.addToast);
   const playQueue = useMusicPlaybackStore((s) => s.playQueue);
@@ -40,6 +42,8 @@ export default function MusicPage() {
   const [artists, setArtists] = useState<MusicArtistRow[] | null>(null);
   const [artistAlbums, setArtistAlbums] = useState<MusicAlbumRow[] | null>(null);
   const [tracks, setTracks] = useState<MusicTrackRow[] | null>(null);
+  const [hasMoreTracks, setHasMoreTracks] = useState(false);
+  const [loadingMoreTracks, setLoadingMoreTracks] = useState(false);
   const [favorites, setFavorites] = useState<MusicTrackRow[] | null>(null);
   const [openAlbum, setOpenAlbum] = useState<{ albumartist: string; album: string } | null>(null);
   const [albumTracks, setAlbumTracks] = useState<MusicTrackRow[] | null>(null);
@@ -109,6 +113,11 @@ export default function MusicPage() {
           ok?: boolean;
         };
         if (res?.ok === false) throw new Error('收藏失败');
+        window.dispatchEvent(
+          new CustomEvent('qy:music-favorite-changed', {
+            detail: { trackId: track.id, isFavorite: next === 1 },
+          })
+        );
       } catch {
         setTracks(prev.tracks);
         setAlbumTracks(prev.albumTracks);
@@ -172,19 +181,69 @@ export default function MusicPage() {
 
   const loadAllTracks = useCallback(async (): Promise<void> => {
     try {
-      const res = (await window.electronAPI.getMusicTracks(0, 200)) as {
+      const res = (await window.electronAPI.getMusicTracks(0, TRACKS_PAGE_SIZE)) as {
         ok: boolean;
         data?: { tracks: MusicTrackRow[] };
       };
-      setTracks(res.ok ? res.data?.tracks ?? [] : null);
+      const fetched = res.ok ? res.data?.tracks ?? [] : null;
+      setTracks(fetched);
+      setHasMoreTracks(Boolean(fetched && fetched.length === TRACKS_PAGE_SIZE));
       setLoadError(res.ok ? null : '加载曲目失败');
       if (!res.ok) addToast('加载曲目失败', 'error');
     } catch {
       setTracks(null);
+      setHasMoreTracks(false);
       setLoadError('加载曲目失败');
       addToast('加载曲目失败', 'error');
     }
   }, [addToast]);
+
+  const loadMoreTracks = useCallback(async (): Promise<void> => {
+    if (!tracks || loadingMoreTracks || !hasMoreTracks) return;
+    setLoadingMoreTracks(true);
+    try {
+      const res = (await window.electronAPI.getMusicTracks(tracks.length, TRACKS_PAGE_SIZE)) as {
+        ok: boolean;
+        data?: { tracks: MusicTrackRow[] };
+      };
+      if (!res.ok) {
+        addToast('加载更多曲目失败', 'error');
+        return;
+      }
+      const more = res.data?.tracks ?? [];
+      setTracks((prev) => {
+        if (!prev) return more;
+        const existingIds = new Set(prev.map((t) => t.id));
+        const appended = more.filter((t) => !existingIds.has(t.id));
+        return [...prev, ...appended];
+      });
+      setHasMoreTracks(more.length === TRACKS_PAGE_SIZE);
+    } catch {
+      addToast('加载更多曲目失败', 'error');
+    } finally {
+      setLoadingMoreTracks(false);
+    }
+  }, [tracks, loadingMoreTracks, hasMoreTracks, addToast]);
+
+  // 同步迷你条/全局快捷键触发的红心收藏变化
+  useEffect(() => {
+    const onFavChanged = (ev: Event): void => {
+      const detail = (ev as CustomEvent<{ trackId?: number; isFavorite?: boolean }>).detail;
+      if (!detail || typeof detail.trackId !== 'number' || typeof detail.isFavorite !== 'boolean') return;
+      const favVal = detail.isFavorite ? 1 : 0;
+      const patch = (list: MusicTrackRow[] | null): MusicTrackRow[] | null =>
+        list ? list.map((t) => (t.id === detail.trackId ? { ...t, favorite: favVal } : t)) : list;
+      setTracks((prev) => patch(prev));
+      setAlbumTracks((prev) => patch(prev));
+      setFavorites((prev) => {
+        if (!prev) return prev;
+        if (favVal === 0) return prev.filter((t) => t.id !== detail.trackId);
+        return patch(prev);
+      });
+    };
+    window.addEventListener('qy:music-favorite-changed', onFavChanged);
+    return () => window.removeEventListener('qy:music-favorite-changed', onFavChanged);
+  }, []);
 
   const loadFavorites = useCallback(async (): Promise<void> => {
     try {
@@ -498,7 +557,9 @@ export default function MusicPage() {
           )}
         </div>
       ) : view === 'artists' ? (
-        artists && artists.length === 0 ? (
+        artists === null ? (
+          <PosterSkeleton count={8} />
+        ) : artists.length === 0 ? (
           <EmptyState
             icon={<User size={32} className="opacity-40" />}
             title="没有歌手"
@@ -506,7 +567,7 @@ export default function MusicPage() {
           />
         ) : (
           <div className="flex flex-wrap gap-2.5">
-            {(artists ?? []).map((artist, i) => (
+            {artists.map((artist, i) => (
               <button
                 key={`${artist.albumartist}-${i}`}
                 type="button"
@@ -541,7 +602,21 @@ export default function MusicPage() {
         ) : tracks.length === 0 ? (
           <EmptyState icon={<ListMusic size={32} className="opacity-40" />} title="没有曲目" />
         ) : (
-          trackList(tracks)
+          <div>
+            {trackList(tracks)}
+            {hasMoreTracks && (
+              <div className="mt-4 flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingMoreTracks}
+                  onClick={() => void loadMoreTracks()}
+                  className="px-4 py-1.5 text-xs rounded-lg border border-border bg-card hover:bg-accent text-foreground disabled:opacity-50 focus-ring"
+                >
+                  {loadingMoreTracks ? '加载中...' : '加载更多'}
+                </button>
+              </div>
+            )}
+          </div>
         )
       ) : favorites === null ? (
         <TrackListSkeleton />

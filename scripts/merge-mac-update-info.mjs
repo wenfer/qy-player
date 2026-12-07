@@ -14,6 +14,8 @@
  *      结果写 stdout（格式与 electron-builder 自己的产物一致）。
  */
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** 去掉 electron-builder 给字符串加的一层引号 */
 function stripQuotes(value) {
@@ -128,6 +130,6 @@ function main(argv) {
 }
 
 // 被 import 时不执行 CLI 部分（测试直接 import 上面的两个函数）
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   process.exitCode = main(process.argv);
 }

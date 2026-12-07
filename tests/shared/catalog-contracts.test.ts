@@ -99,9 +99,10 @@ describe('ActionResult contract', () => {
   });
 
   it('declares the full error code vocabulary', () => {
-    expect([...ERROR_CODES]).toHaveLength(12);
+    expect([...ERROR_CODES]).toHaveLength(13);
     for (const code of [
       'AUTH_REQUIRED',
+      'LICENSE_REQUIRED',
       'RATE_LIMITED',
       'NOT_FOUND',
       'UPSTREAM_CHANGED',
@@ -129,7 +130,7 @@ describe('catalog IPC channels', () => {
     walk(IPC_CHANNELS);
     expect(new Set(all).size).toBe(all.length);
     for (const channel of all) {
-      expect(channel).toMatch(/^[a-z-]+:[a-z-]+$/);
+      expect(channel).toMatch(/^[a-z0-9-]+:[a-z0-9-]+$/);
     }
   });
 

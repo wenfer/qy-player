@@ -740,7 +740,18 @@ mp.observe_property('idle-active', 'bool', function(_, idle)
 	mp.commandv('script-message-to', 'thumbfast', 'clear')
 end)
 mp.observe_property('pause', 'bool', create_state_setter('pause', function() file_end_timer:kill() end))
-mp.observe_property('volume', 'number', create_state_setter('volume'))
+local last_observed_volume = nil
+mp.observe_property('volume', 'number', function(_, value)
+	local prev = last_observed_volume
+	set_state('volume', value)
+	if value ~= nil then
+		last_observed_volume = value
+		if prev ~= nil and value ~= prev then
+			Elements:flash({'volume'})
+		end
+	end
+	request_render()
+end)
 mp.observe_property('volume-max', 'number', create_state_setter('volume_max'))
 mp.observe_property('mute', 'bool', create_state_setter('mute'))
 mp.observe_property('osd-dimensions', 'native', function(name, val)

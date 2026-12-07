@@ -143,6 +143,25 @@ describe('PlaybackQueue (QYP3-010)', () => {
     expect(q.prev()?.id).toBe(1);
   });
 
+  it('prev walks backward along shuffled order instead of sequential index', () => {
+    const q = new PlaybackQueue();
+    q.shuffle = true;
+    const tracks = [makeTrack(1), makeTrack(2), makeTrack(3), makeTrack(4), makeTrack(5)];
+    q.setQueue(tracks, 0);
+    const forward: number[] = [q.current!.id];
+    for (let i = 0; i < 4; i += 1) {
+      const next = q.next();
+      if (next) forward.push(next.id);
+    }
+    expect(forward).toHaveLength(5);
+    const backward: number[] = [q.current!.id];
+    for (let i = 0; i < 4; i += 1) {
+      const prev = q.prev();
+      if (prev) backward.push(prev.id);
+    }
+    expect(backward).toEqual([...forward].reverse());
+  });
+
   it('shuffle: first cycle visits distinct items, wrap never nulls', () => {
     const q = new PlaybackQueue();
     q.shuffle = true;
@@ -689,5 +708,14 @@ describe('WebAudioEngine (QYP3-010)', () => {
     // 旧起播的 rejection 不能沿调用链把"换曲"报成"播放失败"
     await expect(pending).resolves.toBeUndefined();
     expect(audio.src).toBe('qy-file://audio/1/2.mp3');
+  });
+
+  it('next(true) returns false at the tail of a repeat=off queue and true when advancing', async () => {
+    const { engine } = makeEngine();
+    await engine.playQueue([makeTrack(1), makeTrack(2)], 0, 'off', false);
+    expect(await engine.next(true)).toBe(true);
+    expect(engine.queueState.currentTrackId).toBe(2);
+    expect(await engine.next(true)).toBe(false);
+    expect(engine.queueState.currentTrackId).toBe(2);
   });
 });

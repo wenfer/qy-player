@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ChevronLeft,
@@ -47,6 +47,7 @@ export default function RemoteBrowser() {
   const currentDir = searchParams.get('dir') || (remoteProvider === 'webdav-tree' ? '' : '/');
 
   const [entries, setEntries] = useState<RemoteTreeEntry[]>([]);
+  const allEntriesRef = useRef<RemoteTreeEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [playingPath, setPlayingPath] = useState<string | null>(null);
@@ -70,8 +71,10 @@ export default function RemoteBrowser() {
       if (!res?.ok || !res.data) {
         throw new Error(res?.error?.message ?? '加载远程目录失败');
       }
+      allEntriesRef.current = res.data.entries;
       setEntries(res.data.entries);
     } catch (e) {
+      allEntriesRef.current = [];
       setError(e instanceof Error ? e.message : '加载远程目录失败');
       setEntries([]);
     } finally {
@@ -156,7 +159,7 @@ export default function RemoteBrowser() {
         return;
       }
       if (remoteProvider === 'webdav-tree') {
-        setEntries((prev) => prev.filter((it) => it.name.toLowerCase().includes(kw.toLowerCase())));
+        setEntries(allEntriesRef.current.filter((it) => it.name.toLowerCase().includes(kw.toLowerCase())));
         return;
       }
       setSearching(true);

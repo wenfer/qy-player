@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
+import { posix, win32 } from 'node:path';
 import { selectAudioEngine } from '../playback-engine/engine-selector';
 import { getAdapterForSource } from '../catalog/source-service';
 import { getQualityPreset } from '../../../shared/quality-presets';
@@ -162,6 +163,7 @@ export function bindServerById(
 }
 
 // ---------------------------------------------------------------------------
+import { isChineseSubtitleTrack } from '../playback-state/track-preferences';
 // Subtitle injection (QYP2-021, plan §13): sidecar + imported subtitles are
 // attached to the loaded media best-effort; failures never block playback.
 // ---------------------------------------------------------------------------
@@ -173,6 +175,8 @@ export interface SubtitleLookupRepo {
   listSubtitlesByItem(itemId: number): Array<{
     id: number;
     managed_path: string;
+    language?: string | null;
+    title?: string | null;
     is_default: number;
     status: 'ok' | 'missing' | 'corrupt';
   }>;
@@ -188,6 +192,17 @@ export interface SubtitleInjectionPlayer {
  * `<sourceId>:<relativePath>`, local files are the absolute path under a
  * source root. Online (Jellyfin/Emby) media has no catalog item → null.
  */
+function extractRelativePosix(rootPath: string, targetPath: string): string | null {
+  const isWinStyle =
+    /^[a-zA-Z]:[\\/]/.test(rootPath) || /^\\\\/.test(rootPath) || /^[a-zA-Z]:[\\/]/.test(targetPath);
+  const pathImpl = isWinStyle ? win32 : posix;
+  const rel = pathImpl.relative(rootPath, targetPath);
+  if (!rel || rel === '..' || rel.startsWith(`..${pathImpl.sep}`) || pathImpl.isAbsolute(rel)) {
+    return null;
+  }
+  return rel.replace(/\\/g, '/');
+}
+
 export function findCatalogItemId(
   repo: SubtitleLookupRepo,
   mediaType: string | undefined,
@@ -203,9 +218,8 @@ export function findCatalogItemId(
     // tried, not just the first prefix hit.
     for (const source of repo.listSources()) {
       if (source.kind !== 'local') continue;
-      const root = source.root.endsWith('/') ? source.root : `${source.root}/`;
-      if (!mediaId.startsWith(root)) continue;
-      const relative = mediaId.slice(root.length);
+      const relative = extractRelativePosix(source.root, mediaId);
+      if (!relative) continue;
       const found = repo.getFileByPath(source.id, relative)?.item_id;
       if (found !== undefined) return found;
     }
@@ -232,7 +246,12 @@ export async function injectAttachedSubtitles(
       .listSubtitlesByItem(itemId)
       .filter((row) => row.status === 'ok');
     if (rows.length === 0) return;
-    const primary = rows.find((row) => row.is_default === 1) ?? rows[0];
+    const primary =
+      rows.find((row) => row.is_default === 1) ??
+      rows.find((row) =>
+        isChineseSubtitleTrack({ lang: row.language, title: row.title ?? row.managed_path })
+      ) ??
+      rows[0];
     // Per-track isolation: one failing sub-add must not stop the others.
     const attempts: Array<{ path: string; flag: 'select' | 'auto' }> = [
       { path: primary.managed_path, flag: 'select' },
@@ -885,17 +904,18 @@ export async function resolvePlayback(
   const effectiveMode: ResolveMode = preset ? preset.mode : (input.mode ?? 'direct');
   const transcode = effectiveMode === 'transcode';
   const effectiveMaxBitrate = preset?.mode === 'transcode' ? preset.maxBitrate : undefined;
+  const enginePreference = deps.getEnginePreference?.() ?? 'spectrum-first';
   const engine =
     input.engineForce === 'mpv'
       ? ({ engine: 'mpv', reason: 'compat-first' } as const)
-      : details.Type === 'Audio' && audioCodec === null && !transcode
+      : details.Type === 'Audio' && audioCodec === null && !transcode && enginePreference !== 'compat-first'
         ? // 乐观直解：MediaStreams 缺失/异常时不放弃内置引擎
           ({ engine: 'webaudio', reason: 'direct-codec' } as const)
         : selectAudioEngine({
             codec: audioCodec,
             sourceKind: 'server',
             transcode,
-            preference: deps.getEnginePreference?.() ?? 'spectrum-first',
+            preference: enginePreference,
           });
 
   if (details.Type === 'Audio' && effectiveMode === 'direct' && engine.engine === 'webaudio') {

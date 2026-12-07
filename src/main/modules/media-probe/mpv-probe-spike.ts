@@ -400,6 +400,9 @@ export async function runProbeSpike(deps: ProbeDeps): Promise<ProbeResult> {
       return null;
     });
     const ipc = new MpvIpcClient(endpoint.address);
+    ipc.on('error', () => {
+      // 探测进程异常退出由 disconnect/deadline 统一收敛
+    });
     try {
       // connect() resolves on 'connect' and rejects on pre-connect socket
       // errors; the deadline race keeps a hung accept from blocking.
@@ -414,6 +417,7 @@ export async function runProbeSpike(deps: ProbeDeps): Promise<ProbeResult> {
     const disconnected = new Promise<never>((_, reject) => {
       ipc.once('disconnect', () => reject(new ProbeError('UNAVAILABLE', 'mpv IPC 断开（探测进程已退出）')));
     });
+    disconnected.catch(() => {});
     try {
       const versionRaw = await getPropertyAllowingFailure(ipc, 'mpv-version', deadline, [disconnected]);
       const version = typeof versionRaw === 'string' && versionRaw ? versionRaw : 'unknown';

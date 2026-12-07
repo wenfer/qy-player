@@ -1,6 +1,9 @@
 import axios from 'axios';
 import type Database from 'better-sqlite3';
+import { createHttpsAgentPair, pickHttpsAgent, resolveAxiosProxy } from '../security/net-guard';
 import type { SourcePingResult } from '../../../shared/types/discovery';
+
+const pingHttpsAgents = createHttpsAgentPair({ keepAlive: false });
 
 export interface PingTarget {
   key: string;
@@ -25,6 +28,8 @@ export async function measureHttpRtt(
     const res = await axios.get(url, {
       timeout: timeoutMs,
       maxRedirects: 2,
+      httpsAgent: pickHttpsAgent(url, pingHttpsAgents),
+      proxy: resolveAxiosProxy(url),
       validateStatus: (status) => status >= 200 && status < 500,
     });
     const rttMs = Math.max(1, Math.round(performance.now() - started));

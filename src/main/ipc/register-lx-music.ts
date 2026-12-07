@@ -1,5 +1,6 @@
 import { ipcMain, type BrowserWindow } from 'electron';
 import { randomUUID } from 'crypto';
+import { resolve, sep } from 'node:path';
 import type Database from 'better-sqlite3';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
 import { err, ok } from '../../shared/types';
@@ -102,6 +103,7 @@ export function registerLxMusicHandlers(deps: RegisterLxMusicDeps): () => void {
         streamRoutes.put(opaqueId, {
           url: resolved.url,
           headers: resolved.headers,
+          publicOnly: true,
         });
         return ok({
           url: `qy-stream://audio/${opaqueId}`,
@@ -141,11 +143,16 @@ export function registerLxMusicHandlers(deps: RegisterLxMusicDeps): () => void {
   ipcMain.handle(IPC_CHANNELS.LX_MUSIC.SHOW_IN_FOLDER, async (_event, filePath: string) => {
     const { shell } = await import('electron');
     const { existsSync } = await import('node:fs');
-    if (typeof filePath === 'string' && filePath.trim() && existsSync(filePath)) {
-      shell.showItemInFolder(filePath);
-      return ok({ shown: true });
+    const downloadDir = resolve(musicDownloader.getDownloadDir());
+    if (typeof filePath === 'string' && filePath.trim()) {
+      const target = resolve(filePath);
+      const inside = target.startsWith(downloadDir.endsWith(sep) ? downloadDir : `${downloadDir}${sep}`);
+      if (inside && existsSync(target)) {
+        shell.showItemInFolder(target);
+        return ok({ shown: true });
+      }
     }
-    await shell.openPath(musicDownloader.getDownloadDir());
+    await shell.openPath(downloadDir);
     return ok({ shown: false });
   });
 

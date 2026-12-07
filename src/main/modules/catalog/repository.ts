@@ -831,26 +831,22 @@ export function createCatalogRepository(db: Database.Database) {
       })();
     },
 
-    /** 重排：把 position=from 的项移动到 to（其余顺移）。 */
+    /** 重排：把 position=from 的项移动到 to（其余顺移，两阶段负索引防 UNIQUE 约束冲突）。 */
     reorderPlaylistItem(playlistId: number, from: number, to: number): boolean {
       if (from === to || from < 0 || to < 0) return false;
-      const row = db
-        .prepare('SELECT id FROM playlist_items WHERE playlist_id = ? AND position = ?')
-        .get(playlistId, from) as { id: number } | undefined;
-      if (!row) return false;
-      const count = (db.prepare('SELECT COUNT(*) c FROM playlist_items WHERE playlist_id = ?').get(playlistId) as { c: number }).c;
-      if (to >= count) return false;
-      db.transaction(() => {
-        db.prepare('UPDATE playlist_items SET position = -1 WHERE id = ?').run(row.id);
-        if (from < to) {
-          db.prepare('UPDATE playlist_items SET position = position - 1 WHERE playlist_id = ? AND position > ? AND position <= ?').run(playlistId, from, to);
-        } else {
-          db.prepare('UPDATE playlist_items SET position = position + 1 WHERE playlist_id = ? AND position >= ? AND position < ?').run(playlistId, to, from);
-        }
-        db.prepare('UPDATE playlist_items SET position = ? WHERE id = ?').run(to, row.id);
+      return db.transaction(() => {
+        const rows = db
+          .prepare('SELECT id FROM playlist_items WHERE playlist_id = ? ORDER BY position ASC')
+          .all(playlistId) as Array<{ id: number }>;
+        if (from >= rows.length || to >= rows.length) return false;
+        const [moved] = rows.splice(from, 1);
+        rows.splice(to, 0, moved);
+        const update = db.prepare('UPDATE playlist_items SET position = ? WHERE id = ?');
+        rows.forEach((r, idx) => update.run(-1 - idx, r.id));
+        rows.forEach((r, idx) => update.run(idx, r.id));
         db.prepare('UPDATE playlists SET updated_at = unixepoch() WHERE id = ?').run(playlistId);
+        return true;
       })();
-      return true;
     },
 
     listMusicTracks(

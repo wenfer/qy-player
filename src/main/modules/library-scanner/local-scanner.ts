@@ -10,6 +10,7 @@ import { parseCue } from './cue-parser';
 import { decodeNfoBuffer, parseNfoXml, NfoParseError } from '../metadata/nfo-parser';
 import { applyNfoMetadata } from '../metadata/metadata-merger';
 import type { MetadataValue, NfoMetadata, ProviderStore } from '../metadata/types';
+import { runBounded } from './job-controller';
 
 /**
  * Local media scanner core (plan §6, QYP2-009).
@@ -591,6 +592,13 @@ export function createLocalScanDriver(deps: {
       }
       await enrichPromise;
     },
+
+    async finalize(signal) {
+      if (!enrichPromise) {
+        enrichPromise = runFinalEnrichment(signal);
+      }
+      await enrichPromise;
+    },
   };
 
   let bufferedDir: string | null = null;
@@ -599,7 +607,7 @@ export function createLocalScanDriver(deps: {
   let enrichPromise: Promise<void> | null = null;
 
   async function runFinalEnrichment(signal: AbortSignal): Promise<void> {
-    finalizeGroups();
+    await finalizeGroups(signal);
     if (purpose === 'music' || !deps.coversDir || !deps.readImage || posterTargets.size === 0) {
       return;
     }
@@ -677,11 +685,11 @@ export function createLocalScanDriver(deps: {
   }
 
   /** End-of-scan finalize: idempotent, runs at most once. */
-  function finalizeGroups(): void {
+  async function finalizeGroups(signal: AbortSignal): Promise<void> {
     if (finalized) return;
     finalized = true;
     flushGroup();
-    processCueFiles();
+    await processCueFiles(signal);
     // 仅视频来源的批次里没有音频路径（QYP3-039），跑清理会把存量音轨
     // 全部误标删除——必须跳过；'all'/'music' 才允许收尾清理音轨。
     if (purpose !== 'video') cleanupMissingMusic();
@@ -707,7 +715,7 @@ export function createLocalScanDriver(deps: {
    * CUE 分轨入库（QYP3-006，strict）：引用的音频文件必须在本次扫描
    * 批次里（按文件名与 seen 集合匹配），缺失即整张跳过并告警。
    */
-  function processCueFiles(): void {
+  async function processCueFiles(signal: AbortSignal): Promise<void> {
     if (cueFiles.length === 0) return;
     // basename → relativePath（CUE 里的 FILE 通常只有文件名）
     const byBasename = new Map<string, string>();
@@ -717,19 +725,23 @@ export function createLocalScanDriver(deps: {
       if (!byBasename.has(lower)) byBasename.set(lower, seenPath);
     }
     const knownLower = new Set([...seen].map((p) => p.toLowerCase()));
-    for (const cueEntry of cueFiles) {
-      void processOneCue(cueEntry, knownLower, byBasename);
-    }
+    await runBounded(
+      cueFiles,
+      4,
+      (cueEntry, sig) => processOneCue(cueEntry, knownLower, byBasename, sig),
+      signal
+    );
   }
 
   async function processOneCue(
     entry: SourceEntry,
     knownLower: ReadonlySet<string>,
-    byBasename: ReadonlyMap<string, string>
+    byBasename: ReadonlyMap<string, string>,
+    signal: AbortSignal
   ): Promise<void> {
     if (!deps.readText) return;
     try {
-      const buf = await deps.readText(entry, new AbortController().signal);
+      const buf = await deps.readText(entry, signal);
       if (!buf) return;
       const cue = parseCue(buf.toString('utf8'));
       if (cue.entries.length === 0) return;

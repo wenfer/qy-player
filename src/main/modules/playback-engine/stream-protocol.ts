@@ -21,12 +21,33 @@
 
 import { protocol } from 'electron';
 import { Agent as HttpAgent, request as httpRequest } from 'node:http';
-import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
+import { request as httpsRequest } from 'node:https';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import { isIP } from 'node:net';
 import type { StreamRouteCache } from '../security/stream-route-cache';
+import { createHttpsAgentPair, pickHttpsAgent, resolveSafePublicTarget } from '../security/net-guard';
 
 const streamHttpAgent = new HttpAgent({ keepAlive: true, maxSockets: 8 });
-const streamHttpsAgent = new HttpsAgent({ keepAlive: true, maxSockets: 8 });
+const streamHttpsAgents = createHttpsAgentPair({ keepAlive: true, maxSockets: 8 });
+const UPSTREAM_HEADER_TIMEOUT_MS = 20_000;
+
+const CROSS_ORIGIN_SENSITIVE_HEADERS = new Set([
+  'authorization',
+  'cookie',
+  'x-emby-token',
+  'x-emby-authorization',
+  'x-mediabrowser-token',
+]);
+
+function stripCrossOriginHeaders(headers: Record<string, string>): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) {
+    if (!CROSS_ORIGIN_SENSITIVE_HEADERS.has(k.toLowerCase())) {
+      next[k] = v;
+    }
+  }
+  return next;
+}
 
 export const STREAM_SCHEME = 'qy-stream';
 const HOST_SEGMENT = 'audio';
@@ -157,6 +178,10 @@ export function createStreamProtocolHandler(deps: StreamProtocolDeps): StreamPro
       // 字节代理必须拿未压缩正文，否则 Content-Length 与实体不再一致
       'accept-encoding': 'identity',
     };
+    if (!headerOf(baseHeaders, 'user-agent')) {
+      baseHeaders['user-agent'] =
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+    }
     const range = headerOf(request.headers ?? {}, 'range');
     if (range) baseHeaders.range = range;
     const accept = headerOf(request.headers ?? {}, 'accept');
@@ -167,22 +192,30 @@ export function createStreamProtocolHandler(deps: StreamProtocolDeps): StreamPro
     let responded = false;
 
     const sendUpstream = (target: URL, headers: Record<string, string>, redirectCount: number): void => {
-      const isHttps = target.protocol === 'https:';
-      const send = isHttps ? httpsRequest : httpRequest;
-      const upstream = send(target, {
-        method: request.method === 'HEAD' ? 'HEAD' : 'GET',
-        headers,
-        agent: isHttps ? streamHttpsAgent : streamHttpAgent,
-      });
-
-      upstream.on('response', (res: IncomingMessage) => {
-        const status = res.statusCode ?? 200;
-        const location = res.headers.location;
-        if ([301, 302, 303, 307, 308].includes(status) && location && redirectCount < MAX_STREAM_REDIRECTS) {
-          res.resume();
-          let nextTarget: URL;
+      void (async () => {
+        let pinnedLookup:
+          | ((
+              hostname: string,
+              opts: unknown,
+              cb: (err: Error | null, address: unknown, family?: number) => void
+            ) => void)
+          | undefined;
+        if (route.publicOnly) {
           try {
-            nextTarget = new URL(location, target);
+            const safe = await resolveSafePublicTarget(target.toString());
+            const cleanHost = target.hostname.replace(/^\[|\]$/g, '');
+            if (safe.pinnedAddress && !isIP(cleanHost)) {
+              const addr = safe.pinnedAddress;
+              const fam = safe.pinnedFamily ?? 4;
+              pinnedLookup = (_h, opts, cb) => {
+                const wantAll = Boolean(opts && typeof opts === 'object' && (opts as { all?: boolean }).all);
+                if (wantAll) {
+                  cb(null, [{ address: addr, family: fam }]);
+                } else {
+                  cb(null, addr, fam);
+                }
+              };
+            }
           } catch {
             if (!responded) {
               responded = true;
@@ -190,51 +223,80 @@ export function createStreamProtocolHandler(deps: StreamProtocolDeps): StreamPro
             }
             return;
           }
-          if (nextTarget.protocol !== 'http:' && nextTarget.protocol !== 'https:') {
-            if (!responded) {
-              responded = true;
-              callback({ error: -2 });
+        }
+
+        const isHttps = target.protocol === 'https:';
+        const send = isHttps ? httpsRequest : httpRequest;
+        const upstream = send(target, {
+          method: request.method === 'HEAD' ? 'HEAD' : 'GET',
+          headers,
+          agent: isHttps ? pickHttpsAgent(target.toString(), streamHttpsAgents) : streamHttpAgent,
+          ...(pinnedLookup ? { lookup: pinnedLookup as never } : {}),
+        });
+
+        const headerTimer = setTimeout(() => {
+          upstream.destroy(new Error('stream upstream response header timeout'));
+        }, UPSTREAM_HEADER_TIMEOUT_MS);
+        headerTimer.unref?.();
+
+        upstream.on('response', (res: IncomingMessage) => {
+          clearTimeout(headerTimer);
+          const status = res.statusCode ?? 200;
+          const location = res.headers.location;
+          if ([301, 302, 303, 307, 308].includes(status) && location && redirectCount < MAX_STREAM_REDIRECTS) {
+            res.resume();
+            let nextTarget: URL;
+            try {
+              nextTarget = new URL(location, target);
+            } catch {
+              if (!responded) {
+                responded = true;
+                callback({ error: -2 });
+              }
+              return;
             }
+            if (nextTarget.protocol !== 'http:' && nextTarget.protocol !== 'https:') {
+              if (!responded) {
+                responded = true;
+                callback({ error: -2 });
+              }
+              return;
+            }
+            const nextHeaders =
+              nextTarget.origin !== target.origin ? stripCrossOriginHeaders(headers) : { ...headers };
+            sendUpstream(nextTarget, nextHeaders, redirectCount + 1);
             return;
           }
-          const nextHeaders = { ...headers };
-          if (nextTarget.origin !== target.origin) {
-            delete nextHeaders.authorization;
-            delete nextHeaders.Authorization;
-            delete nextHeaders.cookie;
-            delete nextHeaders.Cookie;
+
+          if (responded) {
+            res.resume();
+            return;
           }
-          sendUpstream(nextTarget, nextHeaders, redirectCount + 1);
-          return;
-        }
-
-        if (responded) {
-          res.resume();
-          return;
-        }
-        responded = true;
-        // 已交出响应流：此后上游的错误不能再 callback（Electron 只接受一次）
-        res.on('error', () => {
-          // 流中断由 Electron 侧感知；这里仅避免未捕获的 error 事件
+          responded = true;
+          // 已交出响应流：此后上游的错误不能再 callback（Electron 只接受一次）
+          res.on('error', () => {
+            // 流中断由 Electron 侧感知；这里仅避免未捕获的 error 事件
+          });
+          callback({
+            statusCode: status,
+            headers: pickResponseHeaders(res.headers),
+            data: res,
+          });
+          // 客户端中止（换曲/seek/关窗）→ 关闭上游 socket，避免连接与带宽泄漏
+          res.on('close', () => {
+            if (!res.readableEnded) upstream.destroy();
+          });
         });
-        callback({
-          statusCode: status,
-          headers: pickResponseHeaders(res.headers),
-          data: res,
-        });
-        // 客户端中止（换曲/seek/关窗）→ 关闭上游 socket，避免连接与带宽泄漏
-        res.on('close', () => {
-          if (!res.readableEnded) upstream.destroy();
-        });
-      });
 
-      upstream.on('error', () => {
-        if (responded) return;
-        responded = true;
-        callback({ error: -2 });
-      });
+        upstream.on('error', () => {
+          clearTimeout(headerTimer);
+          if (responded) return;
+          responded = true;
+          callback({ error: -2 });
+        });
 
-      upstream.end();
+        upstream.end();
+      })();
     };
 
     sendUpstream(initialTarget, baseHeaders, 0);

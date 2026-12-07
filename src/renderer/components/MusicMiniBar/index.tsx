@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-} from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Disc3,
@@ -15,12 +8,6 @@ import {
   Minimize2,
   Moon,
   Music2,
-  Pause,
-  Play,
-  SkipBack,
-  SkipForward,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -32,7 +19,12 @@ import { useSleepTimerStore, formatRemaining } from '../../stores/sleep-timer-st
 import { useToastStore } from '../../stores/toast-store';
 import { readSetting } from '../../utils/read-setting';
 import { formatDuration } from '../../utils/format';
-import PlayModeButton from '../PlayModeButton';
+import {
+  PlaybackProgressBar,
+  PlaybackTransport,
+  PlaybackVolumeControl,
+  PlayModeButton,
+} from '../PlaybackControls';
 import LyricsPanel from '../LyricsPanel';
 import MusicQueueDrawer from '../MusicQueueDrawer';
 import ImmersiveMusicView from '../ImmersiveMusicView';
@@ -74,9 +66,61 @@ export function resolveMode(setting: string): VisualizerMode | null {
   return 'spectrum';
 }
 
+function MiniBarTimeLabel() {
+  const position = useMusicPlaybackStore((s) => s.position);
+  const duration = useMusicPlaybackStore((s) => s.duration);
+  const fmt = (sec: number): string => formatDuration(sec, { emptyText: '0:00', forceMinutes: true });
+  return (
+    <span className="text-[11px] text-muted-foreground tabular-nums flex-shrink-0">
+      {fmt(position)} / {fmt(duration)}
+    </span>
+  );
+}
+
+function MiniBarLyricsOverlay({ onClose }: { onClose: () => void }) {
+  const current = useMusicPlaybackStore((s) => s.current);
+  const currentSource = useMusicPlaybackStore((s) => s.currentSource);
+  const position = useMusicPlaybackStore((s) => s.position);
+  const seek = useMusicPlaybackStore((s) => s.seek);
+  if (!current || !currentSource) return null;
+  return (
+    <LyricsPanel
+      source={currentSource}
+      title={current.title}
+      position={position}
+      onSeek={seek}
+      onClose={onClose}
+    />
+  );
+}
+
+function SleepTimerBadge() {
+  const active = useSleepTimerStore((s) => s.active);
+  const remainingMs = useSleepTimerStore((s) => s.remainingMs);
+  if (!active) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => void useSleepTimerStore.getState().setMinutes(0)}
+      aria-label="取消睡眠定时"
+      title="点击取消睡眠定时"
+      className="flex-shrink-0 flex items-center gap-1 px-2 h-8 rounded-lg text-[10px] text-primary border border-border hover:bg-accent focus-ring"
+    >
+      <Moon size={12} />
+      {formatRemaining(remainingMs)}
+    </button>
+  );
+}
+
 export default function MusicMiniBar() {
-  const playback = useMusicPlaybackStore();
-  const sleep = useSleepTimerStore();
+  const engine = useMusicPlaybackStore((s) => s.engine);
+  const restored = useMusicPlaybackStore((s) => s.restored);
+  const current = useMusicPlaybackStore((s) => s.current);
+  const isPlaying = useMusicPlaybackStore((s) => s.isPlaying);
+  const errorMessage = useMusicPlaybackStore((s) => s.errorMessage);
+  const getSpectrum = useMusicPlaybackStore((s) => s.getSpectrum);
+  const getWaveform = useMusicPlaybackStore((s) => s.getWaveform);
+  const pause = useMusicPlaybackStore((s) => s.pause);
   const [collapsed, setCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [showLyrics, setShowLyrics] = useState(false);
@@ -88,21 +132,16 @@ export default function MusicMiniBar() {
   // 收藏集合（QYP3-013a）：全局收藏快捷键与迷你条共用同一份状态
   const [favoriteIds, setFavoriteIds] = useState<Set<number>>(new Set());
   const addToast = useToastStore((s) => s.addToast);
-  const lastVolumeRef = useRef<number>(80);
   const lastErrorRef = useRef<string | null>(null);
 
-  if (playback.volume > 0) {
-    lastVolumeRef.current = playback.volume;
-  }
-
   useEffect(() => {
-    if (playback.errorMessage && playback.errorMessage !== lastErrorRef.current) {
-      lastErrorRef.current = playback.errorMessage;
-      addToast(playback.errorMessage, 'error');
-    } else if (!playback.errorMessage) {
+    if (errorMessage && errorMessage !== lastErrorRef.current) {
+      lastErrorRef.current = errorMessage;
+      addToast(errorMessage, 'error');
+    } else if (!errorMessage) {
       lastErrorRef.current = null;
     }
-  }, [playback.errorMessage, addToast]);
+  }, [errorMessage, addToast]);
 
   const loadFavorites = useCallback(async (): Promise<void> => {
     try {
@@ -171,6 +210,12 @@ export default function MusicMiniBar() {
         if (typeof value === 'string') setVisualizer(value);
       })
       .catch(() => undefined);
+    const onVisualizerChanged = (ev: Event) => {
+      const next = (ev as CustomEvent<unknown>).detail;
+      if (typeof next === 'string') setVisualizer(next);
+    };
+    window.addEventListener('qy:visualizer-setting-changed', onVisualizerChanged);
+    return () => window.removeEventListener('qy:visualizer-setting-changed', onVisualizerChanged);
   }, []);
 
   useEffect(() => {
@@ -191,43 +236,6 @@ export default function MusicMiniBar() {
     });
   }, []);
 
-  /**
-   * 进度条单独占一行（QYP3-049）：此前它被夹在播放按钮右边，既窄又无法操作。
-   * 自绘的进度条要自己接键盘：←/→ ±5s（Shift ×30），Home/End 到头尾。
-   */
-  const progressRef = useRef<HTMLDivElement>(null);
-
-  const seekToRatio = useCallback((ratio: number): void => {
-    const s = useMusicPlaybackStore.getState();
-    if (s.duration <= 0) return;
-    s.seek(Math.max(0, Math.min(1, ratio)) * s.duration);
-  }, []);
-
-  const handleProgressClick = useCallback(
-    (e: ReactMouseEvent<HTMLDivElement>): void => {
-      const rect = progressRef.current?.getBoundingClientRect();
-      if (!rect || rect.width === 0) return;
-      seekToRatio((e.clientX - rect.left) / rect.width);
-    },
-    [seekToRatio]
-  );
-
-  const handleProgressKeyDown = useCallback(
-    (e: ReactKeyboardEvent<HTMLDivElement>): void => {
-      const { position, duration } = useMusicPlaybackStore.getState();
-      if (duration <= 0) return;
-      const step = e.shiftKey ? 30 : 5;
-      const clamp = (v: number): number => Math.max(0, Math.min(duration, v));
-      if (e.key === 'ArrowLeft') seekToRatio(clamp(position - step) / duration);
-      else if (e.key === 'ArrowRight') seekToRatio(clamp(position + step) / duration);
-      else if (e.key === 'Home') seekToRatio(0);
-      else if (e.key === 'End') seekToRatio(1);
-      else return;
-      e.preventDefault();
-    },
-    [seekToRatio]
-  );
-
   useEffect(() => {
     setMounted(true);
     // mpv 引擎位置源 + 视频接管时的会话收尾（QYP3-026）
@@ -236,16 +244,9 @@ export default function MusicMiniBar() {
 
   // QYP3-053：恢复态（engine 为 null 但已有上次的曲目与进度）也要显示——
   // 这就是"下次打开保持上次的音乐"的可见形态；点播放才真正起播。
-  if (!mounted || (!playback.engine && !playback.restored) || !playback.current) return null;
+  if (!mounted || (!engine && !restored) || !current) return null;
   // 服务器曲目以服务器为准（不落本地库），收藏只对扫描入库的音轨开放
-  const canFavorite = playback.current.id > 0;
-  // 进度百分比（进度条自己的一行，与频谱互不替代——QYP3-049）
-  const pct =
-    playback.duration > 0
-      ? Math.min(100, Math.max(0, (playback.position / playback.duration) * 100))
-      : 0;
-
-  const fmt = (sec: number): string => formatDuration(sec, { emptyText: '0:00', forceMinutes: true });
+  const canFavorite = current.id > 0;
 
   if (collapsed) {
     return (
@@ -264,15 +265,7 @@ export default function MusicMiniBar() {
 
   return (
     <>
-      {showLyrics && playback.current && playback.currentSource && (
-        <LyricsPanel
-          source={playback.currentSource}
-          title={playback.current.title}
-          position={playback.position}
-          onSeek={playback.seek}
-          onClose={() => setShowLyrics(false)}
-        />
-      )}
+      {showLyrics && <MiniBarLyricsOverlay onClose={() => setShowLyrics(false)} />}
       {showQueue && <MusicQueueDrawer onClose={() => setShowQueue(false)} />}
       {showImmersive && <ImmersiveMusicView onClose={() => setShowImmersive(false)} />}
       <div className="fixed z-40 bg-card border-border px-4 py-3 flex flex-col gap-2 bottom-0 left-0 right-0 border-t">
@@ -282,9 +275,9 @@ export default function MusicMiniBar() {
           return showSpectrum && mode ? (
             <Visualizer
               mode={mode}
-              getSpectrum={playback.getSpectrum}
-              getWaveform={playback.getWaveform}
-              isPlaying={playback.isPlaying}
+              getSpectrum={getSpectrum}
+              getWaveform={getWaveform}
+              isPlaying={isPlaying}
               height={VISUALIZER_HEIGHT}
             />
           ) : null;
@@ -293,117 +286,42 @@ export default function MusicMiniBar() {
         {/* 曲名 + 时间 */}
         <div className="flex items-baseline gap-2 min-w-0">
           <p className="text-sm font-medium truncate min-w-0 flex-1">
-            {playback.current.title}
-            {playback.current.artist ? (
-              <span className="ml-1 text-xs text-muted-foreground">{playback.current.artist}</span>
+            {current.title}
+            {current.artist ? (
+              <span className="ml-1 text-xs text-muted-foreground">{current.artist}</span>
             ) : null}
           </p>
-          <span className="text-[11px] text-muted-foreground tabular-nums flex-shrink-0">
-            {fmt(playback.position)} / {fmt(playback.duration)}
-          </span>
+          <MiniBarTimeLabel />
         </div>
 
-        {/* 进度条：独占一行，可点可键盘（外框 16px 高是为了好点，内轨仍是细条） */}
-        <div
-          role="slider"
-          tabIndex={0}
-          aria-label="播放进度（左右方向键快退快进，Home/End 到头尾）"
-          aria-valuemin={0}
-          aria-valuemax={Math.max(1, Math.round(playback.duration))}
-          aria-valuenow={Math.round(playback.position)}
-          aria-valuetext={`${fmt(playback.position)} / ${fmt(playback.duration)}`}
-          onClick={handleProgressClick}
-          onKeyDown={handleProgressKeyDown}
-          className="h-4 flex items-center cursor-pointer group focus-ring"
-        >
-          <div ref={progressRef} className="relative h-1.5 w-full rounded-full bg-muted">
-            <div
-              className="absolute inset-y-0 left-0 bg-primary rounded-full"
-              style={{ width: `${pct}%` }}
-            />
-            <span
-              className="absolute top-1/2 -translate-y-1/2 h-3 w-3 -ml-1.5 rounded-full bg-primary opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity"
-              style={{ left: `${pct}%` }}
-            />
-          </div>
-        </div>
+        {/* 进度条：独占一行，可点可键盘 */}
+        <PlaybackProgressBar variant="bar" />
 
         <div className="flex items-center gap-1 flex-wrap">
-          <div className="flex items-center gap-1 flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => void playback.prev()}
-              aria-label="上一曲"
-              className={ICON_BTN}
-            >
-              <SkipBack size={16} />
-            </button>
-            {playback.isPlaying ? (
-              <button
-                type="button"
-                onClick={() => playback.pause()}
-                aria-label="暂停音乐"
-                className={PLAY_BTN}
-              >
-                <Pause size={16} fill="currentColor" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                // 恢复态（engine 为 null）没引擎可 resume：从上次位置真正起播
-                onClick={() => {
-                  if (playback.engine) playback.resume();
-                  else void playback.resumeRestored();
-                }}
-                aria-label="继续播放音乐"
-                className={PLAY_BTN}
-              >
-                <Play size={16} fill="currentColor" className="ml-0.5" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => void playback.next()}
-              aria-label="下一曲"
-              className={ICON_BTN}
-            >
-              <SkipForward size={16} />
-            </button>
-          </div>
+          <PlaybackTransport
+            size="md"
+            buttonClassName={ICON_BTN}
+            playButtonClassName={PLAY_BTN}
+            playLabel="继续播放音乐"
+            pauseLabel="暂停音乐"
+          />
 
           <div className="flex items-center gap-1 flex-shrink-0 ml-auto">
-            <div className="flex items-center gap-1 flex-shrink-0 mr-1">
-              <button
-                type="button"
-                onClick={() =>
-                  playback.setVolume(playback.volume === 0 ? Math.max(10, lastVolumeRef.current) : 0)
-                }
-                aria-label={playback.volume === 0 ? '取消静音' : '静音'}
-                title={playback.volume === 0 ? '取消静音' : '静音'}
-                className={ICON_BTN}
-              >
-                {playback.volume === 0 ? <VolumeX size={15} /> : <Volume2 size={15} />}
-              </button>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={1}
-                value={playback.volume}
-                onChange={(e) => playback.setVolume(Number(e.target.value))}
-                aria-label="音量"
-                className="w-16 flex-shrink-0 accent-primary"
-              />
-            </div>
+            <PlaybackVolumeControl
+              buttonClassName={ICON_BTN}
+              iconSize={15}
+              sliderWidthClass="w-16"
+              className="mr-1"
+            />
             <button
               type="button"
-              onClick={() => canFavorite && playback.current && void toggleFavorite(playback.current.id)}
-              aria-label={canFavorite && favoriteIds.has(playback.current.id) ? '取消收藏' : '收藏此曲'}
-              aria-pressed={Boolean(canFavorite && favoriteIds.has(playback.current.id))}
+              onClick={() => canFavorite && current && void toggleFavorite(current.id)}
+              aria-label={canFavorite && favoriteIds.has(current.id) ? '取消收藏' : '收藏此曲'}
+              aria-pressed={Boolean(canFavorite && favoriteIds.has(current.id))}
               disabled={!canFavorite}
               title={canFavorite ? undefined : '服务器曲目不支持收藏'}
               className={`${ICON_BTN} disabled:opacity-40 disabled:cursor-default ${
-                canFavorite && favoriteIds.has(playback.current.id)
+                canFavorite && favoriteIds.has(current.id)
                   ? 'text-primary'
                   : ''
               }`}
@@ -471,22 +389,11 @@ export default function MusicMiniBar() {
             >
               <Minimize2 size={16} />
             </button>
-            {sleep.active && (
-              <button
-                type="button"
-                onClick={() => void sleep.setMinutes(0)}
-                aria-label="取消睡眠定时"
-                title="点击取消睡眠定时"
-                className="flex-shrink-0 flex items-center gap-1 px-2 h-8 rounded-lg text-[10px] text-primary border border-border hover:bg-accent focus-ring"
-              >
-                <Moon size={12} />
-                {formatRemaining(sleep.remainingMs)}
-              </button>
-            )}
+            <SleepTimerBadge />
             <button
               type="button"
               onClick={() => {
-                playback.pause();
+                pause();
                 setCollapsed(true);
               }}
               aria-label="收起音乐控制条"

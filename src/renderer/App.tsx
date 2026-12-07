@@ -1,17 +1,17 @@
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { useEffect, useRef } from 'react';
+import { Suspense, lazy, useEffect, useRef } from 'react';
 import Home from './pages/Home';
-import Detail from './pages/Detail';
-import Settings from './pages/Settings';
-import MediaSources from './pages/MediaSources';
-import MediaSourcesPage from './pages/MediaSources/MediaSourcesPage';
-import DownloadsPage from './pages/Downloads';
-import Local from './pages/Local';
-import MusicPage from './pages/Music';
-import PlaylistsPage from './pages/Playlists';
-import LibraryBrowse from './pages/LibraryBrowse';
-import History from './pages/History';
-import DeskLyrics from './pages/DeskLyrics';
+const Detail = lazy(() => import('./pages/Detail'));
+const Settings = lazy(() => import('./pages/Settings'));
+const MediaSources = lazy(() => import('./pages/MediaSources'));
+const MediaSourcesPage = lazy(() => import('./pages/MediaSources/MediaSourcesPage'));
+const DownloadsPage = lazy(() => import('./pages/Downloads'));
+const Local = lazy(() => import('./pages/Local'));
+const MusicPage = lazy(() => import('./pages/Music'));
+const PlaylistsPage = lazy(() => import('./pages/Playlists'));
+const LibraryBrowse = lazy(() => import('./pages/LibraryBrowse'));
+const History = lazy(() => import('./pages/History'));
+const DeskLyrics = lazy(() => import('./pages/DeskLyrics'));
 import Navigation from './components/Navigation';
 import TitleBar, { WindowResizeHandles } from './components/TitleBar';
 import MusicMiniBar from './components/MusicMiniBar';
@@ -24,7 +24,7 @@ import EpisodeShortcutHost from './components/EpisodeShortcutHost';
 import GlobalSearchModal from './components/GlobalSearchModal';
 import AudioOnlyBanner from './components/AudioOnlyBanner';
 import ShortcutCheatsheetModal from './components/ShortcutCheatsheetModal';
-import RemoteBrowser from './pages/RemoteBrowser';
+const RemoteBrowser = lazy(() => import('./pages/RemoteBrowser'));
 import { useAppModeStore } from './stores/app-mode-store';
 import NextEpisodeCountdown from './components/NextEpisodeCountdown';
 import { useSleepTimerStore } from './stores/sleep-timer-store';
@@ -39,6 +39,7 @@ import { useThemeStore } from './stores/theme-store';
 import { useLicenseStore } from './stores/license-store';
 import { useToastStore } from './stores/toast-store';
 import LicenseModal from './components/LicenseModal';
+import ErrorBoundary from './components/ErrorBoundary';
 
 /**
  * Auto-next host (QYP2-035): the countdown overlay lives app-wide; firing
@@ -157,7 +158,13 @@ function Shell() {
   // 会盖住恢复出来的播放条。
   const musicSession = useMusicPlaybackStore((s) => s.engine !== null || s.restored);
   const isDeskLyrics = window.location.hash.includes('/desk-lyrics');
-  if (isDeskLyrics) return <DeskLyrics />;
+  if (isDeskLyrics) {
+    return (
+      <Suspense fallback={null}>
+        <DeskLyrics />
+      </Suspense>
+    );
+  }
 
   // 精简模式（QYP3-035）：整个窗口只渲染浮窗界面（无边框后仍需一条自绘
   // 标题栏来拖动/还原，QYP3-042）
@@ -188,26 +195,30 @@ function Shell() {
           } ${mode === 'music' && musicSession ? 'pb-40' : ''}`}
         >
           {mode === 'video' && <AudioOnlyBanner />}
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/detail/:type/:serverId/:id" element={<Detail />} />
-            <Route path="/library/:serverId/:viewId" element={<LibraryBrowse />} />
-            <Route path="/browse/:sourceId" element={<LibraryBrowse />} />
-            <Route path="/browse/:sourceId/item/:itemId" element={<LibraryBrowse />} />
-            <Route path="/remote/:provider/:sourceId" element={<RemoteBrowser />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route path="/media-sources" element={<MediaSources />} />
-            {/* 音乐模式媒体库（QYP3-040/041）：只显示音乐来源 */}
-            <Route path="/music-sources" element={<MediaSourcesPage mode="music" />} />
-            <Route path="/search" element={<Navigate to="/" replace />} />
-            <Route path="/local" element={<Local />} />
-            <Route path="/downloads" element={<DownloadsPage />} />
-            <Route path="/music" element={<MusicPage />} />
-            <Route path="/playlists" element={<PlaylistsPage />} />
-            <Route path="/history" element={<History />} />
-            <Route path="/shortcuts" element={<Navigate to="/settings" replace />} />
-            <Route path="/desk-lyrics" element={<DeskLyrics />} />
-          </Routes>
+          <ErrorBoundary scope="page">
+            <Suspense fallback={<div className="flex items-center justify-center py-20 text-xs text-muted-foreground">加载中...</div>}>
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/detail/:type/:serverId/:id" element={<Detail />} />
+                <Route path="/library/:serverId/:viewId" element={<LibraryBrowse />} />
+                <Route path="/browse/:sourceId" element={<LibraryBrowse />} />
+                <Route path="/browse/:sourceId/item/:itemId" element={<LibraryBrowse />} />
+                <Route path="/remote/:provider/:sourceId" element={<RemoteBrowser />} />
+                <Route path="/settings" element={<Settings />} />
+                <Route path="/media-sources" element={<MediaSources />} />
+                {/* 音乐模式媒体库（QYP3-040/041）：只显示音乐来源 */}
+                <Route path="/music-sources" element={<MediaSourcesPage mode="music" />} />
+                <Route path="/search" element={<Navigate to="/" replace />} />
+                <Route path="/local" element={<Local />} />
+                <Route path="/downloads" element={<DownloadsPage />} />
+                <Route path="/music" element={<MusicPage />} />
+                <Route path="/playlists" element={<PlaylistsPage />} />
+                <Route path="/history" element={<History />} />
+                <Route path="/shortcuts" element={<Navigate to="/settings" replace />} />
+                <Route path="/desk-lyrics" element={<DeskLyrics />} />
+              </Routes>
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
       <MusicMiniBar />
@@ -217,7 +228,6 @@ function Shell() {
       <ToastContainer />
       <StartingPlaybackHUD />
       <AutoNextHost />
-      <SleepTimerHost />
       {/* 无边框窗口的缩放热区（QYP3-042） */}
       <WindowResizeHandles />
     </div>
@@ -341,25 +351,34 @@ function MusicCommandHost() {
 function App() {
   // 桌面歌词独立透明窗口无需挂载主窗口 Hosts（避免启动多余监听与状态请求）
   if (window.location.hash.includes('/desk-lyrics')) {
-    return <DeskLyrics />;
+    return (
+      <ErrorBoundary scope="app">
+        <Suspense fallback={null}>
+          <DeskLyrics />
+        </Suspense>
+      </ErrorBoundary>
+    );
   }
   return (
-    <HashRouter
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true } as object}
-    >
-      <CompactModeHost />
-      <WindowProfileHost />
-      <ResourceHost />
-      <ThemeHost />
-      <LicenseHost />
-      <PlayerStateHost />
-      <NowPlayingHost />
-      <MediaSessionHost />
-      <MusicSessionModeHost />
-      <EpisodeShortcutHost />
-      <MusicCommandHost />
-      <Shell />
-    </HashRouter>
+    <ErrorBoundary scope="app">
+      <HashRouter
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true } as object}
+      >
+        <CompactModeHost />
+        <WindowProfileHost />
+        <ResourceHost />
+        <ThemeHost />
+        <LicenseHost />
+        <PlayerStateHost />
+        <NowPlayingHost />
+        <SleepTimerHost />
+        <MediaSessionHost />
+        <MusicSessionModeHost />
+        <EpisodeShortcutHost />
+        <MusicCommandHost />
+        <Shell />
+      </HashRouter>
+    </ErrorBoundary>
   );
 }
 

@@ -188,4 +188,14 @@ describe('MusicSpectrumService (QYP3-050)', () => {
     await vi.waitFor(() => expect(onSettled).toHaveBeenCalled());
     expect(sweep).toHaveBeenCalledTimes(1);
   });
+
+  it('counts pre-existing cache files on disk after restart before checking quota', async () => {
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(join(dir, 'existing.qys'), Buffer.alloc(4096, 1));
+    const sweep = vi.fn();
+    const { service, onSettled } = makeService({ quotaBytes: 4096, sweep });
+    service.setCurrent(job({ mediaId: 'local:1:new.ape', url: '/music/new.ape' }));
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalled());
+    expect(sweep).toHaveBeenCalledTimes(1);
+  });
 });

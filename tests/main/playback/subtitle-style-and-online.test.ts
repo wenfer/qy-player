@@ -88,9 +88,20 @@ describe('QYP4-010: subtitle appearance & online remote/local subtitle attachmen
       expect(count).toBe(1);
       expect(addSubtitle).toHaveBeenCalledWith(res.data.managedPath, 'select');
 
-      expect(removeOnlineLocalSubtitle(storage, 'jellyfin', 1, 'online-99', res.data.id)).toBe(true);
-      expect(listOnlineLocalSubtitles(storage, 'jellyfin', 1, 'online-99')).toEqual([]);
+      expect(removeOnlineLocalSubtitle(storage, 'jellyfin', 1, 'online-99', res.data.id, managedRoot)).toBe(true);
+      expect(listOnlineLocalSubtitles(storage, 'jellyfin', 1, 'online-99', managedRoot)).toEqual([]);
       expect(existsSync(res.data.managedPath)).toBe(false);
+
+      // Poisoned config pointing outside managedRoot must be rejected before rmSync
+      const outsideFile = join(tmpDir, 'keep-important.txt');
+      writeFileSync(outsideFile, 'do-not-delete', 'utf8');
+      storage.setConfig(
+        'online.subtitles.jellyfin.1.online-99',
+        JSON.stringify([{ id: 'evil-1', title: 'evil', format: 'srt', managedPath: outsideFile, addedAt: 1 }])
+      );
+      expect(listOnlineLocalSubtitles(storage, 'jellyfin', 1, 'online-99', managedRoot)).toEqual([]);
+      expect(removeOnlineLocalSubtitle(storage, 'jellyfin', 1, 'online-99', 'evil-1', managedRoot)).toBe(false);
+      expect(existsSync(outsideFile)).toBe(true);
     } finally {
       db.close();
     }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { syncNavigatorMediaSession } from '../../../src/renderer/player/media-session-bridge';
+import { MediaSessionHost, syncNavigatorMediaSession } from '../../../src/renderer/player/media-session-bridge';
 import MusicQueueDrawer from '../../../src/renderer/components/MusicQueueDrawer';
 import ImmersiveMusicView from '../../../src/renderer/components/ImmersiveMusicView';
 import LyricsPanel from '../../../src/renderer/components/LyricsPanel';
@@ -216,5 +216,79 @@ describe('QYP4-021 MediaSession bridge, QueueDrawer, Lyric Seek & Vinyl View', (
 
     fireEvent.click(screen.getByRole('tab', { name: '全屏歌词' }));
     expect(await screen.findByText('第一句歌词')).toBeTruthy();
+  });
+
+  it('reuses unified progress seek, play mode, volume/mute, and restored resume in ImmersiveMusicView', () => {
+    const seekSpy = vi.fn();
+    const resumeRestoredSpy = vi.fn().mockResolvedValue(undefined);
+    useMusicPlaybackStore.setState({
+      engine: null,
+      isPlaying: false,
+      restored: true,
+      volume: 65,
+      seek: seekSpy,
+      resumeRestored: resumeRestoredSpy,
+    });
+
+    render(<ImmersiveMusicView onClose={vi.fn()} />);
+
+    const progress = screen.getByLabelText('播放进度');
+    fireEvent.change(progress, { target: { value: '90' } });
+    fireEvent.mouseUp(progress);
+    expect(seekSpy).toHaveBeenCalledWith(90);
+
+    fireEvent.click(screen.getByLabelText('播放模式'));
+    expect(useMusicPlaybackStore.getState().repeat).toBe('all');
+
+    fireEvent.click(screen.getByLabelText('静音'));
+    expect(useMusicPlaybackStore.getState().volume).toBe(0);
+    fireEvent.click(screen.getByLabelText('取消静音'));
+    expect(useMusicPlaybackStore.getState().volume).toBe(65);
+
+    fireEvent.click(screen.getByLabelText('播放'));
+    expect(resumeRestoredSpy).toHaveBeenCalledOnce();
+  });
+
+  it('does not rebuild MediaMetadata or rebind action handlers on 4Hz position ticks', () => {
+    const { act } = require('@testing-library/react') as typeof import('@testing-library/react');
+    const setActionHandler = vi.fn();
+    const setPositionState = vi.fn();
+    const metadataAssignments: unknown[] = [];
+    const fakeSession = {
+      _metadata: null as unknown,
+      get metadata() {
+        return this._metadata;
+      },
+      set metadata(v: unknown) {
+        this._metadata = v;
+        metadataAssignments.push(v);
+      },
+      playbackState: 'none',
+      setActionHandler,
+      setPositionState,
+    };
+    const origNav = navigator.mediaSession;
+    Object.defineProperty(navigator, 'mediaSession', { configurable: true, value: fakeSession });
+    try {
+      render(<MediaSessionHost />);
+      const initialMetadataSets = metadataAssignments.length;
+      const initialHandlerBinds = setActionHandler.mock.calls.length;
+
+      // Simulate 4Hz playback position ticks within 1 second (no seek jump)
+      act(() => { useMusicPlaybackStore.setState({ position: 12.25 }); });
+      act(() => { useMusicPlaybackStore.setState({ position: 12.5 }); });
+      act(() => { useMusicPlaybackStore.setState({ position: 12.75 }); });
+      act(() => { useMusicPlaybackStore.setState({ position: 13.0 }); });
+
+      expect(metadataAssignments.length).toBe(initialMetadataSets);
+      expect(setActionHandler.mock.calls.length).toBe(initialHandlerBinds);
+
+      // Seek jump (> 2s) updates positionState without rebuilding metadata/handlers
+      act(() => { useMusicPlaybackStore.setState({ position: 60 }); });
+      expect(metadataAssignments.length).toBe(initialMetadataSets);
+      expect(setPositionState).toHaveBeenLastCalledWith({ duration: 269, playbackRate: 1, position: 60 });
+    } finally {
+      Object.defineProperty(navigator, 'mediaSession', { configurable: true, value: origNav });
+    }
   });
 });

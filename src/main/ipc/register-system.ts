@@ -36,7 +36,6 @@ export interface RegisterSystemDeps {
   cacheManager: CacheManager;
   qosMetrics: QosMetricsCollector;
   autoNext: AutoNextController;
-  closeDatabase: () => void;
   getMainWindow?: () => BrowserWindow | null;
 }
 
@@ -50,15 +49,14 @@ export function registerSystemHandlers(deps: RegisterSystemDeps): void {
     cacheManager,
     qosMetrics,
     autoNext,
-    closeDatabase,
     getMainWindow,
   } = deps;
 
   ipcMain.handle(IPC_CHANNELS.LICENSE.GET_STATUS, () => ok(licenseService.getStatus()));
   ipcMain.handle(
     IPC_CHANNELS.LICENSE.ACTIVATE_ONLINE,
-    async (_event, input: { licenseKey?: string; serverUrl?: string }) =>
-      licenseService.activateOnline(input?.licenseKey ?? '', input?.serverUrl)
+    async (_event, input: { licenseKey?: string }) =>
+      licenseService.activateOnline(input?.licenseKey ?? '')
   );
   ipcMain.handle(
     IPC_CHANNELS.LICENSE.ACTIVATE_OFFLINE,
@@ -282,9 +280,5 @@ export function registerSystemHandlers(deps: RegisterSystemDeps): void {
     } catch (e) {
       return err('INTERNAL', e instanceof Error ? e.message : '缓存清理失败');
     }
-  });
-
-  ipcMain.handle('app:quit', () => {
-    closeDatabase();
   });
 }

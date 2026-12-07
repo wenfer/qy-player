@@ -22,6 +22,8 @@ extraResources:
       - "**/*"
       - "!**/*.map"
       - "!uosc/bin/ziggy-*"
+      - "!icon*.png"
+      - "!*.desktop"
 # Electron 二进制来源：
 # - Linux 本地打包脚本用 -c.electronDist=node_modules/electron/dist 指向本地已装
 #   Electron，避免联网下载（国内环境经常卡死）
@@ -68,7 +70,6 @@ deb:
   priority: optional
   depends:
     - mpv
-    - libmpv1
     - libgtk-3-0
     - libnotify4
     - libnss3
@@ -78,14 +79,13 @@ deb:
     - libatspi2.0-0
     - libuuid1
     - libsecret-1-0
-    - libappindicator3-1
+    - libappindicator3-1 | libayatana-appindicator3-1
 
 # RedHat/CentOS/Fedora/openSUSE 专用配置
 rpm:
   packageName: qy-player
   depends:
     - mpv
-    - libmpv
     - gtk3
     - libnotify
     - nss

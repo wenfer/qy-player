@@ -291,3 +291,28 @@ describe('upsert tri-state flags (QYP3-060)', () => {
     expect(repo.getMusicTrack(sourceId, id2)!.has_cover).toBe(0);
   });
 });
+
+describe('playlist reorder (UNIQUE constraint safety)', () => {
+  it('reorders items upward >= 2 positions and downward without UNIQUE violation', () => {
+    const playlistId = repo.createPlaylist('重排测试歌单');
+    repo.addManyToPlaylist(playlistId, ['music:1:10', 'music:1:20', 'music:1:30', 'music:1:40']);
+
+    // Upward >= 2 positions (3 -> 0) previously failed with SQLite UNIQUE constraint
+    expect(repo.reorderPlaylistItem(playlistId, 3, 0)).toBe(true);
+    expect(repo.listPlaylistItems(playlistId).map((i) => [i.position, i.item_ref])).toEqual([
+      [0, 'music:1:40'],
+      [1, 'music:1:10'],
+      [2, 'music:1:20'],
+      [3, 'music:1:30'],
+    ]);
+
+    // Downward (0 -> 3) restores order
+    expect(repo.reorderPlaylistItem(playlistId, 0, 3)).toBe(true);
+    expect(repo.listPlaylistItems(playlistId).map((i) => [i.position, i.item_ref])).toEqual([
+      [0, 'music:1:10'],
+      [1, 'music:1:20'],
+      [2, 'music:1:30'],
+      [3, 'music:1:40'],
+    ]);
+  });
+});

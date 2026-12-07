@@ -241,7 +241,7 @@ export default function PlaybackSettings() {
             <span className="text-xs text-muted-foreground">首选字幕语言</span>
             <div role="radiogroup" aria-label="首选字幕语言" className="flex flex-wrap gap-1.5">
               {([
-                { value: '', label: '自动（默认）' },
+                { value: '', label: '自动（优先中文）' },
                 { value: 'chi,chs,zh-cn,zh-hans,zho,zh', label: '简体中文' },
                 { value: 'cht,zh-tw,zh-hant,chi,zh', label: '繁体中文' },
                 { value: 'eng,en', label: '英语' },

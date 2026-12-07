@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CLEAN_SAMPLES, VIOLATION_SAMPLES, createSampleTree, removeSampleTree } from '../fixtures';
 import type { SampleFile } from '../fixtures';
@@ -96,6 +97,20 @@ describe('quality floor guard (check-quality.mjs)', () => {
       { path: 'tests/src/todo.ts', content: '// TODO: allowed in tests, e.g. pending fixtures\nexport const y = 2;\n', ruleId: '' },
     ]);
     expect(silent).toEqual([]);
+  });
+
+  it('classifies properly when passed subdirectory roots (like CLI default src/tests/scripts)', () => {
+    const root = createSampleTree([
+      { path: 'src/todo.ts', content: '// TODO: forbidden in src\nexport const a = 1;\n', ruleId: 'permanent-todo' },
+      { path: 'src/stub.ts', content: 'export function f() { throw new Error("not implemented"); }\n', ruleId: 'stub-not-implemented' },
+      { path: 'tests/skip.test.ts', content: 'import { it } from "vitest";\nit.skip("x", () => {});\n', ruleId: 'test-skip-only' },
+    ]);
+    trees.push(root);
+    const { violations } = runScan([join(root, 'src'), join(root, 'tests')]);
+    const ruleIds = violations.map((v) => v.ruleId);
+    expect(ruleIds).toContain('permanent-todo');
+    expect(ruleIds).toContain('stub-not-implemented');
+    expect(ruleIds).toContain('test-skip-only');
   });
 
   it('does not flag identifier-shaped TODOs or non-test .skip calls', () => {

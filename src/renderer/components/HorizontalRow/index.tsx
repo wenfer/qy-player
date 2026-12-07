@@ -53,7 +53,11 @@ export default function HorizontalRow({
       <h2 className="text-lg font-semibold tracking-tight mb-3 text-foreground">{title}</h2>
       <div className="flex flex-wrap gap-3" role="list">
         {items.map((item) => (
-          <div key={item.id} className="w-[110px] sm:w-[120px] md:w-[130px]" role="listitem">
+          <div
+            key={`${item.serverType ?? ''}-${item.serverId ?? 0}-${item.id}`}
+            className="w-[110px] sm:w-[120px] md:w-[130px]"
+            role="listitem"
+          >
             <PosterCard
               id={item.id}
               name={item.name}

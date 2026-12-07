@@ -188,7 +188,7 @@ function basePathSegments(base: ParsedWebDavBase): string[] {
  * for building request URLs. Inverse of the adapter's relativePath contract.
  */
 export function relativePathToRequestPath(relativePath: string, base: ParsedWebDavBase): string {
-  if (relativePath.includes('\u0000') || /(?:^|\/)\.\.(?:\/|$)/.test(relativePath) || relativePath.includes('\\\\')) {
+  if (relativePath.includes('\u0000') || /(?:^|\/)\.\.(?:\/|$)/.test(relativePath) || relativePath.includes('\\')) {
     throw new WebDavUrlError('非法相对路径');
   }
   if (relativePath === '') return base.basePath || '/';

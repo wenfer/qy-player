@@ -278,7 +278,7 @@ function create_select_tracklist_type_menu_opener(opts)
 			if opts.type == 'sub' then
 				items[#items + 1] = {
 					title = t('Disabled'),
-					icon = 'subtitles_off',
+					icon = is_disabled and 'subtitles_off' or nil,
 					value = 'no',
 					active = is_disabled,
 				}
@@ -345,7 +345,7 @@ function create_select_tracklist_type_menu_opener(opts)
 					value = track.id,
 					active = track_selected or snd_selected,
 					italic = snd_selected,
-					icon = snd and snd_selected and snd.icon or (opts.type == 'sub' and 'subtitles' or nil),
+					icon = (snd and snd_selected and snd.icon) or (track_selected and 'check' or nil),
 					actions = track.external and track_external_actions or track_actions,
 				}
 

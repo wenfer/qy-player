@@ -111,7 +111,7 @@ export interface MusicPlaybackStore extends MusicPlayingState {
   ) => Promise<void>;
   pause: () => void;
   resume: () => void;
-  next: () => Promise<void>;
+  next: (auto?: boolean) => Promise<void>;
   prev: () => Promise<void>;
   seek: (position: number) => void;
   setVolume: (volume: number) => void;
@@ -171,6 +171,9 @@ let lastReportAt = 0;
 let lastNowPlayingAt = 0;
 /** 播放令牌：新 playQueue 使旧 playCurrent 竞态失效（重复点击防护）。 */
 let playToken = 0;
+/** 歌词与服务器会话代数守卫：切歌后慢回包不覆盖新曲。 */
+let lyricsReqId = 0;
+let serverSessionReqId = 0;
 /**
  * 时长回填哨兵（QYP3-052）：已经报告过真实时长的曲目 id。
  * mpv 在重载/seek 后会重发 duration，没有这个哨兵就会反复写库。
@@ -341,8 +344,13 @@ export function sourceOfTrack(t: MusicTrackInput): MusicSourceRef {
 
 /** 换曲时重新拉取歌词（本地读缓存 / 服务器走端点，失败静默=无词）。 */
 function loadLyricsFor(source: MusicSourceRef | null): void {
+  const reqId = ++lyricsReqId;
   currentLyrics = null;
-  if (!source) return;
+  if (!source) {
+    const st = useMusicPlaybackStore.getState();
+    pushDeskLyrics(st.position, st.isPlaying);
+    return;
+  }
   if (source.provider === 'subsonic' && source.serverId && source.itemId) {
     void window.electronAPI.scrobbleSubsonic?.(source.serverId, source.itemId, false);
   }
@@ -358,11 +366,14 @@ function loadLyricsFor(source: MusicSourceRef | null): void {
       : window.electronAPI.getMusicLyrics(source.trackId);
   void request
     .then((res) => {
+      if (reqId !== lyricsReqId) return;
       const data = (res as { data?: { content?: string | null } })?.data;
       currentLyrics = typeof data?.content === 'string' ? data.content : null;
-      pushDeskLyrics(0, true);
+      const st = useMusicPlaybackStore.getState();
+      pushDeskLyrics(st.position, st.isPlaying);
     })
     .catch(() => {
+      if (reqId !== lyricsReqId) return;
       currentLyrics = null;
     });
 }
@@ -501,7 +512,7 @@ function getEngine(): WebAudioEngine {
           useMusicPlaybackStore.getState().stop();
           return;
         }
-        await useMusicPlaybackStore.getState().next();
+        await useMusicPlaybackStore.getState().next(true);
       })();
     };
     engineSingleton.onPlaying = (isPlaying) => {
@@ -526,6 +537,8 @@ function getEngine(): WebAudioEngine {
           ? (snapshot.find((q) => q.id === trackId) as EngineExtTrack | undefined) ?? null
           : null);
       if (!failed || !failed.musicInput) return;
+      // 在线直连曲由 playDirectOnlineTrack 自身的 catch 走 rawUrl 兜底，避免本地 trackId=0 误触发 fallbackToMpvNow
+      if (failed.mediaId?.startsWith('lx:')) return;
       // 引擎已不在这一首上（用户又点了别的曲）：这次错误属于过去，不再处理
       if (instance.queueState.currentTrackId !== failed.id) return;
       // QYP3-033：FLAC 因内嵌封面非法被 Chromium 拒绝时，先剥离封面
@@ -594,6 +607,7 @@ function getEngine(): WebAudioEngine {
  * playSessionId（Progress/Stopped 必须携带同一 id）。本地曲目清空。
  */
 function beginServerSession(track: EngineExtTrack | null): void {
+  const reqId = ++serverSessionReqId;
   if (!track || !(track.serverId && track.itemId)) {
     serverPlaySessionId = null;
     return;
@@ -613,10 +627,12 @@ function beginServerSession(track: EngineExtTrack | null): void {
       title: track.title,
     })
     .then((res) => {
+      if (reqId !== serverSessionReqId) return;
       const data = (res as { data?: { playSessionId?: string } } | undefined)?.data;
       serverPlaySessionId = typeof data?.playSessionId === 'string' ? data.playSessionId : null;
     })
     .catch(() => {
+      if (reqId !== serverSessionReqId) return;
       serverPlaySessionId = null;
     });
 }
@@ -883,7 +899,7 @@ function fallbackToMpvNow(track: EngineExtTrack): void {
     mpvQueue: !track.serverId && fallbackIdx !== -1 ? snapshot.map((q) => q.musicInput) : [],
     mpvQueueIndex: fallbackIdx,
   });
-  void fallbackToMpv(track);
+  void fallbackToMpv(track, playToken);
 }
 
 /**
@@ -900,7 +916,7 @@ function fallbackToMpvNow(track: EngineExtTrack): void {
  * QYP3-037：解析 ref 按来源分支——服务器曲目走 {provider, serverId, itemId}，
  * 不能再用本地构造（服务器曲目 trackId/sourceId 全是 0）。
  */
-async function fallbackToMpv(track: EngineExtTrack): Promise<void> {
+async function fallbackToMpv(track: EngineExtTrack, token: number): Promise<void> {
   try {
     const ref = track.serverId && track.itemId
       ? {
@@ -916,6 +932,7 @@ async function fallbackToMpv(track: EngineExtTrack): Promise<void> {
       data?: { url: string; startPosition: number; mediaContext?: unknown; streamSessionId?: string };
       error?: { message: string };
     };
+    if (token !== playToken) return;
     if (!resolution.ok || !resolution.data) {
       useMusicPlaybackStore.setState({
         engine: null,
@@ -927,6 +944,7 @@ async function fallbackToMpv(track: EngineExtTrack): Promise<void> {
     engineSingleton?.pause();
     useMusicPlaybackStore.setState({ engine: 'mpv', isPlaying: false });
     const chain = await readAudioChainSettings();
+    if (token !== playToken) return;
     await window.electronAPI.playerLoadFile(
       resolution.data.url,
       resolution.data.startPosition > 0 ? resolution.data.startPosition : undefined,
@@ -938,6 +956,7 @@ async function fallbackToMpv(track: EngineExtTrack): Promise<void> {
       audioChainPayload(chain)
     );
   } catch (e) {
+    if (token !== playToken) return;
     useMusicPlaybackStore.setState({
       engine: null,
       isPlaying: false,
@@ -1054,6 +1073,7 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
         // QYP3-068v：起播时把当前音效链灌进引擎（节点常驻，会话中改也走同一条路）。
         // mpv 分支不用这里——它把整条链塞进 loadfile 的 audioChain，由主进程生成 af
         const startFx = await readAudioFxSettings();
+        if (token !== playToken) return;
         engineInstance.setAudioFx(startFx);
         // 应用当前音量（换曲不重置用户设定的音量）
         engineInstance.setVolume(get().volume / 100);
@@ -1066,6 +1086,7 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
         // 起播 webaudio 前先显式停掉（stop 在主进程同时收尾保存进度）
         if (get().engine === 'mpv') {
           await window.electronAPI.playerControl('stop');
+          if (token !== playToken) return;
         }
         void window.electronAPI.setMusicEngineActive(true); // 媒体键双用途路由
         set({
@@ -1117,6 +1138,7 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
           },
           effectiveStart
         );
+        if (token !== playToken) return;
         loadLyricsFor(sourceOfTrack(start));
       } else {
         // mpv 引擎接管：本地冷门格式（QYP3-011）或服务器音频（QYP3-025）。
@@ -1156,6 +1178,7 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
         });
         // QYP3-012：mpv 引擎同样带 EQ/ReplayGain（设置在主进程消费）
         const chain = await readAudioChainSettings();
+        if (token !== playToken) return;
         await window.electronAPI.playerLoadFile(
           url,
           effectiveStart > 0 ? effectiveStart : undefined,
@@ -1166,10 +1189,12 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
           streamSessionId,
           audioChainPayload(chain),
         );
+        if (token !== playToken) return;
         // 服务器曲目走服务器歌词端点（QYP3-020b），本地读缓存分区
         loadLyricsFor(sourceOfTrack(start));
       }
     } catch (e) {
+      if (token !== playToken) return;
       // 这一首已交给 mpv 兜底：紧随 error 事件而来的 rejection
       // （NotSupportedError）属预期，报错会误导用户以为放不了
       // （QYP3-037 起按队列 id 认领，服务器曲目不能再按恒为 0 的 trackId）
@@ -1211,7 +1236,7 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
     }
   },
 
-  next: async () => {
+  next: async (auto = false) => {
     const s = get();
     if (s.engine === 'webaudio') {
       // 离曲收尾：服务器曲目走 Stopped 落位（是否看完由比率判定），
@@ -1221,7 +1246,13 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
       const engineInstance = engineSingleton;
       if (!engineInstance) return;
       try {
-        await engineInstance.next(false);
+        const advanced = await engineInstance.next(Boolean(auto));
+        if (advanced === false) {
+          set({ isPlaying: false });
+          pushDeskLyrics(get().position, false);
+          void window.electronAPI.setMusicEngineActive(false);
+          return;
+        }
         syncFromEngine(engineInstance);
       } catch {
         // 换曲失败（解码/加载）由 onError → 自救/兜底接管（QYP3-068d）：
@@ -1339,28 +1370,28 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
    * 改用主进程预算好的离线矩阵，按外推后的播放位置取当前帧（零拷贝子视图）。
    */
   getSpectrum: () => {
-    const live = engineSingleton?.getSpectrum();
-    if (live) return live;
-    if (!offlineSpectrum) return null;
     const s = get();
-    if (s.engine !== 'mpv') return null;
+    if (s.engine === 'webaudio') return engineSingleton?.getSpectrum() ?? null;
+    if (s.engine !== 'mpv' || !offlineSpectrum) return null;
     const t = estimatePosition(spectrumAnchor, s.isPlaying, performance.now());
     const { fps, bands, frameCount, data } = offlineSpectrum;
     const index = Math.min(frameCount - 1, Math.max(0, Math.round(t * fps)));
     return data.subarray(index * bands, (index + 1) * bands);
   },
-  getWaveform: () => engineSingleton?.getWaveform() ?? null,
+  getWaveform: () => (get().engine === 'webaudio' ? (engineSingleton?.getWaveform() ?? null) : null),
 
   playServerAt: async (index) => {
     const s = get();
     const track = s.serverQueue[index];
     if (!track) return;
+    const token = ++playToken;
     try {
       const res = (await window.electronAPI.resolvePlayback(refOfTrack(track))) as {
         ok: boolean;
         data?: { url: string; startPosition: number; mediaContext?: unknown; streamSessionId?: string };
         error?: { message: string };
       };
+      if (token !== playToken) return;
       if (!res.ok || !res.data) {
         set({ errorMessage: res.error?.message ?? '解析播放地址失败' });
         return;
@@ -1383,6 +1414,7 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
         currentSource: sourceOfTrack(track),
       });
       const chain = await readAudioChainSettings();
+      if (token !== playToken) return;
       await window.electronAPI.playerLoadFile(
         res.data.url,
         res.data.startPosition > 0 ? res.data.startPosition : undefined,
@@ -1391,10 +1423,12 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
         res.data.streamSessionId,
         audioChainPayload(chain),
       );
+      if (token !== playToken) return;
       // 歌词在起播之后拉取（QYP3-020b）：歌词是非关键路径，任何失败
       // 都不允许影响已经发生的 loadfile
       loadLyricsFor(sourceOfTrack(track));
     } catch (e) {
+      if (token !== playToken) return;
       set({ errorMessage: e instanceof Error ? e.message : '播放失败' });
     }
   },
@@ -1486,26 +1520,42 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
   },
 
   playDirectOnlineTrack: async (track, quality) => {
+    const token = ++playToken;
     if (get().engine === 'mpv') {
       await window.electronAPI.playerControl('stop');
+      if (token !== playToken) return;
     }
     const res = (await window.electronAPI.resolveLxMusicUrl(track.source, track, quality || '320k')) as {
       ok: boolean;
       data?: { url: string; rawUrl?: string; headers?: Record<string, string> };
       error?: { message: string };
     };
+    if (token !== playToken) return;
     if (!res.ok || !res.data?.url) {
       const msg = res.error?.message ?? '获取在线播放链接失败';
       set({ errorMessage: msg });
       throw new Error(msg);
     }
-    void window.electronAPI.setMusicEngineActive(true);
     const engineInstance = getEngine();
     const startFx = await readAudioFxSettings();
+    if (token !== playToken) return;
+    void window.electronAPI.setMusicEngineActive(true);
     engineInstance.setAudioFx(startFx);
     engineInstance.setVolume(get().volume / 100);
     currentLyrics = null;
+    lyricsReqId += 1;
     pushDeskLyrics(0, false);
+
+    const rawUrl = res.data.rawUrl ?? '';
+    const inferredCodec = /\.flac(?:$|[?#])/i.test(rawUrl)
+      ? 'flac'
+      : /\.m4a(?:$|[?#])/i.test(rawUrl)
+        ? 'm4a'
+        : /\.ogg(?:$|[?#])/i.test(rawUrl)
+          ? 'ogg'
+          : /\.wav(?:$|[?#])/i.test(rawUrl)
+            ? 'wav'
+            : 'mp3';
 
     const queueTrack: EngineExtTrack = {
       id: -Date.now(),
@@ -1515,7 +1565,7 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
       albumartist: track.singer,
       duration: track.duration,
       url: res.data.url,
-      codec: 'mp3',
+      codec: inferredCodec,
       trackId: 0,
       sourceId: 0,
       mediaId: `lx:${track.source}:${track.id}`,
@@ -1527,7 +1577,7 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
         albumartist: track.singer,
         duration: track.duration ?? null,
         path: res.data.url,
-        codec: 'mp3',
+        codec: inferredCodec,
       },
     };
 
@@ -1552,15 +1602,59 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
       audioFx: startFx,
     });
 
-    await engineInstance.playQueue([queueTrack], 0, get().repeat, get().shuffle);
+    try {
+      await engineInstance.playQueue([queueTrack], 0, get().repeat, get().shuffle);
+    } catch (directErr) {
+      if (token !== playToken) return;
+      if (rawUrl) {
+        try {
+          engineSingleton?.pause();
+          const chain = await readAudioChainSettings();
+          if (token !== playToken) return;
+          set({
+            engine: 'mpv',
+            current: { ...queueTrack, url: rawUrl },
+            isPlaying: true,
+            errorMessage: null,
+          });
+          const headerStr = res.data.headers
+            ? Object.entries(res.data.headers)
+                .filter(([, v]) => typeof v === 'string' && v.trim() !== '')
+                .map(([k, v]) => `${k.replace(/[\r\n]/g, '')}: ${v.replace(/[\r\n]/g, '')}`)
+                .join('\n') || undefined
+            : undefined;
+          await window.electronAPI.playerLoadFile(
+            rawUrl,
+            0,
+            headerStr,
+            { mediaType: 'music', mediaId: queueTrack.mediaId, title: track.name },
+            undefined,
+            audioChainPayload(chain)
+          );
+          return;
+        } catch (mpvErr) {
+          if (token !== playToken) return;
+          directErr = mpvErr;
+        }
+      }
+      const rawMsg = directErr instanceof Error ? directErr.message : String(directErr || '');
+      const cleanMsg =
+        !rawMsg || rawMsg === 'Error' ? '音频流加载失败，请尝试切换音源或音质' : rawMsg;
+      set({ engine: null, isPlaying: false, errorMessage: cleanMsg });
+      void window.electronAPI.setMusicEngineActive(false);
+      throw new Error(cleanMsg);
+    }
   },
 
   playDownloadedTrack: async (filePath, track) => {
+    const token = ++playToken;
     engineSingleton?.pause();
     currentLyrics = null;
+    lyricsReqId += 1;
     pushDeskLyrics(0, false);
-    void window.electronAPI.setMusicEngineActive(true);
     const chain = await readAudioChainSettings();
+    if (token !== playToken) return;
+    void window.electronAPI.setMusicEngineActive(true);
     set({
       engine: 'mpv',
       current: {
@@ -1599,6 +1693,9 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
   },
 
   stop: () => {
+    playToken += 1;
+    lyricsReqId += 1;
+    serverSessionReqId += 1;
     // 幂等：视频状态事件会高频到达，已无音乐会话时直接返回（不 set）
     if (get().engine === null) return;
     // 音乐会话结束，自救/兜底标记与懒解析记录作废（QYP3-037）
@@ -1664,8 +1761,9 @@ export const useMusicPlaybackStore = create<MusicPlaybackStore>((set, get) => ({
     if (s.engine === 'webaudio' && engineSingleton) {
       const insertIdx = Math.min(s.queueSnapshot.length, Math.max(0, s.queueIndex + 1));
       const isServer = Boolean(track.serverId && track.itemId);
+      const idExists = track.trackId > 0 && s.queueSnapshot.some((t) => t.id === track.trackId);
       const extTrack: EngineExtTrack = {
-        id: track.trackId > 0 ? track.trackId : dynamicEnqueueId--,
+        id: track.trackId > 0 && !idExists ? track.trackId : dynamicEnqueueId--,
         title: track.title,
         artist: track.artist,
         album: null,

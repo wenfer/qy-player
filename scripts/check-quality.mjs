@@ -12,7 +12,7 @@
  * entry there requires human approval (plan.md 16.7).
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { extname, join, relative, resolve, sep } from 'node:path';
+import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCANNABLE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
@@ -91,6 +91,9 @@ export const DEFAULT_IGNORES = [
  * tests/fixtures/src/x.ts stays tests).
  */
 function classify(root, file) {
+  const rootName = basename(root);
+  if (rootName === 'tests') return 'tests';
+  if (rootName === 'src') return 'prod';
   const rel = relative(root, file);
   const firstSegment = rel.split(sep)[0];
   if (firstSegment === 'tests') return 'tests';

@@ -29,7 +29,7 @@ const TABS_BY_MODE: Record<AppMode, Array<{ id: Tab; label: string; icon: typeof
 
 const HINT_BY_MODE: Record<AppMode, string> = {
   video: '播放、外观与存储偏好；媒体库请在「媒体源」页管理。',
-  music: '音乐播放与外观偏好；音源请在「媒体源」页管理。',
+  music: '音乐播放、在线音源（洛雪脚本）与外观偏好；本地与服务器曲库请在「媒体源」页管理。',
 };
 
 export default function Settings() {

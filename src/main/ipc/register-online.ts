@@ -59,12 +59,24 @@ export function getActiveServerClients(
 export function describeNetworkError(e: unknown): string {
   const errObj = e as { code?: string; message?: string };
   const code = errObj?.code || '';
+  const msg = errObj?.message || '';
   if (code === 'ECONNREFUSED') return '连接被拒绝，请确认服务器地址和端口';
-  if (code === 'ETIMEDOUT' || errObj?.message?.includes('timeout')) return '连接超时，请检查网络';
+  if (code === 'ETIMEDOUT' || msg.includes('timeout')) return '连接超时，请检查网络';
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return '无法解析地址，请检查服务器地址';
   if (code === 'ECONNRESET') return '连接被重置';
   if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return '网络不可达，请检查 IP 地址';
-  return errObj?.message ? `连接失败: ${errObj.message}` : '无法连接到服务器';
+  if (
+    code === 'CERT_HAS_EXPIRED' ||
+    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
+    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
+    code === 'ERR_TLS_CERT_ALTNAME_INVALID'
+  ) {
+    return 'TLS 证书校验失败，请检查 HTTPS 证书或域名配置';
+  }
+  if (msg.includes('protocol mismatch')) {
+    return '代理协议不兼容，请检查系统 HTTP/SOCKS 代理配置';
+  }
+  return msg ? `连接失败: ${msg}` : '无法连接到服务器';
 }
 
 export interface RegisterOnlineDeps {

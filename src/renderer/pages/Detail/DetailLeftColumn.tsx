@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Download, Film, Loader2, Play } from 'lucide-react';
+import { ChevronDown, Download, Film, Loader2, Play } from 'lucide-react';
 import { QUALITY_PRESETS, type QualityPresetId } from '../../../shared/quality-presets';
 import type { rankMediaVersions } from '../../../shared/media-version';
 import type { ResumeTarget } from '../../../shared/types/playback';
@@ -98,20 +98,26 @@ export default function DetailLeftColumn({
               </span>
             )}
           </div>
-          <select
-            id="detail-version-select"
-            aria-label="选择片源版本"
-            value={selectedVersion?.spec.id ?? ''}
-            onChange={(e) => onSelectMediaSourceId(e.target.value)}
-            className="w-full bg-secondary text-foreground text-xs rounded-md px-2 py-1.5 border border-border focus-ring cursor-pointer"
-          >
-            {versionRanking.ranked.map((v) => (
-              <option key={v.spec.id} value={v.spec.id}>
-                {v.isRecommended ? '[推荐] ' : ''}
-                {v.spec.name}
-              </option>
-            ))}
-          </select>
+          <div className="relative">
+            <select
+              id="detail-version-select"
+              aria-label="选择片源版本"
+              value={selectedVersion?.spec.id ?? ''}
+              onChange={(e) => onSelectMediaSourceId(e.target.value)}
+              className="appearance-none w-full pr-7 bg-secondary/80 hover:bg-accent/70 transition-colors text-foreground text-xs rounded-lg px-2.5 py-1.5 border border-border focus-ring cursor-pointer"
+            >
+              {versionRanking.ranked.map((v) => (
+                <option key={v.spec.id} value={v.spec.id}>
+                  {v.isRecommended ? '[推荐] ' : ''}
+                  {v.spec.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              size={13}
+              className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground"
+            />
+          </div>
           {selectedVersion && (
             <p className="text-[10px] text-muted-foreground mt-1.5 leading-relaxed break-words">
               {selectedVersion.spec.summary}
@@ -125,45 +131,51 @@ export default function DetailLeftColumn({
           <label htmlFor="detail-quality-select" className="block text-[11px] font-medium text-muted-foreground mb-1.5">
             清晰度 / 转码档位
           </label>
-          <select
-            id="detail-quality-select"
-            aria-label="清晰度档位"
-            value={qualityPreset}
-            onChange={(e) => {
-              const next = e.target.value as QualityPresetId;
-              onChangeQualityPreset(next);
-              if (
-                typeof window.electronAPI?.getMediaContext === 'function' &&
-                typeof window.electronAPI?.setPlaybackQuality === 'function'
-              ) {
-                void (async () => {
-                  try {
-                    const snap = await window.electronAPI.getMediaContext();
-                    const sameMedia =
-                      snap &&
-                      (snap.mediaId === itemId ||
-                        (itemType === 'Series' && snap.seriesName === title));
-                    if (!sameMedia) return;
-                    const res = await window.electronAPI.setPlaybackQuality(next);
-                    if (res && !res.ok) {
-                      addToast(res.error?.message || '切换清晰度失败', 'error');
-                    } else {
-                      addToast('正在切换播放清晰度...', 'info');
+          <div className="relative">
+            <select
+              id="detail-quality-select"
+              aria-label="清晰度档位"
+              value={qualityPreset}
+              onChange={(e) => {
+                const next = e.target.value as QualityPresetId;
+                onChangeQualityPreset(next);
+                if (
+                  typeof window.electronAPI?.getMediaContext === 'function' &&
+                  typeof window.electronAPI?.setPlaybackQuality === 'function'
+                ) {
+                  void (async () => {
+                    try {
+                      const snap = await window.electronAPI.getMediaContext();
+                      const sameMedia =
+                        snap &&
+                        (snap.mediaId === itemId ||
+                          (itemType === 'Series' && snap.seriesName === title));
+                      if (!sameMedia) return;
+                      const res = await window.electronAPI.setPlaybackQuality(next);
+                      if (res && !res.ok) {
+                        addToast(res.error?.message || '切换清晰度失败', 'error');
+                      } else {
+                        addToast('正在切换播放清晰度...', 'info');
+                      }
+                    } catch {
+                      // ignore
                     }
-                  } catch {
-                    // ignore
-                  }
-                })();
-              }
-            }}
-            className="w-full bg-secondary text-foreground text-xs rounded-md px-2 py-1.5 border border-border focus-ring cursor-pointer"
-          >
-            {QUALITY_PRESETS.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {preset.label}
-              </option>
-            ))}
-          </select>
+                  })();
+                }
+              }}
+              className="appearance-none w-full pr-7 bg-secondary/80 hover:bg-accent/70 transition-colors text-foreground text-xs rounded-lg px-2.5 py-1.5 border border-border focus-ring cursor-pointer"
+            >
+              {QUALITY_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              size={13}
+              className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground"
+            />
+          </div>
         </div>
       )}
 

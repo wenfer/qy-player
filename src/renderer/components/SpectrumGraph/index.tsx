@@ -8,6 +8,7 @@ import Visualizer from '../Visualizer';
 
 const BARS = 40;
 const SEGMENTS = 16;
+const NOOP_WAVEFORM = (): Uint8Array | null => null;
 
 interface SpectrumGraphProps {
   engine: 'webaudio' | 'mpv' | null;
@@ -43,7 +44,7 @@ export default function SpectrumGraph({
           <Visualizer
             mode="spectrum"
             getSpectrum={getSpectrum}
-            getWaveform={() => null}
+            getWaveform={NOOP_WAVEFORM}
             isPlaying={isPlaying}
             bars={BARS}
             segments={SEGMENTS}

@@ -1,9 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Activity, Disc3, Mic2, Pause, Play, SkipBack, SkipForward, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, Disc3, Mic2, X } from 'lucide-react';
 import { findCurrentLine, parseLrc } from '../../../main/modules/playback-engine/lrc-parser';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
 import { useResourceStore } from '../../stores/resource-store';
-import { formatDuration } from '../../utils/format';
+import {
+  PlaybackProgressBar,
+  PlaybackTransport,
+  PlaybackVolumeControl,
+  PlayModeButton,
+} from '../PlaybackControls';
 import Visualizer from '../Visualizer';
 
 export type ImmersiveTab = 'vinyl' | 'spectrum' | 'lyrics';
@@ -11,8 +16,6 @@ export type ImmersiveTab = 'vinyl' | 'spectrum' | 'lyrics';
 export interface ImmersiveMusicViewProps {
   onClose: () => void;
 }
-
-const fmt = (sec: number): string => formatDuration(sec, { forceMinutes: true });
 
 /**
  * 沉浸式音乐视图（QYP4-021）：黑胶唱片（高负载自动暂停旋转）、大频谱与全屏可点击跳转歌词。
@@ -23,6 +26,8 @@ export default function ImmersiveMusicView({ onClose }: ImmersiveMusicViewProps)
   const powerSave = useResourceStore((s) => s.powerSave);
   const [tab, setTab] = useState<ImmersiveTab>('vinyl');
   const [lyricsContent, setLyricsContent] = useState<string | null>(null);
+  const [coverBroken, setCoverBroken] = useState(false);
+  const activeLyricRef = useRef<HTMLButtonElement | null>(null);
 
   const source = playback.currentSource;
   const activeCover =
@@ -66,19 +71,27 @@ export default function ImmersiveMusicView({ onClose }: ImmersiveMusicViewProps)
   const lines = parsedLyrics?.lines ?? [];
   const currentLineIdx = lines.length > 0 ? findCurrentLine(lines, playback.position) : -1;
 
+  useEffect(() => {
+    setCoverBroken(false);
+  }, [activeCover]);
+
+  useEffect(() => {
+    if (tab === 'lyrics' && currentLineIdx >= 0) {
+      activeLyricRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    }
+  }, [tab, currentLineIdx]);
+
   // 高系统负载启用节能保护或暂停时，停掉黑胶旋转动画减少重绘开销
   const shouldSpin = playback.isPlaying && !(powerSave && (pressure === 'busy' || pressure === 'critical'));
 
   if (!playback.current) return null;
-
-  const pct = playback.duration > 0 ? Math.min(100, Math.max(0, (playback.position / playback.duration) * 100)) : 0;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="沉浸式音乐视图"
-      className="fixed inset-0 top-9 z-50 bg-background/95 backdrop-blur-md flex flex-col px-6 py-4"
+      className="fixed inset-0 top-9 z-50 bg-background/[0.97] flex flex-col px-6 py-4"
     >
       <div className="flex items-center justify-between gap-3 flex-shrink-0">
         <div role="tablist" aria-label="视图模式" className="flex items-center gap-1.5">
@@ -128,8 +141,13 @@ export default function ImmersiveMusicView({ onClose }: ImmersiveMusicViewProps)
               className="w-56 h-56 sm:w-64 sm:h-64 rounded-full bg-zinc-900 border-[14px] border-zinc-800 shadow-2xl flex items-center justify-center overflow-hidden relative"
             >
               <div className="w-28 h-28 rounded-full overflow-hidden border-2 border-zinc-700 bg-zinc-800 flex items-center justify-center">
-                {activeCover ? (
-                  <img src={activeCover} alt="" className="w-full h-full object-cover" />
+                {activeCover && !coverBroken ? (
+                  <img
+                    src={activeCover}
+                    alt=""
+                    onError={() => setCoverBroken(true)}
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
                   <Disc3 size={40} className="text-zinc-400" />
                 )}
@@ -162,6 +180,7 @@ export default function ImmersiveMusicView({ onClose }: ImmersiveMusicViewProps)
               lines.map((line, i) => (
                 <button
                   key={`${line.time}-${i}`}
+                  ref={i === currentLineIdx ? activeLyricRef : undefined}
                   type="button"
                   onClick={() => playback.seek(line.time)}
                   className={`block w-full py-1.5 px-3 rounded-lg transition-colors focus-ring ${
@@ -186,38 +205,21 @@ export default function ImmersiveMusicView({ onClose }: ImmersiveMusicViewProps)
       </div>
 
       <div className="max-w-xl w-full mx-auto flex flex-col gap-3 flex-shrink-0 pb-2">
-        <div className="flex items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
-          <span>{fmt(playback.position)}</span>
-          <div className="relative h-1.5 flex-1 rounded-full bg-muted overflow-hidden">
-            <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
-          </div>
-          <span>{fmt(playback.duration)}</span>
-        </div>
-        <div className="flex items-center justify-center gap-4">
-          <button
-            type="button"
-            onClick={() => void playback.prev()}
-            aria-label="上一曲"
-            className="p-2 rounded-lg hover:bg-accent focus-ring"
-          >
-            <SkipBack size={20} />
-          </button>
-          <button
-            type="button"
-            onClick={() => (playback.isPlaying ? playback.pause() : playback.resume())}
-            aria-label={playback.isPlaying ? '暂停' : '播放'}
-            className="w-11 h-11 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:bg-primary/90 focus-ring"
-          >
-            {playback.isPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => void playback.next()}
-            aria-label="下一曲"
-            className="p-2 rounded-lg hover:bg-accent focus-ring"
-          >
-            <SkipForward size={20} />
-          </button>
+        <PlaybackProgressBar
+          variant="range"
+          timeClassName="text-[11px] text-muted-foreground tabular-nums w-10"
+        />
+        <div className="flex items-center justify-between gap-4">
+          <PlayModeButton
+            className="flex-shrink-0 p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent focus-ring"
+            size={16}
+          />
+          <PlaybackTransport size="lg" />
+          <PlaybackVolumeControl
+            buttonClassName="flex-shrink-0 p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent focus-ring"
+            iconSize={16}
+            sliderWidthClass="w-24"
+          />
         </div>
       </div>
     </div>

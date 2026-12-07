@@ -7,10 +7,30 @@ import {
   statSync,
 } from 'node:fs';
 import http, { type IncomingMessage } from 'node:http';
-import https from 'node:https';
+import { request as httpsRequest } from 'node:https';
 import { extname, join, resolve } from 'node:path';
 import type Database from 'better-sqlite3';
 import type { MediaRef } from '../../../shared/types/catalog';
+import { createHttpsAgentPair, pickHttpsAgent } from '../security/net-guard';
+
+const downloadHttpsAgents = createHttpsAgentPair({ keepAlive: true, maxSockets: 8 });
+const DOWNLOAD_SENSITIVE_HEADERS = new Set([
+  'authorization',
+  'cookie',
+  'x-emby-token',
+  'x-emby-authorization',
+  'x-mediabrowser-token',
+]);
+
+function stripDownloadSensitiveHeaders(headers: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) {
+    if (!DOWNLOAD_SENSITIVE_HEADERS.has(k.toLowerCase())) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
 
 export const MAX_CONCURRENT_DOWNLOADS = 2;
 
@@ -150,27 +170,60 @@ async function defaultOpenStream(args: {
   rangeStart: number;
   signal: AbortSignal;
 }): Promise<DownloadStreamResponse> {
-  const fetchHop = (urlStr: string, redirectsLeft: number): Promise<DownloadStreamResponse> =>
+  const fetchHop = (
+    urlStr: string,
+    baseHeaders: Record<string, string>,
+    redirectsLeft: number
+  ): Promise<DownloadStreamResponse> =>
     new Promise((resolvePromise, reject) => {
       if (args.signal.aborted) {
         reject(new Error('ABORTED'));
         return;
       }
-      const parsed = new URL(urlStr);
-      const transport = parsed.protocol === 'https:' ? https : http;
-      const reqHeaders: Record<string, string> = { ...(args.headers ?? {}) };
+      let parsed: URL;
+      try {
+        parsed = new URL(urlStr);
+      } catch {
+        reject(new Error('下载地址无效'));
+        return;
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        reject(new Error('仅支持 http/https 下载协议'));
+        return;
+      }
+      const isHttps = parsed.protocol === 'https:';
+      const reqHeaders: Record<string, string> = { ...baseHeaders };
       if (args.rangeStart > 0) {
         reqHeaders.Range = `bytes=${args.rangeStart}-`;
       }
-      const req = transport.request(
+      const req = (isHttps ? httpsRequest : http.request)(
         parsed,
-        { method: 'GET', headers: reqHeaders, timeout: 20000 },
+        {
+          method: 'GET',
+          headers: reqHeaders,
+          timeout: 20000,
+          ...(isHttps ? { agent: pickHttpsAgent(parsed.toString(), downloadHttpsAgents) } : {}),
+        },
         (res: IncomingMessage) => {
           const code = res.statusCode ?? 0;
           if ([301, 302, 303, 307, 308].includes(code) && res.headers.location && redirectsLeft > 0) {
             res.resume();
-            const nextUrl = new URL(res.headers.location, parsed).toString();
-            void fetchHop(nextUrl, redirectsLeft - 1).then(resolvePromise, reject);
+            let nextParsed: URL;
+            try {
+              nextParsed = new URL(res.headers.location, parsed);
+            } catch {
+              reject(new Error('下载重定向地址无效'));
+              return;
+            }
+            if (nextParsed.protocol !== 'http:' && nextParsed.protocol !== 'https:') {
+              reject(new Error('下载重定向协议不受支持'));
+              return;
+            }
+            const nextHeaders =
+              nextParsed.origin !== parsed.origin
+                ? stripDownloadSensitiveHeaders(baseHeaders)
+                : { ...baseHeaders };
+            void fetchHop(nextParsed.toString(), nextHeaders, redirectsLeft - 1).then(resolvePromise, reject);
             return;
           }
           if (code < 200 || code >= 300) {
@@ -210,7 +263,7 @@ async function defaultOpenStream(args: {
       req.end();
     });
 
-  return fetchHop(args.url, 5);
+  return fetchHop(args.url, { ...(args.headers ?? {}) }, 5);
 }
 
 /**
@@ -553,6 +606,23 @@ export class OfflineDownloadManager {
       this.inflightIds.delete(id);
       this.activeControllers.delete(id);
       this.schedule();
+    }
+  }
+
+  /** 应用退出前中止所有正在传输的连接，并把进行中的任务标记为暂停。 */
+  pauseAllActive(): void {
+    for (const controller of this.activeControllers.values()) {
+      controller.abort();
+    }
+    this.activeControllers.clear();
+    try {
+      this.db
+        .prepare(
+          `UPDATE offline_downloads SET status = 'paused', updated_at = unixepoch() WHERE status = 'downloading'`
+        )
+        .run();
+    } catch {
+      // ignore if db already closing
     }
   }
 

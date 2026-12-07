@@ -24,7 +24,7 @@ import CardContextMenu from '../../components/CardContextMenu';
 import RowSkeleton from '../../components/Skeleton/RowSkeleton';
 import PosterSkeleton from '../../components/Skeleton/PosterSkeleton';
 import { useToastStore } from '../../stores/toast-store';
-import { getServerMap, buildItemImageUrl, type ServerMediaItemLike } from '../../utils/server-images';
+import { buildItemImageUrl, type ServerEntry, type ServerMediaItemLike } from '../../utils/server-images';
 import { unifiedToMediaItem } from '../../utils/media-card';
 import { usePlayItem } from '../../hooks/use-play-item';
 import { useCardContextMenu } from '../../hooks/use-card-context-menu';
@@ -154,6 +154,8 @@ function LibraryCard({
           <img
             src={activeSrc}
             alt=""
+            loading="lazy"
+            decoding="async"
             onError={() => {
               if (thumbUrl && !thumbFailed && activeSrc === thumbUrl) {
                 setThumbFailed(true);
@@ -242,6 +244,7 @@ export default function Home() {
   // Re-entrancy guard: focus/eof/manual refresh can overlap otherwise,
   // causing interleaved setState and duplicated backend requests.
   const loadingRef = useRef(false);
+  const lastRefreshAtRef = useRef(0);
 
   // 保持对动态 state 的 ref 引用，避免成为 useCallback 不稳定依赖
   const libraryRowsRef = useRef(libraryRows);
@@ -263,9 +266,9 @@ export default function Home() {
     setLibraryErrors([]);
     try {
       const serverList = await window.electronAPI.getServers();
-      const activeServers = (serverList as ServerInfo[]).filter((s) => s.is_active);
+      const activeServers = (serverList as Array<ServerInfo & ServerEntry>).filter((s) => s.is_active);
       setServers(activeServers);
-      const serverMap = await getServerMap();
+      const serverMap = new Map<number, ServerEntry>(activeServers.map((s) => [s.id, s]));
 
       if (activeServers.length === 0) {
         setLoading(false);
@@ -288,64 +291,57 @@ export default function Home() {
         }
       }
 
-      // 统一继续观看（QYP2-036）：目录 + 在线合并、MediaRef 去重、
-      // 来源局部失败不阻塞（隔离在 main 侧 isolateSource）。
+      // 统一继续观看 / Next Up / 合集 / 最近添加 / 媒体库并发拉取，来源局部失败不阻塞
+      const targetServerNum = effectiveServerId !== 'all' ? Number(effectiveServerId) : undefined;
+      const [cwSettled, nuSettled, bsSettled, recentSettled, libsSettled] = await Promise.allSettled([
+        window.electronAPI.unifiedContinueWatching(40),
+        typeof window.electronAPI?.unifiedNextUp === 'function'
+          ? window.electronAPI.unifiedNextUp(20)
+          : Promise.resolve(null),
+        typeof window.electronAPI?.unifiedBoxSets === 'function'
+          ? window.electronAPI.unifiedBoxSets(20)
+          : Promise.resolve(null),
+        window.electronAPI.unifiedRecent(24),
+        window.electronAPI.getLibraries(targetServerNum),
+      ]);
+
       let cwItems: MediaItem[] = [];
-      let nextUpItems: MediaItem[] = [];
-      let boxSetItems: MediaItem[] = [];
-      let recentItems: MediaItem[] = [];
-      try {
-        const cw = (await window.electronAPI.unifiedContinueWatching(40)) as {
-          ok: boolean;
-          data?: UnifiedCard[];
-        };
+      if (cwSettled.status === 'fulfilled' && cwSettled.value) {
+        const cw = cwSettled.value as { ok: boolean; data?: UnifiedCard[] };
         cwItems = cw.ok ? (cw.data ?? []).map((card) => unifiedToMediaItem(card, serverMap, { includeProgress: true })) : [];
-      } catch {
-        // 继续观看可选，失败不阻塞首页
       }
-      if (typeof window.electronAPI?.unifiedNextUp === 'function') {
-        try {
-          const nu = (await window.electronAPI.unifiedNextUp(20)) as {
-            ok: boolean;
-            data?: UnifiedCard[];
-          };
-          const cwKeys = new Set(cwItems.map((it) => `${it.serverType}:${it.serverId ?? 0}:${it.id}`));
-          nextUpItems = nu.ok
-            ? (nu.data ?? [])
-                .map((card) => unifiedToMediaItem(card, serverMap, { includeProgress: false }))
-                .filter((it) => !cwKeys.has(`${it.serverType}:${it.serverId ?? 0}:${it.id}`))
-            : [];
-        } catch {
-          // Next Up 可选
-        }
+
+      let nextUpItems: MediaItem[] = [];
+      if (nuSettled.status === 'fulfilled' && nuSettled.value) {
+        const nu = nuSettled.value as { ok: boolean; data?: UnifiedCard[] };
+        const cwKeys = new Set(cwItems.map((it) => `${it.serverType}:${it.serverId ?? 0}:${it.id}`));
+        nextUpItems = nu.ok
+          ? (nu.data ?? [])
+              .map((card) => unifiedToMediaItem(card, serverMap, { includeProgress: false }))
+              .filter((it) => !cwKeys.has(`${it.serverType}:${it.serverId ?? 0}:${it.id}`))
+          : [];
       }
-      if (typeof window.electronAPI?.unifiedBoxSets === 'function') {
-        try {
-          const bs = (await window.electronAPI.unifiedBoxSets(20)) as {
-            ok: boolean;
-            data?: UnifiedCard[];
-          };
-          boxSetItems = bs.ok
-            ? (bs.data ?? []).map((card) => unifiedToMediaItem(card, serverMap, { includeProgress: false }))
-            : [];
-        } catch {
-          // 合集可选
-        }
+
+      let boxSetItems: MediaItem[] = [];
+      if (bsSettled.status === 'fulfilled' && bsSettled.value) {
+        const bs = bsSettled.value as { ok: boolean; data?: UnifiedCard[] };
+        boxSetItems = bs.ok
+          ? (bs.data ?? []).map((card) => unifiedToMediaItem(card, serverMap, { includeProgress: false }))
+          : [];
       }
-      try {
-        const recent = (await window.electronAPI.unifiedRecent(24)) as {
-          ok: boolean;
-          data?: UnifiedCard[];
-        };
+
+      let recentItems: MediaItem[] = [];
+      if (recentSettled.status === 'fulfilled' && recentSettled.value) {
+        const recent = recentSettled.value as { ok: boolean; data?: UnifiedCard[] };
         recentItems = recent.ok ? (recent.data ?? []).map((card) => unifiedToMediaItem(card, serverMap, { includeProgress: true })) : [];
-      } catch {
-        // 最近添加可选
       }
 
       // 媒体库：若指定目标服务器，仅请求目标服务器的视图，避免并发全量拉取或被故障服务器阻塞
-      const targetServerNum = effectiveServerId !== 'all' ? Number(effectiveServerId) : undefined;
+      if (libsSettled.status === 'rejected') {
+        throw libsSettled.reason;
+      }
       const rows: LibraryRow[] = [];
-      const libs = (await window.electronAPI.getLibraries(targetServerNum)) as LibraryResult[];
+      const libs = libsSettled.value as LibraryResult[];
       const errors: string[] = [];
       for (const lib of libs) {
         if (lib.error) {
@@ -415,6 +411,7 @@ export default function Home() {
         addToast(`加载数据失败: ${msg}`, 'error');
       }
     } finally {
+      lastRefreshAtRef.current = Date.now();
       loadingRef.current = false;
       setLoading(false);
       setRefreshing(false);
@@ -439,7 +436,11 @@ export default function Home() {
 
     // Background refresh when window regains focus (user returns from MPV).
     // Silent: keeps current content visible instead of flashing skeletons.
+    // Throttle focus refreshes (30s cooldown) so rapid Alt-Tab does not spam servers.
     const onFocus = () => {
+      const now = Date.now();
+      if (now - lastRefreshAtRef.current < 30_000) return;
+      lastRefreshAtRef.current = now;
       loadData({ silent: true });
       void loadFavorites();
     };
@@ -589,9 +590,11 @@ export default function Home() {
 
         {/* 顶部居中：Tab 切换 首页、收藏与片单 */}
         <div className="flex items-center justify-center sm:absolute sm:left-1/2 sm:-translate-x-1/2 z-20 my-1 sm:my-0">
-          <div className="flex items-center p-0.5 bg-muted/60 border border-border rounded-lg">
+          <div role="tablist" aria-label="首页视图" className="flex items-center p-0.5 bg-muted/60 border border-border rounded-lg">
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'home'}
               data-testid="tab-home"
               aria-label="首页"
               onClick={() => setActiveTab('home')}
@@ -606,6 +609,8 @@ export default function Home() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'favorites'}
               data-testid="tab-favorites"
               aria-label="收藏"
               onClick={() => {
@@ -637,6 +642,8 @@ export default function Home() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'playlists'}
               data-testid="tab-playlists"
               aria-label="片单"
               onClick={() => setActiveTab('playlists')}

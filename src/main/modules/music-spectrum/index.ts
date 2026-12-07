@@ -13,6 +13,8 @@
  * - 全程静默：任何失败都只体现为"这条曲目还是没有频谱"，不弹窗、不打日志。
  */
 
+import { readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import type {
   GetSpectrumResult,
   SpectrumJob,
@@ -63,8 +65,8 @@ export class MusicSpectrumService {
   /** 本会话没有可用 ffmpeg（连探测都不再做了）。 */
   private noFfmpeg = false;
   private readonly failed = new Set<string>();
-  /** 估算的缓存占用：超过配额时触发一次清扫。 */
-  private approxBytes = 0;
+  /** 估算的缓存占用（-1 表示尚未统计磁盘存量）；超过配额时触发清扫。 */
+  private approxBytes = -1;
 
   constructor(deps: MusicSpectrumDeps) {
     this.deps = deps;
@@ -210,11 +212,15 @@ export class MusicSpectrumService {
       return;
     }
     if (writeSpectrumFileAtomic(this.dir, spectrumKey(job), buf)) {
-      this.approxBytes += buf.length;
+      if (this.approxBytes < 0) {
+        this.approxBytes = measureDirBytes(this.dir);
+      } else {
+        this.approxBytes += buf.length;
+      }
       const quota = this.deps.quotaBytes ?? 0;
       if (quota > 0 && this.approxBytes > quota) {
         this.deps.sweep?.();
-        this.approxBytes = 0;
+        this.approxBytes = -1;
       }
     }
     // 写盘失败也照样能用：这次会话用内存里的帧，下次播放重算
@@ -229,5 +235,23 @@ export class MusicSpectrumService {
       if (status === 'failed') this.failed.add(job.mediaId);
     }
     this.deps.onSettled?.({ mediaId: job.mediaId, status });
+  }
+}
+
+function measureDirBytes(dir: string): number {
+  try {
+    let total = 0;
+    for (const name of readdirSync(dir)) {
+      if (name.startsWith('.tmp-')) continue;
+      try {
+        const st = statSync(join(dir, name));
+        if (st.isFile()) total += st.size;
+      } catch {
+        // ignore single entry stat errors
+      }
+    }
+    return total;
+  } catch {
+    return 0;
   }
 }

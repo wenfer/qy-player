@@ -1,6 +1,6 @@
 import axios, { type AxiosInstance } from 'axios';
 import http from 'node:http';
-import { createHttpsAgentPair, isPrivateHost, pickHttpsAgent } from '../security/net-guard';
+import { createHttpsAgentPair, pickHttpsAgent, resolveAxiosProxy } from '../security/net-guard';
 
 const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 16, timeout: 15000 });
 const httpsAgents = createHttpsAgentPair({ keepAlive: true, maxSockets: 16, timeout: 15000 });
@@ -43,19 +43,12 @@ export class OpenListClient {
     this.username = config.username;
     this.password = config.password;
 
-    let isPrivate = false;
-    try {
-      isPrivate = isPrivateHost(new URL(this.baseUrl).hostname);
-    } catch {
-      // malformed URL fallback
-    }
-
     this.client = axios.create({
       baseURL: this.baseUrl,
       timeout: 15000,
       httpAgent,
       httpsAgent: pickHttpsAgent(this.baseUrl, httpsAgents),
-      proxy: isPrivate ? false : undefined,
+      proxy: resolveAxiosProxy(this.baseUrl),
       headers: { 'Content-Type': 'application/json' },
     });
   }
@@ -218,6 +211,8 @@ export class OpenListClient {
       responseType: 'arraybuffer',
       maxContentLength: maxBytes,
       maxBodyLength: maxBytes,
+      httpsAgent: pickHttpsAgent(targetUrl, httpsAgents),
+      proxy: resolveAxiosProxy(targetUrl),
     });
     return Buffer.from(res.data).toString('utf8');
   }

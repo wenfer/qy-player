@@ -135,6 +135,8 @@ export function registerRemoteMountsHandlers(deps: RegisterRemoteMountsDeps) {
       _event,
       input: { uid: string; sign: string; time: number; mountName?: string; mountId?: number }
     ) => {
+      const gate = licenseService.requireFeature('remote-mounts');
+      if (!gate.ok) return gate;
       if (!input?.uid || !input?.sign) {
         return err('VALIDATION_FAILED', '二维码参数缺失');
       }

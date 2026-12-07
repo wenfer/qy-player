@@ -9,7 +9,7 @@ import { rename, unlink, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { join } from 'node:path';
 import axios from 'axios';
-import { createHttpsAgentPair, isPrivateHost, pickHttpsAgent } from '../security/net-guard';
+import { createHttpsAgentPair, pickHttpsAgent, resolveAxiosProxy } from '../security/net-guard';
 
 const imageHttpAgent = new http.Agent({
   keepAlive: true,
@@ -238,10 +238,8 @@ export class ImageCacheService {
   }
 
   private async download(key: string, remoteUrl: string, targetPath: string): Promise<string | null> {
-    let isPrivate = false;
     try {
-      const parsed = new URL(remoteUrl);
-      isPrivate = isPrivateHost(parsed.hostname);
+      new URL(remoteUrl);
     } catch {
       return null;
     }
@@ -263,7 +261,7 @@ export class ImageCacheService {
           timeout: this.timeoutMs,
           httpAgent: imageHttpAgent,
           httpsAgent: pickHttpsAgent(remoteUrl, imageHttpsAgents),
-          proxy: isPrivate ? false : undefined,
+          proxy: resolveAxiosProxy(remoteUrl),
           headers: {
             Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
             'User-Agent': 'QYPlayer/26.48.01 (Desktop)',

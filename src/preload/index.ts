@@ -601,8 +601,8 @@ const electronAPI = {
   // 授权与付费解锁（免费基础版 + Pro 付费全解锁）
   getLicenseStatus: (): Promise<ActionResult<LicenseStatus>> =>
     ipcRenderer.invoke(IPC_CHANNELS.LICENSE.GET_STATUS),
-  activateLicenseOnline: (licenseKey: string, serverUrl?: string): Promise<ActionResult<LicenseStatus>> =>
-    ipcRenderer.invoke(IPC_CHANNELS.LICENSE.ACTIVATE_ONLINE, { licenseKey, serverUrl }),
+  activateLicenseOnline: (licenseKey: string): Promise<ActionResult<LicenseStatus>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LICENSE.ACTIVATE_ONLINE, { licenseKey }),
   activateLicenseOffline: (token: string): Promise<ActionResult<LicenseStatus>> =>
     ipcRenderer.invoke(IPC_CHANNELS.LICENSE.ACTIVATE_OFFLINE, { token }),
   importLicenseFile: (): Promise<ActionResult<LicenseStatus>> =>

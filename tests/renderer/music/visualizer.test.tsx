@@ -246,4 +246,16 @@ describe('visualizer (QYP3-023/033)', () => {
     expect(captured.frames[0]).not.toContain(SPECTRUM_COLOR);
     expect(captured.frames[0]).toContain(IDLE);
   });
+
+  it('cancels rAF after drawing idle line when paused with no live data', () => {
+    const cancelSpy = vi.spyOn(globalThis, 'cancelAnimationFrame');
+    mount({
+      mode: 'spectrum',
+      getSpectrum: () => null,
+      getWaveform: () => null,
+      isPlaying: false,
+      playFrames: 1,
+    });
+    expect(cancelSpy).toHaveBeenCalled();
+  });
 });

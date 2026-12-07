@@ -117,9 +117,9 @@ export function buildImageUrl(
   if (!server) return undefined;
   const isEmby = (serverType || server.type) === 'emby';
   const prefix = isEmby ? '/emby' : '';
-  const tagParam = tag ? `&tag=${tag}` : '';
+  const tagParam = tag ? `&tag=${encodeURIComponent(tag)}` : '';
   const cleanBase = server.base_url.replace(/\/+$/, '');
-  const remoteUrl = `${cleanBase}${prefix}/Items/${itemId}/Images/${imageType}?maxHeight=${maxHeight}&quality=90${tagParam}`;
+  const remoteUrl = `${cleanBase}${prefix}/Items/${encodeURIComponent(itemId)}/Images/${imageType}?maxHeight=${maxHeight}&quality=90${tagParam}`;
   if (!useCache) return remoteUrl;
   const safeItemId = String(itemId).replace(/[^a-zA-Z0-9._-]/g, '_');
   const safeTag = tag ? tag.replace(/[^a-zA-Z0-9]/g, '') : 'default';

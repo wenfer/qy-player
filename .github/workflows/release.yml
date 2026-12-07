@@ -30,8 +30,34 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
 
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Quality gate
+        run: npm run quality
+
+      - name: Run all tests
+        run: npm run test:all
+
   build-linux:
-    needs: prepare-release
+    needs:
+      - prepare-release
+      - verify
     runs-on: ubuntu-latest
     # 使用 Debian 10 Buster 镜像打包，将原生模块严格锁定在 glibc 2.28 编译
     container:
@@ -82,6 +108,7 @@ jobs:
 
       - name: Build and package
         run: |
+          npm run typecheck
           npm run build:main
           npm run build:preload
           npm run build:renderer
@@ -106,7 +133,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   build-windows:
-    needs: prepare-release
+    needs:
+      - prepare-release
+      - verify
     # 不用 windows-latest：它已经是 windows-2025-vs2026（**Visual Studio 2026**），
     # 而 node-gyp（含 11.x，只映射 major 15/16/17 → 2017/2019/2022）认不出 VS 18，
     # 报 "Could not find any Visual Studio installation to use"——1.5.0 首次发布
@@ -159,7 +188,9 @@ jobs:
   # arm64**（`macos-15`/`macos-26`/`macos-latest` 全是 arm64），Intel 的
   # 标准标签是 `macos-15-intel`（`*-large` 属于付费大规格，别用）。
   build-mac-x64:
-    needs: prepare-release
+    needs:
+      - prepare-release
+      - verify
     runs-on: macos-15-intel
     steps:
       - name: Checkout
@@ -207,7 +238,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   build-mac-arm64:
-    needs: prepare-release
+    needs:
+      - prepare-release
+      - verify
     runs-on: macos-latest
     steps:
       - name: Checkout

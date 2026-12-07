@@ -82,6 +82,17 @@ const LOCAL_SOURCE_CAPABILITIES: SourceCapabilities = {
 };
 
 const activeScanJobs = new Map<number, ScanJobController>();
+/** 退出前优雅中断所有进行中的扫描任务，持久化 interrupted 状态。 */
+export function interruptActiveScanJobs(): void {
+  for (const job of activeScanJobs.values()) {
+    try {
+      job.markInterrupted();
+    } catch {
+      // ignore
+    }
+  }
+  activeScanJobs.clear();
+}
 /** One push callback per registered sender; keyed by webContents id. */
 const scanEventSenders = new Map<number, (event: ScanProgressEvent) => void>();
 
@@ -141,6 +152,11 @@ export function registerCatalogHandlers(
       }
     },
   });
+  try {
+    catalogRepo.recoverInterruptedScanRuns();
+  } catch {
+    // best effort on startup
+  }
   try {
     cleanupTempFiles(subtitleManagedRoot, new Set(catalogRepo.listAllSubtitlePaths()));
   } catch {

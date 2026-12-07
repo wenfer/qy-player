@@ -2,14 +2,14 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   root: resolve(__dirname, 'src/renderer'),
   base: './',
   build: {
     outDir: resolve(__dirname, 'out/renderer'),
     emptyOutDir: true,
-    sourcemap: process.env.NODE_ENV !== 'production' ? true : false,
+    sourcemap: mode !== 'production',
     rollupOptions: {
       input: {
         index: resolve(__dirname, 'src/renderer/index.html'),
@@ -25,4 +25,4 @@ export default defineConfig({
   server: {
     port: 5173,
   },
-});
+}));

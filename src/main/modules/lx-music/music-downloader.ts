@@ -18,6 +18,7 @@ export interface MusicDownloaderDeps {
 const MAX_CONCURRENT = 2;
 const MAX_REDIRECTS = 5;
 const MAX_PERSISTED_HISTORY = 50;
+const MAX_MUSIC_DOWNLOAD_BYTES = 500 * 1024 * 1024;
 const CONFIG_DOWNLOAD_DIR_KEY = 'lx_music.downloadDir';
 const CONFIG_DOWNLOAD_HISTORY_KEY = 'lx_music.downloadHistory';
 
@@ -60,7 +61,19 @@ export function buildId3v24Header(title: string, artist: string, album: string):
 }
 
 function sanitizeFileName(name: string): string {
-  return name.replace(/[\\/:*?"<>|]/g, '_').trim();
+  // 去掉控制字符、非法路径字符及首尾点，规避 Windows 保留设备名并限制长度
+  let cleaned = name
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/^\.+|\.+$/g, '')
+    .trim();
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(cleaned)) {
+    cleaned = `_${cleaned}`;
+  }
+  if (cleaned.length > 80) {
+    cleaned = cleaned.slice(0, 80).trim();
+  }
+  return cleaned || 'untitled';
 }
 
 function formatSpeed(bytesPerSec: number): string {
@@ -302,15 +315,19 @@ export class MusicDownloader {
 
     if (this.isCancelled(task)) return;
 
-    const downloadDir = this.getDownloadDir();
+    const downloadDir = path.resolve(this.getDownloadDir());
     const isFlac = quality === 'flac' || quality === 'flac24bit' || resolved.url.includes('.flac');
     const ext = isFlac ? '.flac' : '.mp3';
 
     const safeSinger = sanitizeFileName(track.singer || '未知歌手');
     const safeTitle = sanitizeFileName(track.name || '未知歌曲');
     const fileName = `${safeSinger} - ${safeTitle}${ext}`;
-    const targetFilePath = path.join(downloadDir, fileName);
-    const tempFilePath = path.join(downloadDir, `${fileName}.${task.id.slice(0, 8)}.downloading`);
+    const targetFilePath = path.resolve(downloadDir, fileName);
+    const tempFilePath = path.resolve(downloadDir, `${fileName}.${task.id.slice(0, 8)}.downloading`);
+    const dirPrefix = downloadDir.endsWith(path.sep) ? downloadDir : `${downloadDir}${path.sep}`;
+    if (!targetFilePath.startsWith(dirPrefix) || !tempFilePath.startsWith(dirPrefix)) {
+      throw new Error('下载目标路径越界');
+    }
 
     task.status = 'downloading';
     this.notify(task);
@@ -376,6 +393,11 @@ export class MusicDownloader {
             }
 
             const totalBytes = Number(res.headers['content-length'] || 0);
+            if (totalBytes > MAX_MUSIC_DOWNLOAD_BYTES) {
+              res.resume();
+              reject(new Error('下载文件超出 500MB 上限'));
+              return;
+            }
             task.totalBytes = totalBytes;
 
             const fileStream = fs.createWriteStream(tempFilePath);
@@ -429,6 +451,15 @@ export class MusicDownloader {
                 return;
               }
               downloaded += chunk.length;
+              if (downloaded > MAX_MUSIC_DOWNLOAD_BYTES) {
+                failedOrCancelled = true;
+                this.activeStreams.delete(task.id);
+                fileStream.destroy();
+                cleanupTemp();
+                req.destroy(new Error('下载文件超出 500MB 上限'));
+                reject(new Error('下载文件超出 500MB 上限'));
+                return;
+              }
               task.downloadedBytes = downloaded;
               if (totalBytes > 0) {
                 task.progress = Math.min(100, Math.round((downloaded / totalBytes) * 100));

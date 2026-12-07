@@ -85,4 +85,6 @@ export interface ScanDriver {
   index(entry: SourceEntry, signal: AbortSignal): Promise<void>;
   /** Optional second pass: NFO/probe/scraper enrichment. */
   enrich?(entry: SourceEntry, signal: AbortSignal): Promise<void>;
+  /** End-of-scan hook: guaranteed once even when entries is empty. */
+  finalize?(signal: AbortSignal): Promise<void>;
 }

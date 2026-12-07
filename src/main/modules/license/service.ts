@@ -2,7 +2,7 @@ import { hostname } from 'node:os';
 import {
   LICENSE_MAX_DEVICES,
   LICENSE_PRODUCT_ID,
-  LICENSE_SERVER_URL_CONFIG_KEY,
+  LICENSE_SERVER_URL,
   LICENSE_SOFT_CHECK_INTERVAL_MS,
   formatMachineCode,
   getFeatureMeta,
@@ -33,7 +33,6 @@ export interface LicenseServiceOptions {
   productId?: string;
   machineId?: string;
   publicKeyPem?: string;
-  defaultServerUrl?: string;
   client?: LicenseServerClient;
   now?: () => number;
   appVersion?: string;
@@ -42,27 +41,12 @@ export interface LicenseServiceOptions {
   onChange?: (status: LicenseStatus) => void;
 }
 
-function normalizeServerUrl(raw: unknown): string {
-  if (typeof raw !== 'string') return '';
-  const trimmed = raw.trim().replace(/\/+$/, '');
-  if (!trimmed) return '';
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
-    return parsed.origin + (parsed.pathname === '/' ? '' : parsed.pathname);
-  } catch {
-    // 非法 URL 字符串统一忽略，返回空串
-    return '';
-  }
-}
-
 export class LicenseService {
   private readonly storage: LicenseStorage;
   private readonly productId: string;
   private readonly machineId: string;
   private readonly machineCode: string;
   private readonly publicKeyPem?: string;
-  private readonly defaultServerUrl: string;
   private readonly client: LicenseServerClient;
   private readonly now: () => number;
   private readonly appVersion: string;
@@ -78,9 +62,6 @@ export class LicenseService {
     this.machineId = options.machineId ?? resolveMachineId({ storage: options.storage });
     this.machineCode = formatMachineCode(this.machineId);
     this.publicKeyPem = options.publicKeyPem;
-    this.defaultServerUrl = normalizeServerUrl(
-      options.defaultServerUrl ?? process.env.QY_LICENSE_SERVER_URL ?? ''
-    );
     this.client = options.client ?? createLicenseServerClient();
     this.now = options.now ?? (() => Date.now());
     this.appVersion = options.appVersion ?? '0.0.0';
@@ -104,11 +85,6 @@ export class LicenseService {
     this.storage.setConfig(key, encodeConfigValue(value));
   }
 
-  private getConfiguredServerUrl(): string {
-    const saved = normalizeServerUrl(this.readStringConfig(LICENSE_SERVER_URL_CONFIG_KEY));
-    return saved || this.defaultServerUrl;
-  }
-
   private buildFreeStatus(warning?: string): LicenseStatus {
     return {
       plan: 'free',
@@ -117,7 +93,7 @@ export class LicenseService {
       machineId: this.machineId,
       machineCode: this.machineCode,
       maxDevices: LICENSE_MAX_DEVICES,
-      serverUrl: this.getConfiguredServerUrl(),
+      serverUrl: LICENSE_SERVER_URL,
       ...(warning ? { warning } : {}),
     };
   }
@@ -172,7 +148,7 @@ export class LicenseService {
       keyHint: payload.keyHint,
       activatedAt: payload.iat,
       expiresAt: payload.exp,
-      serverUrl: this.getConfiguredServerUrl(),
+      serverUrl: LICENSE_SERVER_URL,
       ...(warningOverride ? { warning: warningOverride } : {}),
     };
     return this.cachedStatus;
@@ -235,32 +211,13 @@ export class LicenseService {
     return ok(this.getStatus());
   }
 
-  async activateOnline(
-    licenseKey: string,
-    serverUrlOverride?: string
-  ): Promise<ActionResult<LicenseStatus>> {
+  async activateOnline(licenseKey: string): Promise<ActionResult<LicenseStatus>> {
     const cleanKey = typeof licenseKey === 'string' ? licenseKey.trim() : '';
     if (!cleanKey) {
       return err('VALIDATION_FAILED', '请输入激活码');
     }
 
-    if (typeof serverUrlOverride === 'string' && serverUrlOverride.trim()) {
-      const normalized = normalizeServerUrl(serverUrlOverride);
-      if (!normalized) {
-        return err('VALIDATION_FAILED', '激活服务器地址格式无效，需以 http:// 或 https:// 开头');
-      }
-      this.writeConfig(LICENSE_SERVER_URL_CONFIG_KEY, normalized);
-    }
-
-    const serverUrl = this.getConfiguredServerUrl();
-    if (!serverUrl) {
-      return err(
-        'UNAVAILABLE',
-        '尚未配置在线激活服务器地址，请使用离线激活码或展开高级设置填写激活服务器地址'
-      );
-    }
-
-    const res = await this.client.activate(serverUrl, {
+    const res = await this.client.activate(LICENSE_SERVER_URL, {
       productId: this.productId,
       licenseKey: cleanKey,
       machineId: this.machineId,
@@ -291,8 +248,8 @@ export class LicenseService {
 
   async deactivate(opts: { forceLocal?: boolean } = {}): Promise<ActionResult<LicenseStatus>> {
     const current = this.cachedStatus;
-    if (current.source === 'online' && current.licenseId && current.serverUrl) {
-      const remote = await this.client.deactivate(current.serverUrl, {
+    if (current.source === 'online' && current.licenseId) {
+      const remote = await this.client.deactivate(LICENSE_SERVER_URL, {
         productId: this.productId,
         licenseId: current.licenseId,
         machineId: this.machineId,
@@ -312,7 +269,7 @@ export class LicenseService {
 
   async checkOnlineStatus(opts: { force?: boolean } = {}): Promise<ActionResult<LicenseStatus>> {
     const current = this.cachedStatus;
-    if (!current.isPro || current.source !== 'online' || !current.licenseId || !current.serverUrl) {
+    if (!current.isPro || current.source !== 'online' || !current.licenseId) {
       return ok(this.getStatus());
     }
 
@@ -323,7 +280,7 @@ export class LicenseService {
       }
     }
 
-    const res = await this.client.checkStatus(current.serverUrl, {
+    const res = await this.client.checkStatus(LICENSE_SERVER_URL, {
       productId: this.productId,
       licenseId: current.licenseId,
       machineId: this.machineId,

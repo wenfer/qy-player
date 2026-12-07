@@ -869,8 +869,8 @@ function search_items(items, query, recursive, prefix)
 		local prefixed_title = prefix and prefix .. ' / ' .. (item.title or '') or item.title
 
 		if item.selectable ~= false and not (item.items and recursive) and not seen[item] then
-			local bold = item.bold or options.font_bold
-			local font_color = item.active and fgt or bgt
+			local bold = item.bold or item.active or options.font_bold
+			local font_color = bgt
 			local ass_safe_title = highlight_match(matched_title, positions, font_color, bold) or nil
 			local new_item = table_assign({}, item)
 			new_item.title = prefixed_title
@@ -884,8 +884,8 @@ function search_items(items, query, recursive, prefix)
 	for _, item in ipairs(items) do
 		local title = item.title and item.title:lower()
 		local hint = item.hint and item.hint:lower()
-		local bold = item.bold or options.font_bold
-		local font_color = item.active and fgt or bgt
+		local bold = item.bold or item.active or options.font_bold
+		local font_color = bgt
 		local ass_safe_title = nil
 		local prefixed_title = prefix and prefix .. ' / ' .. (item.title or '') or item.title
 		if item.selectable ~= false and not (item.items and recursive) and not seen[item] then
@@ -1408,7 +1408,12 @@ function Menu:render()
 		-- Background
 		ass:rect(bg_rect.ax, bg_rect.ay, bg_rect.bx, bg_rect.by, {
 			color = bg,
-			opacity = menu_opacity * config.opacity.menu,
+			border = 1,
+			border_color = fg,
+			opacity = {
+				primary = menu_opacity * config.opacity.menu,
+				border = menu_opacity * 0.14,
+			},
 			radius = state.radius > 0 and math.min(state.radius + self.padding, state.radius * 3) or 0,
 		})
 
@@ -1475,7 +1480,7 @@ function Menu:render()
 			local next_item = menu.items[index + 1]
 			local next_is_active = next_item and next_item.active
 			local next_has_background = menu.selected_index == index + 1 or next_is_active
-			local font_color = item.active and fgt or bgt
+			local font_color = bgt
 			local actions = is_selected and (item.actions or menu.item_actions) -- not nil = actions are visible
 			local action = actions and actions[menu.action_index] -- not nil = action is selected
 
@@ -1496,12 +1501,18 @@ function Menu:render()
 			end
 
 			-- Background
-			local highlight_opacity = 0 + (item.active and 0.8 or 0) + (is_selected and 0.15 or 0)
-			if highlight_opacity > 0 then
+			if item.active then
+				ass:rect(content_rect.ax, item_ay, content_rect.bx, item_by, {
+					radius = state.radius,
+					color = config.color.match,
+					opacity = (is_selected and 0.30 or 0.20) * menu_opacity,
+					clip = item_clip,
+				})
+			elseif is_selected then
 				ass:rect(content_rect.ax, item_ay, content_rect.bx, item_by, {
 					radius = state.radius,
 					color = fg,
-					opacity = highlight_opacity * menu_opacity,
+					opacity = 0.10 * menu_opacity,
 					clip = item_clip,
 				})
 			end
@@ -1580,17 +1591,18 @@ function Menu:render()
 
 			-- Icon
 			if item.icon then
+				local icon_color = item.active and config.color.match or font_color
 				if not actions_rect or actions_rect.is_outside then
 					local x = (not item.title and not item.hint and item.align == 'center')
 						and bg_rect.ax + (bg_rect.bx - bg_rect.ax) / 2
 						or content_bx - (icon_size / 2)
 					if item.icon == 'spinner' then
 						ass:spinner(x, item_center_y, icon_size * 1.5, {
-							color = font_color, opacity = menu_opacity * 0.8, clip = item_clip,
+							color = icon_color, opacity = menu_opacity * 0.8, clip = item_clip,
 						})
 					else
 						ass:icon(x, item_center_y, icon_size * 1.5, item.icon, {
-							color = font_color, opacity = menu_opacity, clip = item_clip,
+							color = icon_color, opacity = menu_opacity, clip = item_clip,
 						})
 					end
 				end
@@ -1642,7 +1654,7 @@ function Menu:render()
 					size = self.font_size,
 					color = font_color,
 					italic = item.italic,
-					bold = item.bold,
+					bold = item.bold or item.active,
 					wrap = 2,
 					opacity = menu_opacity * (item.muted and 0.5 or 1),
 					clip = clip,

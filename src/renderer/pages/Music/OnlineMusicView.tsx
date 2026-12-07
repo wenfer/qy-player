@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Download, Globe, Loader2, Music, Play, Search, X } from 'lucide-react';
+import { Download, FileCode, Globe, Loader2, Music, Play, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useOnlineMusicStore } from '../../stores/online-music-store';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
 import { useToastStore } from '../../stores/toast-store';
@@ -41,6 +41,7 @@ export default function OnlineMusicView() {
     setPlatform,
     search,
     startDownload,
+    pickLocalSource,
   } = useOnlineMusicStore();
 
   const playDirectOnlineTrack = useMusicPlaybackStore((s) => s.playDirectOnlineTrack);
@@ -88,19 +89,59 @@ export default function OnlineMusicView() {
 
   return (
     <div className="space-y-4">
-      {/* 音源状态微条 */}
-      {sourceStatus && !sourceStatus.enabled && (
-        <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-xl text-xs text-destructive flex items-center justify-between gap-2">
-          <span>在线音源当前已停用</span>
+      {/* 音源状态微条与快速导入入口 */}
+      <div
+        className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+          sourceStatus && !sourceStatus.enabled
+            ? 'bg-destructive/10 border-destructive/20 text-destructive'
+            : 'bg-card/60 border-border/80 text-muted-foreground'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`w-2 h-2 rounded-full flex-shrink-0 ${
+              sourceStatus && !sourceStatus.enabled
+                ? 'bg-destructive'
+                : sourceStatus?.inited
+                  ? 'bg-emerald-500'
+                  : sourceStatus?.error
+                    ? 'bg-destructive'
+                    : 'bg-amber-500'
+            }`}
+          />
+          <span className="truncate">
+            {sourceStatus && !sourceStatus.enabled
+              ? '在线音源当前已停用'
+              : sourceStatus?.inited
+                ? `当前音源：${sourceStatus.metadata?.name || '内置聚合音源'}${sourceStatus.metadata?.version ? ` v${sourceStatus.metadata.version}` : ''}`
+                : sourceStatus?.error
+                  ? `音源异常：${sourceStatus.error}`
+                  : '正在初始化在线音源...'}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 flex-shrink-0">
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await pickLocalSource();
+              if (res.ok) addToast('本地音源加载成功', 'success');
+              else if (res.message) addToast(res.message, 'error');
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-secondary border border-border text-foreground hover:bg-accent text-[11px] focus-ring"
+          >
+            <FileCode size={12} />
+            导入 .js 音源
+          </button>
           <button
             type="button"
             onClick={() => navigate('/settings')}
-            className="px-2.5 py-1 rounded-lg bg-background/80 border border-border text-foreground hover:bg-accent text-[11px] flex-shrink-0 focus-ring"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-background/80 border border-border text-foreground hover:bg-accent text-[11px] focus-ring"
           >
-            前往设置
+            <SlidersHorizontal size={12} />
+            管理音源
           </button>
         </div>
-      )}
+      </div>
 
       {/* 搜索栏 */}
       <form onSubmit={handleSearchSubmit} className="flex gap-2">

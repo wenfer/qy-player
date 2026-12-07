@@ -222,4 +222,50 @@ describe('stream protocol handler (QYP3-037)', () => {
       ]);
     }
   });
+
+  it('strips X-Emby-Token across origins and blocks publicOnly redirects to loopback/private hosts', async () => {
+    let targetHeaders: IncomingMessage['headers'] = {};
+    const targetServer = createServer((req, res) => {
+      targetHeaders = req.headers;
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': 2 });
+      res.end('ok');
+    });
+    await new Promise<void>((resolve) => targetServer.listen(0, '127.0.0.1', resolve));
+    const targetPort = (targetServer.address() as { port: number }).port;
+
+    const redirectServer = createServer((_req, res) => {
+      res.writeHead(302, { Location: `http://127.0.0.1:${targetPort}/cdn/track.mp3` });
+      res.end();
+    });
+    await new Promise<void>((resolve) => redirectServer.listen(0, '127.0.0.1', resolve));
+    const redirPort = (redirectServer.address() as { port: number }).port;
+
+    try {
+      const { routes, handler } = makeHandler();
+      routes.put('emby', {
+        url: `http://127.0.0.1:${redirPort}/origin`,
+        headers: { 'X-Emby-Token': 'emby-secret', 'X-MediaBrowser-Token': 'mb-secret' },
+      });
+      const response = await call(handler, req({ url: buildStreamUrl('emby') }));
+      expect(response.statusCode).toBe(200);
+      expect(targetHeaders['x-emby-token']).toBeUndefined();
+      expect(targetHeaders['x-mediabrowser-token']).toBeUndefined();
+      const stream = response.data as (NodeJS.ReadableStream & { destroy?: () => void }) | undefined;
+      stream?.destroy?.();
+
+      routes.put('pub', {
+        url: 'http://127.0.0.1:1/local',
+        publicOnly: true,
+      });
+      const blocked = await call(handler, req({ url: buildStreamUrl('pub') }));
+      expect(blocked.error).toBe(-2);
+    } finally {
+      redirectServer.closeAllConnections?.();
+      targetServer.closeAllConnections?.();
+      await Promise.all([
+        new Promise<void>((resolve) => redirectServer.close(() => resolve())),
+        new Promise<void>((resolve) => targetServer.close(() => resolve())),
+      ]);
+    }
+  });
 });

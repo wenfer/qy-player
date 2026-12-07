@@ -85,6 +85,14 @@ describe('buildFfmpegArgs (QYP3-050)', () => {
     expect(args[args.indexOf('-ss') + 1]).toBe('12');
     expect(args[args.indexOf('-t') + 1]).toBe('300');
   });
+
+  it('normalizes LF-separated headers into CRLF with trailing CRLF for older ffmpeg', () => {
+    const args = buildFfmpegArgs({
+      url: 'http://s:8096/Audio/x/stream',
+      headers: 'Authorization: Basic abc\nX-Emby-Token: t',
+    });
+    expect(args[args.indexOf('-headers') + 1]).toBe('Authorization: Basic abc\r\nX-Emby-Token: t\r\n');
+  });
 });
 
 describe('makePcmDigester (QYP3-050)', () => {

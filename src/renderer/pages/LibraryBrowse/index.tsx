@@ -106,11 +106,16 @@ export default function LibraryBrowse() {
   itemsRef.current = items;
   const startIndexRef = useRef(0);
   const catalogPageRef = useRef(1);
+  const loadSeqRef = useRef(0);
   const serverMapRef = useRef<Map<number, import('../../utils/server-images').ServerEntry>>(new Map());
 
   const collectionTypeRef = useRef<string | undefined>(
     (location.state as { collectionType?: string } | null)?.collectionType
   );
+
+  useEffect(() => {
+    collectionTypeRef.current = (location.state as { collectionType?: string } | null)?.collectionType;
+  }, [serverId, viewId, location.state]);
 
   useEffect(() => {
     if (typeof window.electronAPI?.getSettings !== 'function') return;
@@ -495,6 +500,7 @@ export default function LibraryBrowse() {
   const loadPage = useCallback(
     async (replace: boolean) => {
       if (!serverId || !viewId) return;
+      const seq = ++loadSeqRef.current;
       if (replace) {
         if (!itemsRef.current.length) setInitialLoading(true);
         startIndexRef.current = 0;
@@ -504,12 +510,14 @@ export default function LibraryBrowse() {
       setError(null);
       try {
         serverMapRef.current = await getServerMap();
+        if (seq !== loadSeqRef.current) return;
         if (!collectionTypeRef.current) {
           try {
             const libs = (await window.electronAPI.getLibraries()) as Array<{
               serverId: number;
               views: Array<{ Id: string; CollectionType?: string }>;
             }>;
+            if (seq !== loadSeqRef.current) return;
             const targetView = libs
               .find((l) => l.serverId === Number(serverId))
               ?.views.find((v) => String(v.Id) === String(viewId));
@@ -537,6 +545,7 @@ export default function LibraryBrowse() {
           },
           Number(serverId)
         )) as RawItem[];
+        if (seq !== loadSeqRef.current) return;
         const filteredRaw = filterOnlineItemsFallback(data, filters);
         const page = filteredRaw.map(mapItem);
         setPlayedMap((prev) => {
@@ -553,12 +562,15 @@ export default function LibraryBrowse() {
           setCachedLibraryItems(Number(serverId), viewId, page);
         }
       } catch (err) {
+        if (seq !== loadSeqRef.current) return;
         const msg = err instanceof Error ? err.message : '未知错误';
         setError(msg);
         if (!replace) addToast(`加载失败: ${msg}`, 'error');
       } finally {
-        setInitialLoading(false);
-        setLoadingMore(false);
+        if (seq === loadSeqRef.current) {
+          setInitialLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [serverId, viewId, mapItem, addToast, filters, isDefaultFilters]
@@ -568,6 +580,7 @@ export default function LibraryBrowse() {
   const loadCatalogPage = useCallback(
     async (replace: boolean, nextPage?: number) => {
       if (!isCatalog) return;
+      const seq = ++loadSeqRef.current;
       const target = replace ? 1 : (nextPage ?? catalogPageRef.current + 1);
       if (replace) {
         setInitialLoading(true);
@@ -585,6 +598,7 @@ export default function LibraryBrowse() {
           pageSize: PAGE_SIZE,
           ...catParams,
         })) as { ok: boolean; data?: { items: CatalogItemSummary[]; nextCursor?: string }; error?: { message: string } };
+        if (seq !== loadSeqRef.current) return;
         if (!result.ok || !result.data) {
           throw new Error(result.error?.message ?? '加载失败');
         }
@@ -605,12 +619,15 @@ export default function LibraryBrowse() {
         setHasMore(result.data.nextCursor !== undefined);
         if (replace || result.data.items.length > 0) catalogPageRef.current = target;
       } catch (err) {
+        if (seq !== loadSeqRef.current) return;
         const msg = err instanceof Error ? err.message : '未知错误';
         setError(msg);
         if (!replace) addToast(`加载失败: ${msg}`, 'error');
       } finally {
-        setInitialLoading(false);
-        setLoadingMore(false);
+        if (seq === loadSeqRef.current) {
+          setInitialLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [isCatalog, catalogSourceId, addToast, filters]

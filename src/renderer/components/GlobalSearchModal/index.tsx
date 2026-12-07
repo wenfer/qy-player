@@ -67,24 +67,28 @@ export default function GlobalSearchModal() {
       });
     }
   }, []);
+  const searchSeqRef = useRef(0);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (mode === 'music') return;
         e.preventDefault();
         setOpen((prev) => !prev);
       } else if (e.key === 'Escape' && open) {
         setOpen(false);
       }
     };
-    const onOpenEvent = () => setOpen(true);
+    const onOpenEvent = () => {
+      if (mode !== 'music') setOpen(true);
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener(OPEN_GLOBAL_SEARCH_EVENT, onOpenEvent);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener(OPEN_GLOBAL_SEARCH_EVENT, onOpenEvent);
     };
-  }, [open]);
+  }, [open, mode]);
 
   useEffect(() => {
     if (open) {
@@ -97,6 +101,7 @@ export default function GlobalSearchModal() {
     async (rawTerm: string) => {
       const term = rawTerm.trim();
       if (!term) return;
+      const seq = ++searchSeqRef.current;
       setQuery(term);
       setSearchedTerm(term);
       setLoading(true);
@@ -118,6 +123,7 @@ export default function GlobalSearchModal() {
             ? (window.electronAPI.listSources() as Promise<Array<{ id: number; name: string; kind: string }>>)
             : Promise.resolve([]),
         ]);
+        if (seq !== searchSeqRef.current) return;
         if (!searchRes.ok || !searchRes.data) {
           throw new Error(searchRes.error?.message ?? '搜索失败');
         }
@@ -142,10 +148,13 @@ export default function GlobalSearchModal() {
         });
         setResults(mapped);
       } catch (e) {
+        if (seq !== searchSeqRef.current) return;
         setError(e instanceof Error ? e.message : '搜索失败');
         setResults([]);
       } finally {
-        setLoading(false);
+        if (seq === searchSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [history, saveHistory]

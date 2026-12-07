@@ -1,12 +1,12 @@
 import { ipcMain, app, nativeTheme } from 'electron';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'crypto';
 import { join } from 'path';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
 import { isProtectedLicenseConfigKey } from '../../shared/license';
 import { LicenseService } from '../modules/license';
 import { PlayerCore, formatMediaTitle } from '../modules/player-core';
-import { getDatabase, createStorage, closeDatabase } from '../modules/storage/db';
+import { getDatabase, createStorage } from '../modules/storage/db';
 import { decodeConfigValue, encodeConfigValue } from '../modules/storage/config-value';
 import { PlaybackStateManager, extractTitleFromPath } from '../modules/playback-state';
 import {
@@ -14,6 +14,7 @@ import {
   buildDualSubUoscMenu,
   buildSeriesPreferenceScope,
   createTrackPreferenceStore,
+  resolveEffectiveSubLang,
   type MpvTrackInfo,
 } from '../modules/playback-state/track-preferences';
 import {
@@ -93,7 +94,7 @@ import {
   resolveServerApiKey,
 } from '../modules/security/secret-store';
 import { QosMetricsCollector } from '../modules/diagnostics/qos-metrics';
-import type { StreamHeaderCache } from '../modules/security/secret-store';
+import type { SecretStore, StreamHeaderCache } from '../modules/security/secret-store';
 import {
   createStreamRouteCache,
   type StreamRouteCache,
@@ -164,6 +165,12 @@ export function stopDlnaRelay(): void {
   dlnaStopHook?.();
 }
 
+let downloadsPauseHook: (() => void) | null = null;
+
+export function pauseActiveDownloads(): void {
+  downloadsPauseHook?.();
+}
+
 let lxCleanupHook: (() => void) | null = null;
 export function cleanupLxMusic(): void {
   lxCleanupHook?.();
@@ -193,6 +200,8 @@ export interface IpcHandlerDeps {
   streamRoutes?: StreamRouteCache;
   /** 静态资源路由池（Subsonic 封面 / Trickplay 雪碧图），与音频池隔离防 LRU 驱逐。 */
   assetRoutes?: StreamRouteCache;
+  /** 单例密钥存储，与协议层封面认证共享。 */
+  secretStore?: SecretStore;
 }
 
 let notifyPressureToPlayer: ((pressure: 'normal' | 'busy' | 'critical') => void) | null = null;
@@ -223,7 +232,7 @@ export function registerIpcHandlers(
   // plaintext api_key columns are cleared as soon as the app starts.
   // Failure must never block app startup: the legacy column stays as-is and
   // the next launch retries. The log must not contain the token itself.
-  const secretStore = createSecretStore(db);
+  const secretStore = deps.secretStore ?? createSecretStore(db);
   try {
     migrateServerTokensToSecretStore(db, storage.getServers(), secretStore);
   } catch (err) {
@@ -474,7 +483,7 @@ export function registerIpcHandlers(
   musicSpectrum = new MusicSpectrumService({
     dir: spectrumDir,
     quotaBytes: MUSIC_SPECTRUM_QUOTA_BYTES,
-    sweep: () => cacheManager.sweep('music-spectrum', MUSIC_SPECTRUM_QUOTA_BYTES),
+    sweep: () => cacheManager.sweepToQuota('music-spectrum', MUSIC_SPECTRUM_QUOTA_BYTES),
     onSettled: (event) => {
       const win = getMainWindow?.();
       if (win && !win.isDestroyed()) {
@@ -499,7 +508,6 @@ export function registerIpcHandlers(
     cacheManager,
     qosMetrics,
     autoNext,
-    closeDatabase,
     getMainWindow,
   });
 
@@ -838,6 +846,7 @@ export function registerIpcHandlers(
   let activePreferenceScope: string | null = null;
   let suppressTrackRecordUntil = 0;
   let activeVideoSession: ActiveVideoSession | null = null;
+  let fileLoadSeq = 0;
 
   const runQualitySwitch = async (targetPresetId: string, isFallback = false): Promise<string | null> => {
     const session = activeVideoSession;
@@ -1289,8 +1298,10 @@ export function registerIpcHandlers(
       seasonNumber?: number;
       episodeNumber?: number;
     } | undefined,
-    filePath: string
+    filePath: string,
+    expectedSeq?: number
   ): Promise<void> => {
+    if (expectedSeq !== undefined && expectedSeq !== fileLoadSeq) return;
     activeDanmakuComments = [];
     activeDanmakuLabel = null;
     if (player.isReady()) {
@@ -1309,6 +1320,7 @@ export function registerIpcHandlers(
       },
       { baseUrl: settings.apiBaseUrl, db, cacheKey }
     ).catch(() => []);
+    if (expectedSeq !== undefined && expectedSeq !== fileLoadSeq) return;
     if (comments.length === 0) return;
     activeDanmakuComments = comments;
     activeDanmakuLabel = `在线匹配 (${comments.length} 条)`;
@@ -1348,6 +1360,11 @@ export function registerIpcHandlers(
     });
     if (picked.canceled || !picked.filePaths[0]) {
       return err('CANCELLED', '已取消选择弹幕文件');
+    }
+    const MAX_DANMAKU_BYTES = 20 * 1024 * 1024;
+    const fileStat = await stat(picked.filePaths[0]);
+    if (fileStat.size > MAX_DANMAKU_BYTES) {
+      return err('VALIDATION_FAILED', '弹幕文件过大（上限 20MB）');
     }
     const content = await readFile(picked.filePaths[0], 'utf8');
     const comments = parseDanmakuFileContent(content);
@@ -1405,22 +1422,24 @@ export function registerIpcHandlers(
     streamSessionId?: string,
     audioChain?: AudioChainPayload
   ) => {
+    const myLoadSeq = ++fileLoadSeq;
     const rawHwdec = decodeConfigValue(storage.getConfig('playback.hwdec'));
     const hwdec = typeof rawHwdec === 'string' ? rawHwdec : 'no';
     const rawAlang = decodeConfigValue(storage.getConfig('playback.preferredAudioLang'));
     const rawSlang = decodeConfigValue(storage.getConfig('playback.preferredSubLang'));
     const alang = typeof rawAlang === 'string' && rawAlang.trim() ? rawAlang.trim() : '';
-    const slang = typeof rawSlang === 'string' && rawSlang.trim() ? rawSlang.trim() : '';
+    const configuredSlang = typeof rawSlang === 'string' && rawSlang.trim() ? rawSlang.trim() : '';
+    const effectiveSlang = resolveEffectiveSubLang(configuredSlang);
     const langExtraArgs = [
       ...(alang ? [`--alang=${alang}`] : []),
-      ...(slang ? [`--slang=${slang}`] : []),
+      `--slang=${effectiveSlang}`,
     ];
     if (!player.isReady()) {
       await player.start({ hwdec, extraArgs: langExtraArgs });
     } else {
       void player.setHwdec(hwdec);
       if (alang) void player.setProperty('alang', alang).catch(() => {});
-      if (slang) void player.setProperty('slang', slang).catch(() => {});
+      void player.setProperty('slang', effectiveSlang).catch(() => {});
     }
     if (!audioChain) {
       const subStyle = normalizeSubtitleStyle(
@@ -1579,6 +1598,7 @@ export function registerIpcHandlers(
         seasonNumber: mediaContext?.seasonNumber ?? null,
         episodeNumber: mediaContext?.episodeNumber ?? null,
       });
+      skipController.begin(null);
       // QYP2-021: attach sidecar/imported subtitles (catalog items only).
       // sub-add before mpv's file-loaded event fails on 0.29, so wait for
       // it first; on timeout attempt once anyway (best-effort, per-track
@@ -1589,13 +1609,19 @@ export function registerIpcHandlers(
         } catch {
           // Timeout fallback: attempt subtitle attachment once regardless
         }
+        if (myLoadSeq !== fileLoadSeq) return;
         await injectAttachedSubtitles(player, catalogRepo, 'local', effectivePath).catch(() => {});
+        if (myLoadSeq !== fileLoadSeq) return;
         if (!audioChain) {
           suppressTrackRecordUntil = Date.now() + 1200;
-          await applySeriesTrackPreferences(player, trackPrefStore, activePreferenceScope).catch(() => {});
+          await applySeriesTrackPreferences(player, trackPrefStore, activePreferenceScope, {
+            preferredSubLang: configuredSlang,
+          }).catch(() => {});
+          if (myLoadSeq !== fileLoadSeq) return;
           void autoLoadDanmakuForVideo(
             { ...mediaContext, mediaType: trackMediaType, mediaId: trackMediaId, title: mediaContext?.title ?? title },
-            effectivePath
+            effectivePath,
+            myLoadSeq
           );
         }
       })();
@@ -1715,21 +1741,26 @@ export function registerIpcHandlers(
           } catch {
             // Timeout fallback: attempt attachment/preferences once regardless
           }
+          if (myLoadSeq !== fileLoadSeq) return;
+          let attachedExternalSubs = 0;
           if (mediaType === 'webdav') {
             await injectAttachedSubtitles(player, catalogRepo, mediaType, mediaId).catch(() => {});
           } else if (mediaType === 'openlist' || mediaType === 'webdav-tree' || mediaType === '115') {
             const subs = Array.isArray(mediaContext?.sidecarSubtitles) ? mediaContext.sidecarSubtitles : [];
             for (let i = 0; i < subs.length; i += 1) {
+              if (myLoadSeq !== fileLoadSeq) return;
               await player.addSubtitle(subs[i], i === 0 ? 'select' : 'auto').catch(() => {});
+              attachedExternalSubs += 1;
             }
           } else if (mediaType === 'jellyfin' || mediaType === 'emby') {
-            await injectOnlineLocalSubtitles(
+            attachedExternalSubs = await injectOnlineLocalSubtitles(
               player,
               storage,
               mediaType,
               mediaContext?.serverId,
               mediaId
-            ).catch(() => {});
+            ).catch(() => 0);
+            if (myLoadSeq !== fileLoadSeq) return;
             if (!audioChain && mediaContext?.serverId) {
               try {
                 const srv = storage.getServers().find((s) => s.id === mediaContext.serverId && s.user_id);
@@ -1742,6 +1773,7 @@ export function registerIpcHandlers(
                     userId: srv.user_id,
                   });
                   const itemDetails = await srvClient.getItemDetails(mediaId);
+                  if (myLoadSeq !== fileLoadSeq) return;
                   await injectServerChaptersIfMissing(player, itemDetails.Chapters);
                   const tp = extractBestTrickplayInfo(itemDetails, mediaContext?.mediaSourceId);
                   const chosenMs =
@@ -1765,10 +1797,15 @@ export function registerIpcHandlers(
               }
             }
           }
+          if (myLoadSeq !== fileLoadSeq) return;
           if (!audioChain) {
             suppressTrackRecordUntil = Date.now() + 1200;
-            await applySeriesTrackPreferences(player, trackPrefStore, activePreferenceScope).catch(() => {});
-            void autoLoadDanmakuForVideo({ ...mediaContext, mediaType, mediaId }, path);
+            await applySeriesTrackPreferences(player, trackPrefStore, activePreferenceScope, {
+              preferredSubLang: configuredSlang,
+              skipDefaultSub: attachedExternalSubs > 0,
+            }).catch(() => {});
+            if (myLoadSeq !== fileLoadSeq) return;
+            void autoLoadDanmakuForVideo({ ...mediaContext, mediaType, mediaId }, path, myLoadSeq);
           }
         })();
       }
@@ -1779,8 +1816,21 @@ export function registerIpcHandlers(
   playbackStateManager.setOnProgressSaved(async (payload) => {
     if (payload.mediaType !== 'jellyfin' && payload.mediaType !== 'emby') return;
 
-    const servers = storage.getServers().filter((s) => s.is_active && s.type === payload.mediaType && s.user_id);
+    const servers = storage.getServers().filter(
+      (s) =>
+        s.is_active &&
+        s.type === payload.mediaType &&
+        s.user_id &&
+        (payload.serverId === undefined || s.id === payload.serverId)
+    );
     if (servers.length === 0) return;
+
+    const playMethod =
+      activeVideoSession &&
+      activeVideoSession.mediaId === payload.mediaId &&
+      activeVideoSession.qualityPreset !== 'direct'
+        ? 'Transcode'
+        : 'DirectPlay';
 
     for (const server of servers) {
       const apiKey = resolveServerApiKey(server, secretStore);
@@ -1800,7 +1850,7 @@ export function registerIpcHandlers(
           Math.floor(payload.position * 10000000),
           payload.isFinished || payload.final === true,
           !player.getState().isPlaying,
-          'DirectPlay',
+          playMethod,
           payload.playSessionId
         );
       } catch (err) {
@@ -1849,7 +1899,7 @@ export function registerIpcHandlers(
               playbackStateManager!.getResumePosition(mediaType, mediaId),
             createOnlineClient: createClient,
             getEnginePreference: () =>
-              storage.getConfig('playback.musicEngine') === 'compat-first'
+              decodeConfigValue(storage.getConfig('playback.musicEngine')) === 'compat-first'
                 ? 'compat-first'
                 : 'spectrum-first',
             fetchSkipSegments: ({ client, serverId, serverType, itemId, seriesName }) => {
@@ -1966,6 +2016,7 @@ export function registerIpcHandlers(
         // QYP3-067：mpv stop 卸载当前文件（音乐引擎切换 / 队尾停）。
         // 先收尾保存（final=true，服务端走 Stopped）再清媒体上下文——
         // mpv 已无播放，10s 定时器不能再对旧媒体反复保存
+        ++fileLoadSeq;
         await player.stop();
         resetAudioOnlyVideoMode();
         playbackStateManager?.saveProgressNow();
@@ -2106,7 +2157,7 @@ export function registerIpcHandlers(
       if (!serverType || !Number.isInteger(serverId) || serverId <= 0 || !itemId) {
         return ok([]);
       }
-      return ok(listOnlineLocalSubtitles(storage, serverType, serverId, itemId));
+      return ok(listOnlineLocalSubtitles(storage, serverType, serverId, itemId, onlineSubtitlesRoot));
     }
   );
 
@@ -2134,7 +2185,7 @@ export function registerIpcHandlers(
       if (!serverType || !Number.isInteger(serverId) || !itemId || !subId) {
         return err('VALIDATION_FAILED', '参数不合法');
       }
-      const removed = removeOnlineLocalSubtitle(storage, serverType, serverId, itemId, subId);
+      const removed = removeOnlineLocalSubtitle(storage, serverType, serverId, itemId, subId, onlineSubtitlesRoot);
       return ok({ removed });
     }
   );
@@ -2253,6 +2304,17 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.SETTINGS.SET, (_event, key: string, value: unknown) => {
     assertNotSecretConfigKey(key);
     if (isProtectedLicenseConfigKey(key)) throw new Error('授权配置受保护，请使用授权接口操作');
+    if (
+      key.startsWith('online.subtitles.') ||
+      key === 'downloads.dir' ||
+      key.startsWith('lx_music.') ||
+      key === 'window.memory' ||
+      key.startsWith('trakt.') ||
+      key === 'music.nowPlaying' ||
+      key === 'music.durationScanVersion'
+    ) {
+      throw new Error('内部受管配置键禁止通过通用设置接口覆盖');
+    }
     storage.setConfig(key, encodeConfigValue(value));
     if (key === 'playback.hwdec' && typeof value === 'string') {
       void player.setHwdec(value);
@@ -2261,7 +2323,7 @@ export function registerIpcHandlers(
       void player.setProperty('alang', value).catch(() => {});
     }
     if (key === 'playback.preferredSubLang' && typeof value === 'string' && player.isReady()) {
-      void player.setProperty('slang', value).catch(() => {});
+      void player.setProperty('slang', resolveEffectiveSubLang(value)).catch(() => {});
     }
     if (
       (key === 'playback.bufferPreset' ||
@@ -2318,7 +2380,7 @@ export function registerIpcHandlers(
   });
 
   registerSubsonicHandlers({ db, secretStore, licenseService, assetRoutes });
-  dlnaStopHook = registerExtrasHandlers({
+  const extrasHooks = registerExtrasHandlers({
     db,
     storage,
     secretStore,
@@ -2331,7 +2393,9 @@ export function registerIpcHandlers(
     resolveBookmarkKey,
     headerLinesToRecord,
     getMainWindow,
-  }).stopDlnaRelay;
+  });
+  dlnaStopHook = extrasHooks.stopDlnaRelay;
+  downloadsPauseHook = extrasHooks.pauseAllDownloads;
 
   registerCatalogHandlers(db, secretStore, catalogRepo, licenseService);
 }

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { resolveAxiosProxy } from '../security/net-guard';
 import { LICENSE_MAX_DEVICES } from '../../../shared/license';
 import { err, ok, type ActionResult } from '../../../shared/types/actions';
 
@@ -107,10 +108,11 @@ export function createLicenseServerClient(timeoutMs = 10_000): LicenseServerClie
   return {
     async activate(serverUrl, body) {
       try {
+        const targetUrl = joinUrl(serverUrl, '/v1/license/activate');
         const res = await axios.post<{ token?: string; maxDevices?: number }>(
-          joinUrl(serverUrl, '/v1/license/activate'),
+          targetUrl,
           body,
-          { timeout: timeoutMs }
+          { timeout: timeoutMs, proxy: resolveAxiosProxy(targetUrl) }
         );
         if (!res.data || typeof res.data.token !== 'string' || !res.data.token.trim()) {
           return err('INVALID_RESPONSE', '激活服务器未返回有效授权凭证');
@@ -126,10 +128,11 @@ export function createLicenseServerClient(timeoutMs = 10_000): LicenseServerClie
 
     async deactivate(serverUrl, body) {
       try {
+        const targetUrl = joinUrl(serverUrl, '/v1/license/deactivate');
         const res = await axios.post<{ deactivated?: boolean }>(
-          joinUrl(serverUrl, '/v1/license/deactivate'),
+          targetUrl,
           body,
-          { timeout: timeoutMs }
+          { timeout: timeoutMs, proxy: resolveAxiosProxy(targetUrl) }
         );
         return ok({ deactivated: res.data?.deactivated !== false });
       } catch (e) {
@@ -139,11 +142,13 @@ export function createLicenseServerClient(timeoutMs = 10_000): LicenseServerClie
 
     async checkStatus(serverUrl, params) {
       try {
+        const targetUrl = joinUrl(serverUrl, '/v1/license/status');
         const res = await axios.get<{ status?: string; token?: string }>(
-          joinUrl(serverUrl, '/v1/license/status'),
+          targetUrl,
           {
             params,
             timeout: timeoutMs,
+            proxy: resolveAxiosProxy(targetUrl),
           }
         );
         const st = res.data?.status;

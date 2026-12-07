@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useMusicPlaybackStore } from '../stores/music-playback-store';
 
 export interface MediaSessionSnapshot {
@@ -18,6 +18,7 @@ export interface MediaSessionHandlers {
   prev: () => void;
   next: () => void;
   seek: (positionSec: number) => void;
+  getPosition?: () => number;
 }
 
 const ACTION_KEYS = ['play', 'pause', 'previoustrack', 'nexttrack', 'seekto', 'seekbackward', 'seekforward'] as const;
@@ -77,11 +78,13 @@ export function syncNavigatorMediaSession(
     });
     sessionTarget.setActionHandler('seekbackward', (details) => {
       const offset = typeof details?.seekOffset === 'number' ? details.seekOffset : 10;
-      handlers.seek(Math.max(0, snapshot.position - offset));
+      const curPos = handlers.getPosition ? handlers.getPosition() : snapshot.position;
+      handlers.seek(Math.max(0, curPos - offset));
     });
     sessionTarget.setActionHandler('seekforward', (details) => {
       const offset = typeof details?.seekOffset === 'number' ? details.seekOffset : 10;
-      handlers.seek(Math.min(snapshot.duration || snapshot.position + offset, snapshot.position + offset));
+      const curPos = handlers.getPosition ? handlers.getPosition() : snapshot.position;
+      handlers.seek(Math.min(snapshot.duration || curPos + offset, curPos + offset));
     });
     if (
       typeof sessionTarget.setPositionState === 'function' &&
@@ -110,8 +113,8 @@ export function MediaSessionHost() {
   const queueIndex = useMusicPlaybackStore((s) => s.queueIndex);
   const serverIndex = useMusicPlaybackStore((s) => s.serverIndex);
   const mpvQueueIndex = useMusicPlaybackStore((s) => s.mpvQueueIndex);
-  const position = useMusicPlaybackStore((s) => s.position);
   const duration = useMusicPlaybackStore((s) => s.duration);
+  const lastSyncedPositionRef = useRef(0);
 
   const activeCover =
     queueSnapshot[queueIndex]?.musicInput.coverUrl ??
@@ -119,7 +122,10 @@ export function MediaSessionHost() {
     mpvQueue[mpvQueueIndex]?.coverUrl ??
     (currentSource?.trackId && currentSource.trackId > 0 ? `qy-file://covers/${currentSource.trackId}.png` : null);
 
+  // 元数据与媒体回调仅在曲目/播放态/时长变化时更新（不随 4Hz position 重建 MediaMetadata）
   useEffect(() => {
+    const pos = useMusicPlaybackStore.getState().position;
+    lastSyncedPositionRef.current = pos;
     syncNavigatorMediaSession(
       {
         engine,
@@ -128,7 +134,7 @@ export function MediaSessionHost() {
         artist: current?.artist ?? null,
         album: current?.album ?? null,
         artworkUrl: activeCover,
-        position,
+        position: pos,
         duration,
       },
       {
@@ -136,10 +142,32 @@ export function MediaSessionHost() {
         pause: () => useMusicPlaybackStore.getState().pause(),
         prev: () => void useMusicPlaybackStore.getState().prev(),
         next: () => void useMusicPlaybackStore.getState().next(),
-        seek: (pos) => useMusicPlaybackStore.getState().seek(pos),
+        seek: (p) => useMusicPlaybackStore.getState().seek(p),
+        getPosition: () => useMusicPlaybackStore.getState().position,
       }
     );
-  }, [engine, isPlaying, current?.title, current?.artist, current?.album, activeCover, position, duration]);
+  }, [engine, isPlaying, current?.title, current?.artist, current?.album, activeCover, duration]);
+
+  // 仅在进度发生跳变（如手动 seek > 2s）时同步 positionState，正常播放由系统媒体中心外推
+  useEffect(() => {
+    return useMusicPlaybackStore.subscribe((state, prev) => {
+      if (state.position === prev.position) return;
+      if (!state.engine || !Number.isFinite(state.duration) || state.duration <= 0) return;
+      if (Math.abs(state.position - lastSyncedPositionRef.current) <= 2) return;
+      lastSyncedPositionRef.current = state.position;
+      const target = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+      if (!target || typeof target.setPositionState !== 'function') return;
+      try {
+        target.setPositionState({
+          duration: state.duration,
+          playbackRate: 1,
+          position: Math.max(0, Math.min(state.position, state.duration)),
+        });
+      } catch {
+        // ignore unsupported MediaSession platforms
+      }
+    });
+  }, []);
 
   return null;
 }

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   LICENSE_MAX_DEVICES,
+  LICENSE_SERVER_URL,
   type FeatureId,
   type LicenseStatus,
 } from '../../shared/license';
@@ -14,7 +15,7 @@ function createDefaultFreeStatus(): LicenseStatus {
     machineId: '',
     machineCode: 'MID-0000-0000-0000-0000',
     maxDevices: LICENSE_MAX_DEVICES,
-    serverUrl: '',
+    serverUrl: LICENSE_SERVER_URL,
   };
 }
 
@@ -27,7 +28,7 @@ interface LicenseStoreState {
   init: () => Promise<() => void>;
   openModal: (feature?: FeatureId) => void;
   closeModal: () => void;
-  activateOnline: (licenseKey: string, serverUrl?: string) => Promise<ActionResult<LicenseStatus>>;
+  activateOnline: (licenseKey: string) => Promise<ActionResult<LicenseStatus>>;
   activateOffline: (token: string) => Promise<ActionResult<LicenseStatus>>;
   importLicenseFile: () => Promise<ActionResult<LicenseStatus>>;
   deactivate: (forceLocal?: boolean) => Promise<ActionResult<LicenseStatus>>;
@@ -86,12 +87,12 @@ export const useLicenseStore = create<LicenseStoreState>((set) => ({
   openModal: (feature) => set({ modalOpen: true, pendingFeature: feature ?? null }),
   closeModal: () => set({ modalOpen: false, pendingFeature: null }),
 
-  activateOnline: async (licenseKey, serverUrl) => {
+  activateOnline: async (licenseKey) => {
     const fn = window.electronAPI?.activateLicenseOnline;
     if (typeof fn !== 'function') return unavailableResult();
     set({ busy: true });
     try {
-      const res = await fn(licenseKey, serverUrl);
+      const res = await fn(licenseKey);
       if (res?.ok && res.data) {
         set({ status: res.data, loaded: true });
       }

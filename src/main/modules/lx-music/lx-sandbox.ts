@@ -1,6 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import http from 'node:http';
 import https from 'node:https';
+import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
 import type {
   LXQuality,
   LXSourceMetadata,
@@ -24,6 +25,7 @@ interface HttpRequestOptions {
   headers?: Record<string, string>;
   body?: unknown;
   form?: Record<string, string>;
+  formData?: Record<string, unknown>;
   data?: unknown;
   timeout?: number;
   binary?: boolean;
@@ -31,9 +33,59 @@ interface HttpRequestOptions {
 
 interface HttpResponsePayload {
   statusCode: number;
+  statusMessage?: string;
   headers: http.IncomingHttpHeaders;
+  raw?: string;
   body?: unknown;
   bodyBase64?: string;
+}
+
+export function formatInterval(seconds: number): string {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+/**
+ * 补全主流洛雪 `.js` 音源脚本依赖的 `musicInfo` 字段（如 `songmid` / `strMediaMid` / `albumName` / `interval` / `meta`）。
+ */
+export function normalizeLxMusicInfo(
+  source: string,
+  musicInfo: OnlineMusicItem | Record<string, unknown>
+): Record<string, unknown> {
+  const raw = musicInfo as Record<string, unknown>;
+  const songId = String(raw.songmid || raw.id || raw.hash || '');
+  const albumName = String(raw.albumName || raw.album || '');
+  const duration = Number(raw.duration) || 0;
+  const interval = String(raw.interval || formatInterval(duration));
+  const pic = raw.pic;
+
+  return {
+    ...raw,
+    id: String(raw.id || songId),
+    songmid: songId,
+    strMediaMid: String(raw.strMediaMid || songId),
+    ...(raw.hash || source === 'kg' ? { hash: String(raw.hash || songId) } : {}),
+    ...(raw.copyrightId || source === 'mg'
+      ? { copyrightId: String(raw.copyrightId || songId) }
+      : {}),
+    name: String(raw.name || raw.title || ''),
+    singer: String(raw.singer || raw.artist || ''),
+    album: albumName,
+    albumName,
+    interval,
+    duration,
+    source: String(raw.source || source),
+    meta:
+      raw.meta && typeof raw.meta === 'object'
+        ? raw.meta
+        : {
+            songId,
+            albumName,
+            ...(pic ? { picUrl: pic } : {}),
+          },
+  };
 }
 
 function decodeBodyInput(raw: unknown): unknown {
@@ -61,18 +113,25 @@ async function safePublicHttpRequest(
   const method = (options.method || 'GET').toUpperCase();
   const headers: Record<string, string> = {
     'User-Agent':
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36 lx-music-desktop/2.10.0',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36 lx-music-desktop/2.0.0',
     ...(options.headers || {}),
   };
+  if (!headers['Accept-Encoding'] && !headers['accept-encoding']) {
+    headers['Accept-Encoding'] = 'gzip, deflate, br';
+  }
 
   let postData: string | Buffer | undefined;
-  const rawData = decodeBodyInput(options.body ?? options.form ?? options.data);
+  const rawData = decodeBodyInput(options.body ?? options.form ?? options.formData ?? options.data);
   if (rawData !== undefined && rawData !== null) {
     if (Buffer.isBuffer(rawData)) {
       postData = rawData;
     } else if (typeof rawData === 'object') {
-      if (options.form) {
-        postData = new URLSearchParams(rawData as Record<string, string>).toString();
+      if (options.form || options.formData) {
+        const params = new URLSearchParams();
+        for (const [k, v] of Object.entries(rawData as Record<string, unknown>)) {
+          if (v !== undefined && v !== null) params.append(k, String(v));
+        }
+        postData = params.toString();
         if (!headers['Content-Type'] && !headers['content-type']) {
           headers['Content-Type'] = 'application/x-www-form-urlencoded';
         }
@@ -136,6 +195,7 @@ async function safePublicHttpRequest(
 
         const chunks: Buffer[] = [];
         let bytes = 0;
+        res.on('error', reject);
         res.on('data', (chunk: Buffer) => {
           bytes += chunk.length;
           if (bytes > LX_SANDBOX_MAX_RESPONSE_BYTES) {
@@ -145,10 +205,25 @@ async function safePublicHttpRequest(
           chunks.push(chunk);
         });
         res.on('end', () => {
-          const buffer = Buffer.concat(chunks);
+          let buffer: Buffer = Buffer.concat(chunks);
+          const encHeader = String(res.headers['content-encoding'] || '').trim().toLowerCase();
+          if (buffer.length > 0 && encHeader && encHeader !== 'identity') {
+            try {
+              if (encHeader.includes('gzip')) {
+                buffer = gunzipSync(buffer, { maxOutputLength: LX_SANDBOX_MAX_RESPONSE_BYTES });
+              } else if (encHeader.includes('deflate')) {
+                buffer = inflateSync(buffer, { maxOutputLength: LX_SANDBOX_MAX_RESPONSE_BYTES });
+              } else if (encHeader.includes('br')) {
+                buffer = brotliDecompressSync(buffer, { maxOutputLength: LX_SANDBOX_MAX_RESPONSE_BYTES });
+              }
+            } catch {
+              // 解压失败或超出体积上限时保持原始缓冲，交由脚本层自行处理
+            }
+          }
           if (options.binary) {
             resolve({
               statusCode: res.statusCode || 200,
+              statusMessage: res.statusMessage || '',
               headers: res.headers,
               bodyBase64: buffer.toString('base64'),
             });
@@ -163,7 +238,9 @@ async function safePublicHttpRequest(
           }
           resolve({
             statusCode: res.statusCode || 200,
+            statusMessage: res.statusMessage || '',
             headers: res.headers,
+            raw: text,
             body,
           });
         });
@@ -187,6 +264,7 @@ const LX_WORKER_SCRIPT = `
 const { parentPort, workerData } = require('node:worker_threads');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 
 let rpcSeq = 0;
 const pendingHttp = new Map();
@@ -200,67 +278,120 @@ function utf8ToBase64(str) {
 const sandbox = Object.create(null);
 let context = null;
 
-// 跨 VM 边界仅传递纯原始值（string/number/boolean），绝不暴露宿主对象、Promise、Buffer、Function
+// 跨 VM 边界仅传递纯原始值（string/number/boolean），绝不暴露宿主对象、Promise、Buffer、Function、Error
+function wrapBridgeCall(fn) {
+  return (...args) => {
+    try {
+      return JSON.stringify({ ok: true, v: fn(...args) });
+    } catch (err) {
+      return JSON.stringify({
+        ok: false,
+        e: err && typeof err === 'object' && 'message' in err ? String(err.message) : String(err),
+      });
+    }
+  };
+}
+
 const bootBridge = {
   log: (level, line) => {
-    parentPort.postMessage({ type: 'log', level: String(level), line: String(line) });
+    try {
+      parentPort.postMessage({ type: 'log', level: String(level), line: String(line) });
+    } catch {
+      // ignore non-stringifiable args
+    }
   },
   inited: (sourcesJson) => {
-    parentPort.postMessage({ type: 'inited', sourcesJson: String(sourcesJson || '{}') });
+    try {
+      parentPort.postMessage({ type: 'inited', sourcesJson: String(sourcesJson || '{}') });
+    } catch {
+      // ignore
+    }
   },
   httpRequest: (reqJson, onOkJson, onErrMsg) => {
-    const id = ++rpcSeq;
-    pendingHttp.set(id, {
-      onOk: (resJson) => onOkJson(String(resJson)),
-      onErr: (errMsg) => onErrMsg(String(errMsg)),
-    });
-    parentPort.postMessage({ type: 'rpc_http', id, reqJson: String(reqJson || '{}') });
+    try {
+      const id = ++rpcSeq;
+      pendingHttp.set(id, {
+        onOk: (resJson) => onOkJson(String(resJson)),
+        onErr: (errMsg) => onErrMsg(String(errMsg)),
+      });
+      parentPort.postMessage({ type: 'rpc_http', id, reqJson: String(reqJson || '{}') });
+    } catch {
+      // ignore
+    }
   },
   setTimer: (timerId, delayMs, repeat, onFire) => {
-    const numId = Number(timerId);
-    const ms = Math.max(0, Math.min(60_000, Number(delayMs) || 0));
-    if (repeat) {
-      const handle = setInterval(() => onFire(numId), ms);
-      hostTimers.set(numId, { kind: 'interval', handle });
-    } else {
-      const handle = setTimeout(() => {
-        hostTimers.delete(numId);
-        onFire(numId);
-      }, ms);
-      hostTimers.set(numId, { kind: 'timeout', handle });
+    try {
+      const numId = Number(timerId);
+      const ms = Math.max(0, Math.min(60_000, Number(delayMs) || 0));
+      if (repeat) {
+        const handle = setInterval(() => onFire(numId), ms);
+        hostTimers.set(numId, { kind: 'interval', handle });
+      } else {
+        const handle = setTimeout(() => {
+          hostTimers.delete(numId);
+          onFire(numId);
+        }, ms);
+        hostTimers.set(numId, { kind: 'timeout', handle });
+      }
+    } catch {
+      // ignore invalid timer args
     }
   },
   clearTimer: (timerId) => {
-    const entry = hostTimers.get(Number(timerId));
-    if (!entry) return;
-    hostTimers.delete(Number(timerId));
-    if (entry.kind === 'interval') clearInterval(entry.handle);
-    else clearTimeout(entry.handle);
+    try {
+      const entry = hostTimers.get(Number(timerId));
+      if (!entry) return;
+      hostTimers.delete(Number(timerId));
+      if (entry.kind === 'interval') clearInterval(entry.handle);
+      else clearTimeout(entry.handle);
+    } catch {
+      // ignore
+    }
   },
-  bufferFrom: (str, format) => {
-    return Buffer.from(String(str ?? ''), String(format || 'utf8')).toString('base64');
-  },
-  bufToString: (b64, format) => {
+  bufferFrom: wrapBridgeCall((str, format) => {
+    const enc = String(format || 'utf8');
+    return Buffer.from(String(str ?? ''), enc).toString('base64');
+  }),
+  bufToString: wrapBridgeCall((b64, format) => {
     return Buffer.from(String(b64 ?? ''), 'base64').toString(String(format || 'utf8'));
-  },
-  md5: (str) => {
+  }),
+  zlibInflate: wrapBridgeCall((b64) => {
+    const buf = Buffer.from(String(b64 || ''), 'base64');
+    return zlib.inflateSync(buf, { maxOutputLength: ${LX_SANDBOX_MAX_RESPONSE_BYTES} }).toString('base64');
+  }),
+  zlibDeflate: wrapBridgeCall((b64) => {
+    const buf = Buffer.from(String(b64 || ''), 'base64');
+    return zlib.deflateSync(buf, { maxOutputLength: ${LX_SANDBOX_MAX_RESPONSE_BYTES} }).toString('base64');
+  }),
+  md5: wrapBridgeCall((str) => {
     return crypto.createHash('md5').update(String(str ?? '')).digest('hex');
-  },
-  randomBytes: (size) => {
+  }),
+  randomBytes: wrapBridgeCall((size) => {
     const n = Math.max(0, Math.min(4096, Math.floor(Number(size) || 0)));
     return crypto.randomBytes(n).toString('base64');
-  },
-  aesEncrypt: (bufB64, mode, keyB64, ivB64) => {
+  }),
+  aesEncrypt: wrapBridgeCall((bufB64, mode, keyB64, ivB64) => {
     const buf = Buffer.from(String(bufB64 || ''), 'base64');
     const key = Buffer.from(String(keyB64 || ''), 'base64');
-    const iv = ivB64 ? Buffer.from(String(ivB64), 'base64') : Buffer.alloc(0);
-    const cipher = crypto.createCipheriv(String(mode), key, iv);
+    let algo = String(mode || '').trim().toLowerCase();
+    const bits = key.length * 8;
+    if (algo === 'cbc' || algo === 'aes-cbc') algo = 'aes-' + bits + '-cbc';
+    else if (algo === 'ecb' || algo === 'aes-ecb') algo = 'aes-' + bits + '-ecb';
+    const iv = algo.endsWith('-ecb')
+      ? Buffer.alloc(0)
+      : (ivB64 ? Buffer.from(String(ivB64), 'base64') : Buffer.alloc(0));
+    const cipher = crypto.createCipheriv(algo, key, iv);
     return Buffer.concat([cipher.update(buf), cipher.final()]).toString('base64');
-  },
-  rsaEncrypt: (bufB64, keyStr) => {
+  }),
+  rsaEncrypt: wrapBridgeCall((bufB64, keyStr) => {
     const buf = Buffer.from(String(bufB64 || ''), 'base64');
-    return crypto.publicEncrypt(String(keyStr || ''), buf).toString('base64');
-  },
+    const key = String(keyStr || '');
+    try {
+      return crypto.publicEncrypt({ key, padding: crypto.constants.RSA_PKCS1_PADDING }, buf).toString('base64');
+    } catch (_e) {
+      return crypto.publicEncrypt({ key, padding: crypto.constants.RSA_NO_PADDING }, buf).toString('base64');
+    }
+  }),
 };
 
 Object.defineProperty(sandbox, '__lxBoot', {
@@ -283,6 +414,12 @@ const bootstrapCode = \`
     'use strict';
     const boot = globalThis.__lxBoot;
     delete globalThis.__lxBoot;
+
+    function unwrapBoot(raw) {
+      const r = JSON.parse(raw);
+      if (!r.ok) throw new Error(r.e || 'Bridge error');
+      return r.v;
+    }
 
     const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
     const B64_LOOKUP = new Uint8Array(256);
@@ -330,14 +467,14 @@ const bootstrapCode = \`
     function toB64Arg(input) {
       if (input === undefined || input === null) return '';
       if (input instanceof Uint8Array) return uint8ToBase64(input);
-      if (typeof input === 'string') return boot.bufferFrom(input, 'utf8');
-      return boot.bufferFrom(String(input), 'utf8');
+      if (typeof input === 'string') return unwrapBoot(boot.bufferFrom(input, 'utf8'));
+      return unwrapBoot(boot.bufferFrom(String(input), 'utf8'));
     }
 
     function wrapBytes(u8) {
       Object.defineProperty(u8, 'toString', {
         value: function (enc) {
-          return boot.bufToString(uint8ToBase64(u8), enc || 'utf8');
+          return unwrapBoot(boot.bufToString(uint8ToBase64(u8), enc || 'utf8'));
         },
         enumerable: false,
         configurable: true,
@@ -404,6 +541,101 @@ const bootstrapCode = \`
       trace: function () {},
     });
 
+    globalThis.atob = function (b64) {
+      return unwrapBoot(boot.bufToString(String(b64 || '').replace(/[^A-Za-z0-9+/=]/g, ''), 'latin1'));
+    };
+    globalThis.btoa = function (str) {
+      return unwrapBoot(boot.bufferFrom(String(str ?? ''), 'latin1'));
+    };
+    globalThis.TextEncoder = function TextEncoder() {
+      this.encoding = 'utf-8';
+    };
+    globalThis.TextEncoder.prototype.encode = function (str) {
+      return base64ToUint8(unwrapBoot(boot.bufferFrom(String(str ?? ''), 'utf8')));
+    };
+    globalThis.TextDecoder = function TextDecoder(label) {
+      this.encoding = String(label || 'utf-8').toLowerCase();
+    };
+    globalThis.TextDecoder.prototype.decode = function (input) {
+      if (!input) return '';
+      const u8 = input instanceof Uint8Array
+        ? input
+        : (ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(input));
+      return unwrapBoot(boot.bufToString(uint8ToBase64(u8), this.encoding));
+    };
+    globalThis.URLSearchParams = function URLSearchParams(init) {
+      this._entries = [];
+      if (typeof init === 'string') {
+        const clean = init.startsWith('?') ? init.slice(1) : init;
+        if (clean) {
+          const pairs = clean.split('&');
+          for (let i = 0; i < pairs.length; i++) {
+            const p = pairs[i];
+            if (!p) continue;
+            const eq = p.indexOf('=');
+            const k = decodeURIComponent((eq >= 0 ? p.slice(0, eq) : p).split('+').join(' '));
+            const v = eq >= 0 ? decodeURIComponent(p.slice(eq + 1).split('+').join(' ')) : '';
+            this._entries.push([k, v]);
+          }
+        }
+      } else if (Array.isArray(init)) {
+        for (let i = 0; i < init.length; i++) {
+          const item = init[i];
+          if (item && item.length >= 2) this._entries.push([String(item[0]), String(item[1])]);
+        }
+      } else if (init && typeof init === 'object') {
+        const keys = Object.keys(init);
+        for (let i = 0; i < keys.length; i++) {
+          this._entries.push([keys[i], String(init[keys[i]])]);
+        }
+      }
+    };
+    globalThis.URLSearchParams.prototype.append = function (k, v) { this._entries.push([String(k), String(v)]); };
+    globalThis.URLSearchParams.prototype.set = function (k, v) {
+      const ks = String(k);
+      let replaced = false;
+      const next = [];
+      for (let i = 0; i < this._entries.length; i++) {
+        if (this._entries[i][0] === ks) {
+          if (!replaced) { next.push([ks, String(v)]); replaced = true; }
+        } else next.push(this._entries[i]);
+      }
+      if (!replaced) next.push([ks, String(v)]);
+      this._entries = next;
+    };
+    globalThis.URLSearchParams.prototype.get = function (k) {
+      const ks = String(k);
+      for (let i = 0; i < this._entries.length; i++) if (this._entries[i][0] === ks) return this._entries[i][1];
+      return null;
+    };
+    globalThis.URLSearchParams.prototype.getAll = function (k) {
+      const ks = String(k);
+      const out = [];
+      for (let i = 0; i < this._entries.length; i++) if (this._entries[i][0] === ks) out.push(this._entries[i][1]);
+      return out;
+    };
+    globalThis.URLSearchParams.prototype.has = function (k) { return this.get(k) !== null; };
+    globalThis.URLSearchParams.prototype.delete = function (k) {
+      const ks = String(k);
+      this._entries = this._entries.filter(function (e) { return e[0] !== ks; });
+    };
+    globalThis.URLSearchParams.prototype.entries = function () { return this._entries[Symbol.iterator](); };
+    globalThis.URLSearchParams.prototype.keys = function () {
+      return this._entries.map(function (e) { return e[0]; })[Symbol.iterator]();
+    };
+    globalThis.URLSearchParams.prototype.values = function () {
+      return this._entries.map(function (e) { return e[1]; })[Symbol.iterator]();
+    };
+    globalThis.URLSearchParams.prototype[Symbol.iterator] = globalThis.URLSearchParams.prototype.entries;
+    globalThis.URLSearchParams.prototype.toString = function () {
+      function enc(v) {
+        return encodeURIComponent(v).split('%20').join('+');
+      }
+      return this._entries.map(function (e) {
+        return enc(e[0]) + '=' + enc(e[1]);
+      }).join('&');
+    };
+
     const events = Object.create(null);
     const meta = \${metadataJson};
     const rawScript = \${rawScriptJson};
@@ -420,7 +652,7 @@ const bootstrapCode = \`
         updateAlert: 'updateAlert',
       }),
       env: 'desktop',
-      version: '2.10.0',
+      version: '2.0.0',
       currentScriptInfo: Object.freeze({
         name: meta.name || '',
         description: meta.description || '',
@@ -439,6 +671,7 @@ const bootstrapCode = \`
           const sources = data && data.sources ? data.sources : {};
           boot.inited(JSON.stringify(sources));
         }
+        return Promise.resolve();
       },
       request: function (url, options, callback) {
         let opt = options;
@@ -448,12 +681,14 @@ const bootstrapCode = \`
           opt = {};
         }
         opt = opt && typeof opt === 'object' ? opt : {};
+        let canceled = false;
         const reqPayload = {
           url: String(url || ''),
           method: opt.method ? String(opt.method) : 'GET',
           headers: opt.headers && typeof opt.headers === 'object' ? opt.headers : undefined,
           body: serializeBody(opt.body),
           form: opt.form && typeof opt.form === 'object' ? opt.form : undefined,
+          formData: opt.formData && typeof opt.formData === 'object' ? opt.formData : undefined,
           data: serializeBody(opt.data),
           timeout: typeof opt.timeout === 'number' ? opt.timeout : undefined,
           binary: Boolean(opt.binary),
@@ -461,44 +696,64 @@ const bootstrapCode = \`
         boot.httpRequest(
           JSON.stringify(reqPayload),
           function (resJson) {
-            if (typeof cb !== 'function') return;
+            if (canceled || typeof cb !== 'function') return;
             try {
               const parsed = JSON.parse(resJson);
               if (parsed && typeof parsed.bodyBase64 === 'string') {
                 parsed.body = wrapBytes(base64ToUint8(parsed.bodyBase64));
                 delete parsed.bodyBase64;
+              } else if (parsed && typeof parsed.raw !== 'string' && parsed.body !== undefined) {
+                parsed.raw = typeof parsed.body === 'string' ? parsed.body : JSON.stringify(parsed.body);
               }
-              cb(null, parsed);
+              cb(null, parsed, parsed ? parsed.body : undefined);
             } catch (e) {
-              cb(e instanceof Error ? e : new Error(String(e)));
+              cb(e instanceof Error ? e : new Error(String(e)), null, null);
             }
           },
           function (errMsg) {
-            if (typeof cb === 'function') cb(new Error(String(errMsg || 'Request failed')));
+            if (canceled || typeof cb !== 'function') return;
+            cb(new Error(String(errMsg || 'Request failed')), null, null);
           }
         );
+        return function cancel() {
+          canceled = true;
+        };
       },
       utils: Object.freeze({
         buffer: Object.freeze({
-          from: function (str, format) {
-            return wrapBytes(base64ToUint8(boot.bufferFrom(str, format || 'utf8')));
+          from: function (input, format) {
+            if (input instanceof Uint8Array) return wrapBytes(new Uint8Array(input));
+            if (Array.isArray(input)) return wrapBytes(Uint8Array.from(input));
+            return wrapBytes(base64ToUint8(unwrapBoot(boot.bufferFrom(input, format || 'utf8'))));
           },
           bufToString: function (buf, format) {
             if (buf instanceof Uint8Array) {
-              return boot.bufToString(uint8ToBase64(buf), format || 'utf8');
+              return unwrapBoot(boot.bufToString(uint8ToBase64(buf), format || 'utf8'));
             }
-            return boot.bufToString(toB64Arg(buf), format || 'utf8');
+            return unwrapBoot(boot.bufToString(toB64Arg(buf), format || 'utf8'));
+          },
+        }),
+        zlib: Object.freeze({
+          inflate: function (buf) {
+            return Promise.resolve().then(function () {
+              return wrapBytes(base64ToUint8(unwrapBoot(boot.zlibInflate(toB64Arg(buf)))));
+            });
+          },
+          deflate: function (buf) {
+            return Promise.resolve().then(function () {
+              return wrapBytes(base64ToUint8(unwrapBoot(boot.zlibDeflate(toB64Arg(buf)))));
+            });
           },
         }),
         crypto: Object.freeze({
-          md5: function (str) { return boot.md5(str); },
-          randomBytes: function (size) { return wrapBytes(base64ToUint8(boot.randomBytes(size))); },
+          md5: function (str) { return unwrapBoot(boot.md5(str)); },
+          randomBytes: function (size) { return wrapBytes(base64ToUint8(unwrapBoot(boot.randomBytes(size)))); },
           aesEncrypt: function (buffer, mode, key, iv) {
-            const b64 = boot.aesEncrypt(toB64Arg(buffer), String(mode), toB64Arg(key), iv ? toB64Arg(iv) : '');
+            const b64 = unwrapBoot(boot.aesEncrypt(toB64Arg(buffer), String(mode), toB64Arg(key), iv ? toB64Arg(iv) : ''));
             return wrapBytes(base64ToUint8(b64));
           },
           rsaEncrypt: function (buffer, key) {
-            const b64 = boot.rsaEncrypt(toB64Arg(buffer), String(key || ''));
+            const b64 = unwrapBoot(boot.rsaEncrypt(toB64Arg(buffer), String(key || '')));
             return wrapBytes(base64ToUint8(b64));
           },
         }),
@@ -509,15 +764,27 @@ const bootstrapCode = \`
     globalThis.window = globalThis;
     globalThis.global = globalThis;
 
-    globalThis.__qyInvokeRequest = async function (payloadJson) {
-      const handler = events['request'];
-      if (typeof handler !== 'function') {
-        throw new Error('音源脚本未注册 request 处理器');
-      }
-      const payload = JSON.parse(payloadJson);
-      const res = await Promise.resolve(handler(payload));
-      return JSON.stringify(res === undefined ? null : res);
-    };
+    Object.defineProperty(globalThis, '__qyInvokeRequest', {
+      value: async function (payloadJson) {
+        const handler = events['request'];
+        if (typeof handler !== 'function') {
+          throw new Error('音源脚本未注册 request 处理器');
+        }
+        const payload = JSON.parse(payloadJson);
+        try {
+          const res = await Promise.resolve(handler(payload));
+          return JSON.stringify(res === undefined ? null : res);
+        } catch (err) {
+          const msg = err && typeof err === 'object' && 'message' in err && String(err.message).trim()
+            ? String(err.message)
+            : (typeof err === 'string' && err.trim() ? err : JSON.stringify(err) || '音源脚本执行异常');
+          throw new Error(msg === 'Error' ? '音源解析请求失败' : msg);
+        }
+      },
+      writable: false,
+      configurable: false,
+      enumerable: false,
+    });
   })();
 \`;
 
@@ -759,7 +1026,7 @@ export class LXSandbox {
       source,
       info: {
         type: quality,
-        musicInfo,
+        musicInfo: normalizeLxMusicInfo(source, musicInfo),
       },
     };
 
@@ -785,16 +1052,20 @@ export class LXSandbox {
     }
 
     if (typeof result === 'string') {
+      if (!/^https?:\/\//i.test(result)) {
+        throw new Error('音源返回了无效的播放链接');
+      }
       return { url: result };
     }
 
     if (typeof result === 'object' && result !== null) {
-      const resObj = result as { url?: string; headers?: Record<string, string> };
-      if (!resObj.url) {
-        throw new Error('音源返回对象中缺少 url 字段');
+      const resObj = result as { url?: string; data?: string; headers?: Record<string, string> };
+      const finalUrl = resObj.url || (typeof resObj.data === 'string' ? resObj.data : '');
+      if (!finalUrl || !/^https?:\/\//i.test(finalUrl)) {
+        throw new Error('音源返回对象中缺少有效的 url 字段');
       }
       return {
-        url: resObj.url,
+        url: finalUrl,
         headers: resObj.headers,
       };
     }

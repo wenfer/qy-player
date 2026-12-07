@@ -194,4 +194,27 @@ describe('license machine-id & Ed25519 verifier', () => {
     expect(rollback.valid).toBe(false);
     if (!rollback.valid) expect(rollback.reason).toBe('CLOCK_ROLLBACK');
   });
+
+  it('ignores QY_LICENSE_PUBLIC_KEY env override in production builds', async () => {
+    const { resolvePublicKeyPem, DEFAULT_LICENSE_PUBLIC_KEY_PEM } = await import(
+      '../../../src/main/modules/license/verifier'
+    );
+    const { publicKey } = createKeyPair();
+    const prevEnvKey = process.env.QY_LICENSE_PUBLIC_KEY;
+    const prevVitest = process.env.VITEST;
+    const prevNodeEnv = process.env.NODE_ENV;
+    try {
+      process.env.QY_LICENSE_PUBLIC_KEY = publicKey;
+      process.env.VITEST = 'false';
+      process.env.NODE_ENV = 'production';
+      expect(resolvePublicKeyPem()).toBe(DEFAULT_LICENSE_PUBLIC_KEY_PEM);
+    } finally {
+      if (prevEnvKey === undefined) delete process.env.QY_LICENSE_PUBLIC_KEY;
+      else process.env.QY_LICENSE_PUBLIC_KEY = prevEnvKey;
+      if (prevVitest === undefined) delete process.env.VITEST;
+      else process.env.VITEST = prevVitest;
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+    }
+  });
 });

@@ -99,6 +99,36 @@ export class CacheManager {
     return result;
   }
 
+  /**
+   * 将分区占用裁剪至 maxBytes 以内：仅在总占用超出配额时按 mtime 从旧到新删除。
+   */
+  sweepToQuota(partitionId: string, maxBytes: number): SweepResult {
+    const partition = this.partitions.get(partitionId);
+    if (!partition) throw new Error(`未注册的缓存分区: ${partitionId}`);
+    const result: SweepResult = { partitionId, deletedFiles: 0, freedBytes: 0 };
+    if (!partition.sweepable || !partition.rootDir || !existsSync(partition.rootDir)) {
+      return result;
+    }
+    const entries: Array<{ path: string; size: number; mtime: number }> = [];
+    this.collectFiles(partition.rootDir, partition.protectedNames, entries);
+    let totalBytes = 0;
+    for (const entry of entries) totalBytes += entry.size;
+    if (totalBytes <= maxBytes) return result;
+
+    entries.sort((a, b) => a.mtime - b.mtime);
+    for (const entry of entries) {
+      if (totalBytes - result.freedBytes <= maxBytes) break;
+      try {
+        unlinkSync(entry.path);
+        result.deletedFiles += 1;
+        result.freedBytes += entry.size;
+      } catch {
+        // 单文件删除失败不中断清扫（权限/占用）；下一个文件继续。
+      }
+    }
+    return result;
+  }
+
   private collectFiles(
     dir: string,
     protectedNames: string[],

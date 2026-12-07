@@ -14,6 +14,7 @@ export interface PlayerState {
   volume: number;
   isMuted: boolean;
   isFullscreen: boolean;
+  mediaTimeReady?: boolean;
 }
 
 /**
@@ -98,6 +99,8 @@ export async function waitForFileLoadedEvent(
 export class PlayerCore extends EventEmitter {
   private processManager: MpvProcessManager;
   private ipc: MpvIpcClient | null = null;
+  private mediaTimeReady = true;
+  private awaitingFileLoaded = false;
   private state: PlayerState = {
     isPlaying: false,
     currentTime: 0,
@@ -106,6 +109,16 @@ export class PlayerCore extends EventEmitter {
     isMuted: false,
     isFullscreen: false,
   };
+
+  /**
+   * 切媒体前关闭时间轴就绪门禁，防止新媒体尚未加载完成期间将旧媒体
+   * 的 time-pos/duration 误记为新媒体进度（同时不破坏卸载时 time-pos: null
+   * 保留最后真实值的硬性约束）。
+   */
+  markMediaSwitching(): void {
+    this.mediaTimeReady = false;
+    this.awaitingFileLoaded = true;
+  }
 
   constructor() {
     super();
@@ -123,6 +136,9 @@ export class PlayerCore extends EventEmitter {
   async start(options?: MpvOptions): Promise<void> {
     const socketPath = await this.processManager.start(options);
     this.ipc = new MpvIpcClient(socketPath);
+    this.ipc.on('error', () => {
+      // 断连由 disconnect/crashed 统一收尾，避免未捕获异常
+    });
     await this.ipc.connect();
 
     // Observe key properties
@@ -147,6 +163,9 @@ export class PlayerCore extends EventEmitter {
       // overwrite the whole session's progress with 0.
       if (typeof data !== 'number') return;
       this.state.currentTime = data;
+      if (!this.awaitingFileLoaded) {
+        this.mediaTimeReady = true;
+      }
       this.emit('time-pos', data);
     });
 
@@ -206,6 +225,7 @@ export class PlayerCore extends EventEmitter {
 
     this.ipc.on('event', (msg: { event?: string; args?: string[]; reason?: string; file_error?: string }) => {
       if (msg.event === 'file-loaded') {
+        this.awaitingFileLoaded = false;
         this.emit('file-loaded');
       } else if (msg.event === 'end-file') {
         this.emit('end-file', {
@@ -355,6 +375,8 @@ export class PlayerCore extends EventEmitter {
     if (episodeNav) {
       void this.updateEpisodeButtons(episodeNav);
     }
+
+    this.markMediaSwitching();
 
     if (startPosition !== undefined && startPosition > 0) {
       const startOpt = `start=${Math.floor(startPosition)}`;
@@ -596,7 +618,7 @@ export class PlayerCore extends EventEmitter {
   }
 
   getState(): PlayerState {
-    return { ...this.state };
+    return { ...this.state, mediaTimeReady: this.mediaTimeReady };
   }
 
   isReady(): boolean {

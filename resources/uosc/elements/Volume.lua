@@ -216,8 +216,9 @@ end
 
 function Volume:get_visibility()
 	if not state.is_idle and not state.has_audio then return 0 end
-	return self.slider.pressed and 1 or Elements:maybe('timeline', 'get_is_hovered') and -1
-		or Element.get_visibility(self)
+	local controls_vis = Elements:maybe('controls', 'get_visibility') or 0
+	return self.slider.pressed and 1
+		or math.max(Element.get_visibility(self), controls_vis)
 end
 
 function Volume:update_dimensions()

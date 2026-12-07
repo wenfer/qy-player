@@ -1,5 +1,6 @@
 import axios from 'axios';
 import type Database from 'better-sqlite3';
+import { resolveAxiosProxy } from '../security/net-guard';
 import { DEFAULT_DANMAKU_API_BASE } from '../../../shared/danmaku-prefs';
 
 export type DanmakuMode = 'scroll' | 'top' | 'bottom';
@@ -190,15 +191,24 @@ export async function fetchOnlineDanmaku(
   const fileName = buildDanmakuMatchFileName(params);
   if (!fileName) return [];
 
-  const baseUrl = (options?.baseUrl || DEFAULT_DANMAKU_API_BASE).replace(/\/+$/, '');
+  const rawBaseUrl = (options?.baseUrl || DEFAULT_DANMAKU_API_BASE).replace(/\/+$/, '');
+  let baseUrl: string;
+  try {
+    const parsed = new URL(rawBaseUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return [];
+    baseUrl = parsed.toString().replace(/\/+$/, '');
+  } catch {
+    return [];
+  }
   const timeout = options?.timeoutMs ?? 15000;
   let episodeId: string | number | undefined;
 
   try {
+    const matchUrl = `${baseUrl}/api/v2/match`;
     const matchRes = await axios.post<{
       isMatched?: boolean;
       matches?: Array<{ episodeId?: string | number }>;
-    }>(`${baseUrl}/api/v2/match`, { fileName }, { timeout });
+    }>(matchUrl, { fileName }, { timeout, proxy: resolveAxiosProxy(matchUrl) });
     if (matchRes.data?.isMatched && matchRes.data.matches?.length) {
       episodeId = matchRes.data.matches[0]?.episodeId;
     }
@@ -210,14 +220,16 @@ export async function fetchOnlineDanmaku(
     const keyword = (params.seriesName || params.title || '').trim();
     if (keyword) {
       try {
+        const searchUrl = `${baseUrl}/api/v2/search/episodes`;
         const searchRes = await axios.get<{
           animes?: Array<{ episodes?: Array<{ episodeId?: string | number }> }>;
-        }>(`${baseUrl}/api/v2/search/episodes`, {
+        }>(searchUrl, {
           params: {
             anime: keyword,
             ...(params.episodeNumber !== undefined ? { episode: params.episodeNumber } : {}),
           },
           timeout,
+          proxy: resolveAxiosProxy(searchUrl),
         });
         const eps = searchRes.data?.animes?.[0]?.episodes;
         if (eps && eps.length > 0) {
@@ -234,9 +246,10 @@ export async function fetchOnlineDanmaku(
   if (episodeId === undefined || episodeId === null) return [];
 
   try {
+    const commentUrl = `${baseUrl}/api/v2/comment/${encodeURIComponent(String(episodeId))}`;
     const commentRes = await axios.get<{ comments?: unknown[] }>(
-      `${baseUrl}/api/v2/comment/${encodeURIComponent(String(episodeId))}`,
-      { params: { format: 'json' }, timeout }
+      commentUrl,
+      { params: { format: 'json' }, timeout, proxy: resolveAxiosProxy(commentUrl) }
     );
     const parsed = parseDandanplayComments(commentRes.data?.comments ?? []);
     if (options?.db && options.cacheKey && parsed.length > 0) {

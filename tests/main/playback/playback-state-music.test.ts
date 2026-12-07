@@ -5,7 +5,7 @@ import {
   type CatalogProgressSink,
   type ProgressSyncPayload,
 } from '../../../src/main/modules/playback-state';
-import type { PlayerCore } from '../../../src/main/modules/player-core';
+import { PlayerCore } from '../../../src/main/modules/player-core';
 import type { Storage } from '../../../src/main/modules/storage/db';
 
 /**
@@ -149,5 +149,76 @@ describe('PlaybackStateManager: saveProgressNow for mpv stop (QYP3-067)', () => 
     manager.saveProgressNow(); // 引擎切换后 mpv 已无播放：不再对着旧媒体保存
 
     expect(saved).toHaveLength(1);
+  });
+});
+
+describe('PlaybackStateManager: media switching isolation', () => {
+  it('saves previous media before switching and blocks stale time-pos until file-loaded + new time-pos', () => {
+    const player = new PlayerCore();
+    // Simulate loaded media A at 2700s / 3600s
+    (player as unknown as { state: { currentTime: number; duration: number } }).state.currentTime = 2700;
+    (player as unknown as { state: { currentTime: number; duration: number } }).state.duration = 3600;
+
+    const storage = {
+      addWatchHistory: vi.fn(),
+      saveProgress: vi.fn(),
+      getProgress: vi.fn(() => undefined),
+    };
+    const manager = new PlaybackStateManager(player, storage as unknown as Storage);
+    const saved: ProgressSyncPayload[] = [];
+    const trakts: Array<{ action: string; mediaId: string; progressPercent: number }> = [];
+    manager.setOnProgressSaved((p) => { saved.push(p); });
+    manager.setOnTraktScrobble((action, snap) => {
+      trakts.push({ action, mediaId: snap.mediaId, progressPercent: snap.progressPercent });
+    });
+    manager.init();
+
+    // Start A
+    manager.setCurrentMedia('jellyfin', 'ep-A', 'Episode A');
+    // Simulate A finished loading and ticked
+    (player as unknown as { awaitingFileLoaded: boolean; mediaTimeReady: boolean }).awaitingFileLoaded = false;
+    (player as unknown as { mediaTimeReady: boolean }).mediaTimeReady = true;
+
+    // Switch to B while player still holds A's 2700s / 3600s
+    manager.setCurrentMedia('jellyfin', 'ep-B', 'Episode B');
+
+    // Old media A was saved & stopped with 2700s; new media B's Trakt start does not carry 75%
+    expect(saved.some((s) => s.mediaId === 'ep-A' && s.position === 2700 && s.final === true)).toBe(true);
+    expect(trakts.find((t) => t.mediaId === 'ep-B' && t.action === 'start')?.progressPercent).toBe(0);
+
+    // While B is buffering, disconnect/save does NOT write A's 2700s onto B
+    manager.saveProgressNow();
+    expect(saved.some((s) => s.mediaId === 'ep-B')).toBe(false);
+    expect(storage.saveProgress).not.toHaveBeenCalledWith(expect.objectContaining({ mediaId: 'ep-B' }));
+    manager.destroy();
+  });
+
+  it('preserves serverId in ProgressSyncPayload for multi-server routing', () => {
+    const player = new PlayerCore();
+    (player as unknown as { state: { currentTime: number; duration: number } }).state.currentTime = 120;
+    (player as unknown as { state: { currentTime: number; duration: number } }).state.duration = 600;
+
+    const storage = {
+      addWatchHistory: vi.fn(),
+      saveProgress: vi.fn(),
+      getProgress: vi.fn(() => undefined),
+    };
+    const manager = new PlaybackStateManager(player, storage as unknown as Storage);
+    const saved: ProgressSyncPayload[] = [];
+    manager.setOnProgressSaved((p) => { saved.push(p); });
+    manager.setCurrentMedia('emby', 'ep-42', 'Ep 42', undefined, undefined, undefined, undefined, 'ms-42', 'ps-42', 7);
+    (player as unknown as { awaitingFileLoaded: boolean; mediaTimeReady: boolean }).awaitingFileLoaded = false;
+    (player as unknown as { mediaTimeReady: boolean }).mediaTimeReady = true;
+    manager.saveProgressNow();
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      mediaType: 'emby',
+      mediaId: 'ep-42',
+      serverId: 7,
+      playSessionId: 'ps-42',
+      final: true,
+    });
+    manager.destroy();
   });
 });

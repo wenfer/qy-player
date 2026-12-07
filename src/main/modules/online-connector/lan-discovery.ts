@@ -1,6 +1,7 @@
 import dgram from 'node:dgram';
 import os from 'node:os';
 import axios from 'axios';
+import { isPrivateHost, resolveAxiosProxy } from '../security/net-guard';
 import type { LanDiscoveredServer } from '../../../shared/types/discovery';
 import { detectServer, normalizeServerUrl, type HttpJsonGetFn } from './server-detector';
 
@@ -45,8 +46,14 @@ function getDefaultLocalSubnets(): string[] {
 function normalizeSubnetPrefix(input: string | undefined): string | null {
   if (!input) return null;
   const cleaned = input.trim().replace(/\.$/, '');
-  const match = cleaned.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})(?:\.\d{1,3})?$/);
-  return match ? match[1] : null;
+  const match = cleaned.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\.\d{1,3})?$/);
+  if (!match) return null;
+  const [a, b, c] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  if (a > 255 || b > 255 || c > 255) return null;
+  // 仅允许 RFC1918 私网段，禁止扫公网 IP
+  const isPrivate =
+    a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  return isPrivate ? `${a}.${b}.${c}` : null;
 }
 
 function parseUdpMessage(buf: Buffer, rinfoAddress: string): LanDiscoveredServer | null {
@@ -55,6 +62,11 @@ function parseUdpMessage(buf: Buffer, rinfoAddress: string): LanDiscoveredServer
     const rawAddr = raw.Address || raw.EndpointAddress || `http://${rinfoAddress}:8096`;
     const url = normalizeServerUrl(rawAddr);
     if (!url) return null;
+    try {
+      if (!isPrivateHost(new URL(url).hostname)) return null;
+    } catch {
+      return null;
+    }
     const name = raw.Name?.trim() || '局域网媒体服务器';
     const isEmby = name.toLowerCase().includes('emby');
     return {
@@ -134,6 +146,7 @@ async function defaultProbeUrl(
         `${baseUrl}/api/public/settings`,
         {
           timeout: timeoutMs,
+          proxy: resolveAxiosProxy(baseUrl),
           validateStatus: (s) => s >= 200 && s < 300,
         }
       );

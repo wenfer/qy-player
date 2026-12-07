@@ -13,7 +13,7 @@ export interface BrandMarkProps {
 
 /**
  * QY Player 品牌图形标志：
- * - <40px 或显式 variant="icon" 时使用去内播放键的简化版 icon-32.svg，保证小尺寸锐利；
+ * - <40px 或显式 variant="icon" 时使用苹果磨砂白渐变微图标 icon-32.svg，保证小尺寸清晰度；
  * - ≥40px 或 variant="mark" 时自动随明暗主题切换 mark-on-light / mark-on-dark；
  * - variant="on-dark" 固定用于深色插画/深色容器内。
  */
@@ -33,7 +33,7 @@ export function BrandMark({
         height={size}
         alt={alt}
         draggable={false}
-        className={`block select-none flex-shrink-0 ${className}`}
+        className={`block select-none flex-shrink-0 ring-1 ring-black/10 dark:ring-white/10 ${className}`}
         style={{ width: size, height: size }}
       />
     );

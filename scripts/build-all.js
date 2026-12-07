@@ -24,37 +24,37 @@ function checkSystemDep(cmd, installHint) {
 
 const SYSTEM_DEPS = {
   rpm: checkSystemDep('rpmbuild', 'sudo apt install rpm (Debian/Ubuntu/Deepin)'),
-  pacman: checkSystemDep('pacman', '仅 Arch Linux 可用'),
+  pacman: checkSystemDep('bsdtar', 'sudo apt install libarchive-tools (Debian/Ubuntu/Deepin)'),
 };
 
 const FORMATS = {
   appimage: {
     cmd: 'npx',
-    args: ['electron-builder', '--linux', 'appimage'],
+    args: ['electron-builder', '--linux', 'appimage', '-c.electronDist=node_modules/electron/dist'],
     ext: 'AppImage',
     env: { ELECTRON_BUILDER_BINARIES_MIRROR: 'https://npmmirror.com/mirrors/electron-builder-binaries/' },
   },
   deb: {
     cmd: 'npx',
-    args: ['electron-builder', '--linux', 'deb'],
+    args: ['electron-builder', '--linux', 'deb', '-c.electronDist=node_modules/electron/dist'],
     ext: 'deb',
     env: {},
   },
   rpm: {
     cmd: 'npx',
-    args: ['electron-builder', '--linux', 'rpm'],
+    args: ['electron-builder', '--linux', 'rpm', '-c.electronDist=node_modules/electron/dist'],
     ext: 'rpm',
     env: { ELECTRON_BUILDER_BINARIES_MIRROR: 'https://npmmirror.com/mirrors/electron-builder-binaries/' },
   },
   pacman: {
     cmd: 'npx',
-    args: ['electron-builder', '--linux', 'pacman'],
+    args: ['electron-builder', '--linux', 'pacman', '-c.electronDist=node_modules/electron/dist'],
     ext: 'pkg.tar.zst',
     env: { ELECTRON_BUILDER_BINARIES_MIRROR: 'https://npmmirror.com/mirrors/electron-builder-binaries/' },
   },
   tar: {
     cmd: 'npx',
-    args: ['electron-builder', '--linux', 'tar.gz', 'tar.xz'],
+    args: ['electron-builder', '--linux', 'tar.gz', 'tar.xz', '-c.electronDist=node_modules/electron/dist'],
     ext: 'tar.gz / tar.xz',
     env: {},
   },

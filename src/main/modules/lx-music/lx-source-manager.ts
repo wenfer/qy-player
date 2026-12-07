@@ -217,7 +217,33 @@ export class LXSourceManager {
     if (!this.currentSandbox || !this.currentSandbox.inited) {
       throw new Error('自定义音源尚未初始化成功');
     }
-    return await this.currentSandbox.getMusicUrl(source, musicInfo, quality);
+
+    const sources = this.currentSandbox.sources;
+    if (sources && Object.keys(sources).length > 0 && !sources[source]) {
+      throw new Error(`当前音源不支持 ${source} 平台，请在设置中切换音源或更换平台`);
+    }
+
+    const order: LXQuality[] = ['flac24bit', 'flac', '320k', '128k'];
+    const startIdx = Math.max(0, order.indexOf(quality));
+    const downLadder = order.slice(startIdx);
+    const declared = sources?.[source]?.qualitys;
+    const candidates =
+      Array.isArray(declared) && declared.length > 0
+        ? downLadder.filter((q) => declared.includes(q))
+        : downLadder;
+    const tryQualities: LXQuality[] = candidates.length > 0 ? candidates : [quality];
+
+    let lastErr: unknown = null;
+    for (const q of tryQualities) {
+      try {
+        return await this.currentSandbox.getMusicUrl(source, musicInfo, q);
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+
+    const msg = lastErr instanceof Error ? lastErr.message : String(lastErr || '');
+    throw new Error(!msg || msg === 'Error' ? '获取在线播放链接失败，请尝试切换音源' : msg);
   }
 
   public destroy(): void {

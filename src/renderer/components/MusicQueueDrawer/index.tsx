@@ -87,6 +87,7 @@ export default function MusicQueueDrawer({ onClose }: MusicQueueDrawerProps) {
               return (
                 <li
                   key={item.key}
+                  style={{ contentVisibility: 'auto', containIntrinsicSize: '0 44px' }}
                   className={`flex items-center gap-2 px-2 py-1.5 rounded-lg transition-colors ${
                     isCurrent ? 'bg-accent text-foreground font-medium' : 'hover:bg-accent/60'
                   }`}

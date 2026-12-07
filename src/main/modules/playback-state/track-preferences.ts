@@ -53,6 +53,114 @@ const LANG_ALIASES: Record<string, string> = {
   rus: 'ru',
 };
 
+export const DEFAULT_CHINESE_SLANG = 'chi,chs,zh-cn,zh-hans,zho,zh,cht,zh-tw,zh-hant';
+
+export function resolveEffectiveSubLang(configured?: string | null): string {
+  const trimmed = typeof configured === 'string' ? configured.trim() : '';
+  return trimmed || DEFAULT_CHINESE_SLANG;
+}
+
+const CHINESE_TITLE_RE =
+  /简体|簡體|简中|简英|简日|中英|双语|雙語|中文|中字|国语|國語|普通话|汉语|汉化|繁体|繁體|繁中|繁英|繁日|正体|正體|chinese|simplified|traditional|\b(?:chs|cht|sc|tc)\b|\bzh[-_ ]?(?:hans|hant|cn|tw|hk|sg)\b/i;
+
+const SIMPLIFIED_TITLE_RE =
+  /简体|簡體|简中|简英|简日|simplified|\bchs\b|\bsc\b|zh[-_ ]?(?:hans|cn)/i;
+
+const TRADITIONAL_TITLE_RE =
+  /繁体|繁體|繁中|繁英|繁日|正体|正體|traditional|\bcht\b|\btc\b|zh[-_ ]?(?:hant|tw|hk)/i;
+
+const BILINGUAL_TITLE_RE = /双语|雙語|中英|简英|繁英|简日|繁日/i;
+const FORCED_TITLE_RE = /forced|强制|強制|signs|特效|歌曲|commentary|评论|評論/i;
+
+export function isChineseSubtitleTrack(track: {
+  lang?: string | null;
+  title?: string | null;
+}): boolean {
+  if (canonicalLang(track.lang) === 'zh') return true;
+  return CHINESE_TITLE_RE.test(track.title ?? '');
+}
+
+function scoreChineseSubtitleTrack(
+  track: MpvTrackInfo,
+  preferTraditional: boolean
+): number {
+  const langLower = (track.lang ?? '').trim().toLowerCase();
+  const title = track.title ?? '';
+  let score = 100;
+
+  const isSimplified =
+    ['chs', 'zh-cn', 'zh-hans', 'sc'].includes(langLower) || SIMPLIFIED_TITLE_RE.test(title);
+  const isTraditional =
+    ['cht', 'zh-tw', 'zh-hant', 'zh-hk', 'tc'].includes(langLower) ||
+    TRADITIONAL_TITLE_RE.test(title);
+
+  if (isSimplified) {
+    score += preferTraditional ? 10 : 40;
+  }
+  if (isTraditional) {
+    score += preferTraditional ? 40 : 15;
+  }
+  if (BILINGUAL_TITLE_RE.test(title)) {
+    score += 5;
+  }
+  if (track.external === true) {
+    score += 25;
+  }
+  if (FORCED_TITLE_RE.test(title)) {
+    score -= 35;
+  }
+  return score;
+}
+
+/**
+ * 从当前轨道列表中按偏好选出最合适的默认字幕轨（未显式指定时默认优先中文字幕，简体优先于繁体/双语）。
+ */
+export function pickPreferredSubtitleTrack(
+  tracks: ReadonlyArray<MpvTrackInfo>,
+  preferredLangList?: string | null
+): MpvTrackInfo | null {
+  const candidates = tracks.filter((t) => t.type === 'sub' && Number.isFinite(t.id));
+  if (candidates.length === 0) return null;
+
+  const effective = resolveEffectiveSubLang(preferredLangList);
+  const tokens = effective
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (tokens.length === 0) return null;
+
+  if (canonicalLang(tokens[0]) === 'zh') {
+    const preferTraditional = ['cht', 'zh-tw', 'zh-hant', 'zh-hk', 'tc'].includes(tokens[0]);
+    let best: MpvTrackInfo | null = null;
+    let bestScore = -Infinity;
+    for (const track of candidates) {
+      if (!isChineseSubtitleTrack(track)) continue;
+      const score = scoreChineseSubtitleTrack(track, preferTraditional);
+      if (score > bestScore) {
+        best = track;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
+  const wanted = new Set(tokens.map((t) => canonicalLang(t)).filter(Boolean));
+  let best: MpvTrackInfo | null = null;
+  let bestScore = -Infinity;
+  for (const track of candidates) {
+    const lang = canonicalLang(track.lang);
+    if (!wanted.has(lang)) continue;
+    let score = 100;
+    if (track.external === true) score += 25;
+    if (FORCED_TITLE_RE.test(track.title ?? '')) score -= 35;
+    if (score > bestScore) {
+      best = track;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 export function canonicalLang(raw?: string | null): string {
   if (!raw) return '';
   const trimmed = raw.trim().toLowerCase();
@@ -292,53 +400,68 @@ export interface PlayerTrackBridge {
 }
 
 /**
- * 切集 file-loaded 后按系列作用域应用记忆的音轨/主字幕/双语副字幕与字幕延迟。
+ * 切集 file-loaded 后按系列作用域应用记忆的音轨/主字幕/双语副字幕与字幕延迟；
+ * 若当前剧集无记忆主字幕且未跳过默认匹配，则按偏好（默认优先中文）自动选中最佳字幕。
  */
 export async function applySeriesTrackPreferences(
   player: PlayerTrackBridge,
   store: ReturnType<typeof createTrackPreferenceStore>,
-  scopeKey: string | null
+  scopeKey: string | null,
+  options?: { preferredSubLang?: string | null; skipDefaultSub?: boolean }
 ): Promise<void> {
   // 重置上一条目的双语副字幕残留（mpv secondary-sid 跨 loadfile 持久）
   await player.setSecondarySubtitle('no').catch(() => {});
-  if (!scopeKey) return;
-  const pref = store.get(scopeKey);
-  if (!pref) return;
+  const pref = scopeKey ? store.get(scopeKey) : null;
+  if (!pref && options?.skipDefaultSub) return;
 
   const tracks = (await player.getTracks()) as MpvTrackInfo[];
   if (!Array.isArray(tracks) || tracks.length === 0) return;
 
-  if (pref.audioLang || pref.audioTitle) {
-    const audioMatch = matchTrackByPreference(tracks, 'audio', pref.audioLang, pref.audioTitle);
-    if (audioMatch) {
-      await player.setTrack('aid', audioMatch.id).catch(() => {});
+  let appliedPrimarySub = false;
+  if (pref) {
+    if (pref.audioLang || pref.audioTitle) {
+      const audioMatch = matchTrackByPreference(tracks, 'audio', pref.audioLang, pref.audioTitle);
+      if (audioMatch) {
+        await player.setTrack('aid', audioMatch.id).catch(() => {});
+      }
+    }
+
+    let primarySubId: number | undefined;
+    if (pref.subLang || pref.subTitle) {
+      const subMatch = matchTrackByPreference(tracks, 'sub', pref.subLang, pref.subTitle);
+      if (subMatch) {
+        primarySubId = subMatch.id;
+        appliedPrimarySub = true;
+        await player.setTrack('sid', subMatch.id).catch(() => {});
+      }
+    }
+
+    if (pref.secondarySubLang || pref.secondarySubTitle) {
+      const secMatch = matchTrackByPreference(
+        tracks,
+        'sub',
+        pref.secondarySubLang,
+        pref.secondarySubTitle,
+        primarySubId
+      );
+      if (secMatch) {
+        await player.setSecondarySubtitle(secMatch.id);
+      }
+    }
+
+    if (Math.abs(pref.subDelay) > 0.001) {
+      await player.setSubtitleDelay(pref.subDelay).catch(() => {});
     }
   }
 
-  let primarySubId: number | undefined;
-  if (pref.subLang || pref.subTitle) {
-    const subMatch = matchTrackByPreference(tracks, 'sub', pref.subLang, pref.subTitle);
-    if (subMatch) {
-      primarySubId = subMatch.id;
-      await player.setTrack('sid', subMatch.id).catch(() => {});
+  if (!appliedPrimarySub && !options?.skipDefaultSub) {
+    const bestSub = pickPreferredSubtitleTrack(tracks, options?.preferredSubLang);
+    if (bestSub) {
+      const currentSub = tracks.find((t) => t.type === 'sub' && t.selected);
+      if ((!currentSub || currentSub.id !== bestSub.id) && (!currentSub?.external || bestSub.external)) {
+        await player.setTrack('sid', bestSub.id).catch(() => {});
+      }
     }
-  }
-
-  if (pref.secondarySubLang || pref.secondarySubTitle) {
-    const secMatch = matchTrackByPreference(
-      tracks,
-      'sub',
-      pref.secondarySubLang,
-      pref.secondarySubTitle,
-      primarySubId
-    );
-    if (secMatch) {
-      await player.setSecondarySubtitle(secMatch.id);
-    }
-  }
-
-  if (Math.abs(pref.subDelay) > 0.001) {
-    await player.setSubtitleDelay(pref.subDelay).catch(() => {});
   }
 }
 

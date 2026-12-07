@@ -14,6 +14,7 @@ export const LICENSE_MAX_DEVICES = 6;
 export const FREE_MAX_SERVERS = 1;
 export const LICENSE_SOFT_CHECK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 export const LICENSE_CLOCK_ROLLBACK_TOLERANCE_SEC = 3600;
+export const LICENSE_SERVER_URL = 'https://auth.192815.xyz';
 export const LICENSE_SERVER_URL_CONFIG_KEY = 'license.serverUrl';
 
 /** 受保护的授权持久化键：禁止通过通用 SETTINGS.GET/SET 读写。 */
@@ -23,6 +24,7 @@ export const LICENSE_PROTECTED_CONFIG_KEYS = new Set([
   'license.installId',
   'license.lastCheckedAt',
   'license.lastClockSeen',
+  'license.serverUrl',
 ]);
 
 export function isProtectedLicenseConfigKey(key: string): boolean {

@@ -114,7 +114,7 @@ function syncTicker(set: SetState, get: GetState): void {
     }
     const remaining = Math.max(0, expiresAt - Date.now());
     if (remaining === 0) {
-      set({ active: false, minutes: null, expiresAt: null, remainingMs: null });
+      set({ active: false, mode: null, minutes: null, expiresAt: null, remainingMs: null });
       stop();
       return;
     }

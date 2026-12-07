@@ -151,7 +151,7 @@ describe('server-images utils', () => {
       expect(parsed).toEqual({
         kind: 'image-cache',
         key: 's3-item_100_a-Primary-t1-500.jpg',
-        remoteUrl: 'https://emby.example.com/emby/Items/item:100/a/Images/Primary?maxHeight=500&quality=90&tag=t-1',
+        remoteUrl: 'https://emby.example.com/emby/Items/item%3A100%2Fa/Images/Primary?maxHeight=500&quality=90&tag=t-1',
       });
     });
   });

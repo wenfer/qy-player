@@ -25,7 +25,7 @@ describe('License UI (LicenseModal & LicenseSection)', () => {
           machineId: 'a3f98c1290b1e4d2',
           machineCode: 'MID-A3F9-8C12-90B1-E4D2',
           maxDevices: 6,
-          serverUrl: '',
+          serverUrl: 'https://auth.192815.xyz',
         },
         loaded: true,
         busy: false,
@@ -62,7 +62,7 @@ describe('License UI (LicenseModal & LicenseSection)', () => {
         maxDevices: 6,
         keyHint: 'OFFLINE-PRO',
         expiresAt: null,
-        serverUrl: '',
+        serverUrl: 'https://auth.192815.xyz',
       },
     });
 
@@ -72,6 +72,7 @@ describe('License UI (LicenseModal & LicenseSection)', () => {
 
     render(<LicenseModal />);
     expect(screen.getByText(/桌面悬浮歌词/)).toBeTruthy();
+    expect(screen.queryByLabelText('激活服务器地址')).toBeNull();
     expect(screen.getByRole('dialog').querySelectorAll('img').length).toBeGreaterThanOrEqual(2);
 
     fireEvent.click(screen.getByRole('tab', { name: '离线激活' }));
@@ -96,7 +97,7 @@ describe('License UI (LicenseModal & LicenseSection)', () => {
         machineId: 'a3f98c1290b1e4d2',
         machineCode: 'MID-A3F9-8C12-90B1-E4D2',
         maxDevices: 6,
-        serverUrl: '',
+        serverUrl: 'https://auth.192815.xyz',
       },
     });
 
@@ -111,7 +112,7 @@ describe('License UI (LicenseModal & LicenseSection)', () => {
           maxDevices: 6,
           keyHint: 'QYP-****-1234',
           expiresAt: null,
-          serverUrl: 'https://license.example.com',
+          serverUrl: 'https://auth.192815.xyz',
         },
         modalOpen: true,
       });

@@ -1,6 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import http from 'node:http';
-import { createHttpsAgentPair, isPrivateHost, pickHttpsAgent } from '../security/net-guard';
+import { createHttpsAgentPair, pickHttpsAgent, resolveAxiosProxy } from '../security/net-guard';
 
 const defaultHttpAgent = new http.Agent({
   keepAlive: true,
@@ -130,21 +130,13 @@ export class JellyfinClient {
     this.accessToken = accessToken;
     this.userId = userId;
 
-    let isPrivate = false;
-    try {
-      const url = new URL(this.baseUrl);
-      isPrivate = isPrivateHost(url.hostname);
-    } catch {
-      // Malformed baseUrl falls back to default proxy behavior
-    }
-
     this.client = axios.create({
       baseURL: this.baseUrl,
       timeout: 15000,
       httpAgent: defaultHttpAgent,
       httpsAgent: pickHttpsAgent(this.baseUrl, httpsAgents),
-      // 局域网私有地址不走系统代理；公网域名允许遵循系统网络代理路由
-      proxy: isPrivate ? false : undefined,
+      // 局域网私有地址与非 HTTP(S) 系统代理（如 socks5）直接直连，避免 follow-redirects 报 protocol mismatch
+      proxy: resolveAxiosProxy(this.baseUrl),
       headers: this.getHeaders(),
     });
 
@@ -169,7 +161,10 @@ export class JellyfinClient {
             String(error.message).includes('socket hang up') ||
             String(error.message).includes('TLS'));
 
-        if (isTransientNetworkError && config.__retryCount < maxRetries) {
+        const method = String((config as { method?: unknown }).method ?? 'get').toUpperCase();
+        const isIdempotent = method === 'GET' || method === 'HEAD';
+
+        if (isIdempotent && isTransientNetworkError && config.__retryCount < maxRetries) {
           config.__retryCount += 1;
           await new Promise((resolve) => setTimeout(resolve, 250 * config.__retryCount));
           return this.client(config);
@@ -181,12 +176,17 @@ export class JellyfinClient {
   }
 
   protected getHeaders(): Record<string, string> {
+    const mediaBrowserBase =
+      'MediaBrowser Client="QY-Player", Device="QY-Player", DeviceId="qy-player-desktop", Version="1.0.0"';
+    const authorization = this.accessToken
+      ? `${mediaBrowserBase}, Token="${this.accessToken}"`
+      : mediaBrowserBase;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
-      // Required by Jellyfin 10.9+ and Emby for AuthenticateByName
-      'X-Emby-Authorization':
-        'MediaBrowser Client="QY-Player", Device="QY-Player", DeviceId="qy-player-desktop", Version="1.0.0"',
+      // Jellyfin 12.x / YiJie standard Authorization header, plus legacy X-Emby-* compatibility
+      'Authorization': authorization,
+      'X-Emby-Authorization': mediaBrowserBase,
     };
     if (this.accessToken) {
       headers['X-Emby-Token'] = this.accessToken;
@@ -241,13 +241,19 @@ export class JellyfinClient {
     }
   ): Promise<JellyfinItem[]> {
     const {
+      includeItemTypes,
+      recursive,
+      sortBy,
+      sortOrder,
+      limit,
+      startIndex,
+      searchTerm,
       genres,
       filters,
       minPremiereDate,
       maxPremiereDate,
       minCommunityRating,
       personIds,
-      ...rest
     } = options ?? {};
     const params: Record<string, unknown> = {
       UserId: this.userId,
@@ -256,7 +262,13 @@ export class JellyfinClient {
       Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Path,MediaSources,DateCreated,ProductionYear,CommunityRating,Overview,Genres',
       ImageTypeLimit: 1,
       EnableImageTypes: 'Primary,Backdrop,Thumb',
-      ...rest,
+      ...(includeItemTypes ? { IncludeItemTypes: includeItemTypes } : {}),
+      ...(recursive !== undefined ? { Recursive: recursive } : {}),
+      ...(sortBy ? { SortBy: sortBy } : {}),
+      ...(sortOrder ? { SortOrder: sortOrder } : {}),
+      ...(limit !== undefined ? { Limit: limit } : {}),
+      ...(startIndex !== undefined ? { StartIndex: startIndex } : {}),
+      ...(searchTerm ? { SearchTerm: searchTerm } : {}),
       ...(genres ? { Genres: genres } : {}),
       ...(filters ? { Filters: filters } : {}),
       ...(minPremiereDate ? { MinPremiereDate: minPremiereDate } : {}),
@@ -271,17 +283,52 @@ export class JellyfinClient {
     return response.data.Items || [];
   }
 
+  private static extractGenreNames(rawGenres: unknown): string[] {
+    if (!Array.isArray(rawGenres)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const entry of rawGenres) {
+      const name =
+        typeof entry === 'string'
+          ? entry.trim()
+          : entry && typeof entry === 'object' && typeof (entry as { Name?: unknown }).Name === 'string'
+            ? (entry as { Name: string }).Name.trim()
+            : '';
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        out.push(name);
+      }
+    }
+    return out;
+  }
+
+  private static isNotFoundError(err: unknown): boolean {
+    const status = (err as { response?: { status?: number } })?.response?.status;
+    return status === 404;
+  }
+
   async getGenres(parentId?: string): Promise<string[]> {
-    const response = await this.client.get(`${this.apiPrefix}/Genres`, {
-      params: {
-        UserId: this.userId,
-        ...(parentId ? { ParentId: parentId } : {}),
-      },
-    });
-    const items = (response.data?.Items || []) as Array<{ Name?: string }>;
-    return items
-      .map((item) => item.Name?.trim())
-      .filter((name): name is string => Boolean(name));
+    const params: Record<string, unknown> = {
+      UserId: this.userId,
+      ...(parentId ? { ParentId: parentId } : {}),
+    };
+    try {
+      const response = await this.client.get(`${this.apiPrefix}/Genres`, { params });
+      return JellyfinClient.extractGenreNames(response.data?.Items);
+    } catch (err) {
+      if (!JellyfinClient.isNotFoundError(err)) {
+        throw err;
+      }
+    }
+    try {
+      const fallback = await this.client.get(`${this.apiPrefix}/Items/Filters`, { params });
+      return JellyfinClient.extractGenreNames(fallback.data?.Genres);
+    } catch (fallbackErr) {
+      if (JellyfinClient.isNotFoundError(fallbackErr)) {
+        return [];
+      }
+      throw fallbackErr;
+    }
   }
 
   protected detailsCache = new Map<string, { time: number; data: JellyfinItem }>();
@@ -359,22 +406,28 @@ export class JellyfinClient {
    * 顺序即歌单顺序，因此不排序。
    */
   async getPlaylistItems(playlistId: string): Promise<JellyfinItem[]> {
-    const response = await this.client.get(`${this.apiPrefix}/Playlists/${playlistId}/Items`, {
-      params: { UserId: this.userId },
-    });
+    const response = await this.client.get(
+      `${this.apiPrefix}/Playlists/${encodeURIComponent(playlistId)}/Items`,
+      {
+        params: { UserId: this.userId },
+      }
+    );
     return response.data.Items || [];
   }
 
   async getSimilarItems(itemId: string, limit = 12): Promise<JellyfinItem[]> {
-    const response = await this.client.get(`${this.apiPrefix}/Items/${itemId}/Similar`, {
-      params: {
-        UserId: this.userId,
-        Limit: limit,
-        Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,DateCreated,ProductionYear,CommunityRating',
-        ImageTypeLimit: 1,
-        EnableImageTypes: 'Primary,Backdrop,Thumb',
-      },
-    });
+    const response = await this.client.get(
+      `${this.apiPrefix}/Items/${encodeURIComponent(itemId)}/Similar`,
+      {
+        params: {
+          UserId: this.userId,
+          Limit: limit,
+          Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,DateCreated,ProductionYear,CommunityRating',
+          ImageTypeLimit: 1,
+          EnableImageTypes: 'Primary,Backdrop,Thumb',
+        },
+      }
+    );
     return response.data.Items || [];
   }
 
@@ -392,14 +445,14 @@ export class JellyfinClient {
   }>> {
     const lang = encodeURIComponent(language.trim() || 'zho');
     const response = await this.client.get(
-      `${this.apiPrefix}/Items/${itemId}/RemoteSearch/Subtitles/${lang}`
+      `${this.apiPrefix}/Items/${encodeURIComponent(itemId)}/RemoteSearch/Subtitles/${lang}`
     );
     return Array.isArray(response.data) ? response.data : [];
   }
 
   async downloadRemoteSubtitle(itemId: string, subtitleId: string): Promise<void> {
     await this.client.post(
-      `${this.apiPrefix}/Items/${itemId}/RemoteSearch/Subtitles/${encodeURIComponent(subtitleId)}`
+      `${this.apiPrefix}/Items/${encodeURIComponent(itemId)}/RemoteSearch/Subtitles/${encodeURIComponent(subtitleId)}`
     );
   }
 
@@ -451,7 +504,7 @@ export class JellyfinClient {
    * 绝不阻塞播放。Emby 暂不支持，自动跳过仅对 Jellyfin 生效。
    */
   async getMediaSegments(itemId: string): Promise<unknown> {
-    const response = await this.client.get(`/MediaSegments/${itemId}`, {
+    const response = await this.client.get(`/MediaSegments/${encodeURIComponent(itemId)}`, {
       params: this.userId ? { userId: this.userId } : undefined,
     });
     return response.data;
@@ -464,7 +517,7 @@ export class JellyfinClient {
    */
   async getLyrics(itemId: string): Promise<JellyfinLyrics | null> {
     try {
-      const response = await this.client.get(`/Audio/${itemId}/Lyrics`);
+      const response = await this.client.get(`/Audio/${encodeURIComponent(itemId)}/Lyrics`);
       const lines = response.data?.Lyrics;
       if (!Array.isArray(lines) || lines.length === 0) return null;
       return response.data as JellyfinLyrics;
@@ -484,6 +537,7 @@ export class JellyfinClient {
     maxWidth?: number,
     maxHeight?: number
   ): string {
+    const encodedItemId = encodeURIComponent(itemId);
     if (mode === 'transcode') {
       // Server-side transcode to HLS (see emby-client for the auth note)
       const params = new URLSearchParams({
@@ -498,7 +552,7 @@ export class JellyfinClient {
         ...(maxHeight && maxHeight > 0 ? { MaxHeight: String(Math.floor(maxHeight)) } : {}),
         ...(this.apiPrefix === '/emby' ? { TranscodingMaxAudioChannels: '2' } : {}),
       });
-      return `${this.baseUrl}${this.apiPrefix}/Videos/${itemId}/master.m3u8?${params.toString()}`;
+      return `${this.baseUrl}${this.apiPrefix}/Videos/${encodedItemId}/master.m3u8?${params.toString()}`;
     }
     // Direct play of the original file (Static=true) - client-side decode
     const params = new URLSearchParams({
@@ -506,7 +560,7 @@ export class JellyfinClient {
       api_key: this.accessToken || '',
       Static: 'true',
     });
-    return `${this.baseUrl}${this.apiPrefix}/Videos/${itemId}/stream?${params.toString()}`;
+    return `${this.baseUrl}${this.apiPrefix}/Videos/${encodedItemId}/stream?${params.toString()}`;
   }
 
   /**
@@ -530,11 +584,11 @@ export class JellyfinClient {
   }
 
   async markPlayed(itemId: string): Promise<void> {
-    await this.client.post(`${this.apiPrefix}/Users/${this.userId}/PlayedItems/${itemId}`);
+    await this.client.post(`${this.apiPrefix}/Users/${this.userId}/PlayedItems/${encodeURIComponent(itemId)}`);
   }
 
   async markUnplayed(itemId: string): Promise<void> {
-    await this.client.delete(`${this.apiPrefix}/Users/${this.userId}/PlayedItems/${itemId}`);
+    await this.client.delete(`${this.apiPrefix}/Users/${this.userId}/PlayedItems/${encodeURIComponent(itemId)}`);
   }
 
   async reportProgress(

@@ -7,9 +7,11 @@ import {
   playbackStateManager,
   cancelMusicSpectrum,
   stopDlnaRelay,
+  pauseActiveDownloads,
   cleanupLxMusic,
   syncResourcePressureToActivePlayer,
 } from './ipc';
+import { interruptActiveScanJobs } from './ipc/register-catalog';
 import { closeDatabase, getDatabase, createStorage } from './modules/storage/db';
 import { decodeConfigValue } from './modules/storage/config-value';
 import { createTray, destroyTray } from './modules/ui-shell/tray';
@@ -40,12 +42,96 @@ import { resolveCoverFileName } from './modules/library-scanner/cover-service';
 import { parseQyFileUrl } from './modules/platform/qy-file-url';
 import { ImageCacheService } from './modules/cache/image-cache-service';
 import { createSecretStore, resolveServerApiKey } from './modules/security/secret-store';
+import { hardenWebContents } from './modules/ui-shell/window-security';
 
 let mainWindow: BrowserWindow | null = null;
 const player = new PlayerCore();
 
 // time-pos fires several times per second; throttle IPC updates to 4Hz.
 let lastTimePosSent = 0;
+const lastPlayerEmitted = new Map<string, unknown>();
+let playerEventsBound = false;
+
+function bindPlayerEvents(): void {
+  if (playerEventsBound) return;
+  playerEventsBound = true;
+
+  // Forward player state changes to renderer
+  //
+  // QYP3-026：附带 music 标记（本次 mpv 加载的是音乐）。音乐控制条只
+  // 在自己发起的音乐 mpv 会话内消费这些事件——mpv 状态对视频与音乐
+  // 是同一份，没有这个标记视频进度会污染迷你条。
+  const sendPlayerState = (payload: Record<string, unknown>): void => {
+    const music = isMpvMusicActive();
+    // Skip redundant IPC broadcasts when property value and music mode are unchanged
+    let changed = lastPlayerEmitted.get('__music') !== music;
+    if (!changed) {
+      for (const [k, v] of Object.entries(payload)) {
+        if (lastPlayerEmitted.get(k) !== v) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    lastPlayerEmitted.set('__music', music);
+    for (const [k, v] of Object.entries(payload)) {
+      lastPlayerEmitted.set(k, v);
+    }
+    mainWindow.webContents.send(IPC_CHANNELS.PLAYER.ON_STATE_CHANGE, {
+      music,
+      ...payload,
+    });
+  };
+
+  player.on('time-pos', (time: number) => {
+    const now = Date.now();
+    if (now - lastTimePosSent < 250) return;
+    lastTimePosSent = now;
+    sendPlayerState({ currentTime: time });
+  });
+
+  player.on('duration', (duration: number) => {
+    sendPlayerState({ duration });
+  });
+
+  player.on('pause', (paused: boolean) => {
+    sendPlayerState({ isPlaying: !paused });
+  });
+
+  player.on('volume', (volume: number) => {
+    sendPlayerState({ volume });
+  });
+
+  player.on('fullscreen', (fullscreen: boolean) => {
+    sendPlayerState({ isFullscreen: fullscreen });
+  });
+
+  // When the MPV window closes (user pressed q), bring the app window back
+  player.on('crashed', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+
+  player.on('eof', () => {
+    sendPlayerState({ isPlaying: false, eof: true });
+  });
+
+  player.on('prev-episode', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.AUTO_NEXT.ON_COMMAND, 'prev');
+    }
+  });
+
+  player.on('next-episode', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.AUTO_NEXT.ON_COMMAND, 'next');
+    }
+  });
+}
 
 function createWindow(): BrowserWindow {
   // Remove the default menu bar (File/Edit/View...) - cleaner player UI
@@ -108,84 +194,10 @@ function createWindow(): BrowserWindow {
   // 记忆接线必须在套用 profile 之前：套用那一刻就会把模式写回配置
   attachWindowMemory(mainWindow, storage, memory);
   restoreWindowProfile(mainWindow, memory);
-
-  // Forward player state changes to renderer
-  //
-  // QYP3-026：附带 music 标记（本次 mpv 加载的是音乐）。音乐控制条只
-  // 在自己发起的音乐 mpv 会话内消费这些事件——mpv 状态对视频与音乐
-  // 是同一份，没有这个标记视频进度会污染迷你条。
-  const lastEmitted = new Map<string, unknown>();
-  const sendPlayerState = (payload: Record<string, unknown>): void => {
-    const music = isMpvMusicActive();
-    // Skip redundant IPC broadcasts when property value and music mode are unchanged
-    let changed = lastEmitted.get('__music') !== music;
-    if (!changed) {
-      for (const [k, v] of Object.entries(payload)) {
-        if (lastEmitted.get(k) !== v) {
-          changed = true;
-          break;
-        }
-      }
-    }
-    if (!changed) return;
-    lastEmitted.set('__music', music);
-    for (const [k, v] of Object.entries(payload)) {
-      lastEmitted.set(k, v);
-    }
-    mainWindow?.webContents.send(IPC_CHANNELS.PLAYER.ON_STATE_CHANGE, {
-      music,
-      ...payload,
-    });
-  };
-
-  player.on('time-pos', (time: number) => {
-    const now = Date.now();
-    if (now - lastTimePosSent < 250) return;
-    lastTimePosSent = now;
-    sendPlayerState({ currentTime: time });
-  });
-
-  player.on('duration', (duration: number) => {
-    sendPlayerState({ duration });
-  });
-
-  player.on('pause', (paused: boolean) => {
-    sendPlayerState({ isPlaying: !paused });
-  });
-
-  player.on('volume', (volume: number) => {
-    sendPlayerState({ volume });
-  });
-
-  player.on('fullscreen', (fullscreen: boolean) => {
-    sendPlayerState({ isFullscreen: fullscreen });
-  });
-
-  // When the MPV window closes (user pressed q), bring the app window back
-  player.on('crashed', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  });
-
-  player.on('eof', () => {
-    sendPlayerState({ isPlaying: false, eof: true });
-  });
-
-  player.on('prev-episode', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send(IPC_CHANNELS.AUTO_NEXT.ON_COMMAND, 'prev');
-    }
-  });
-
-  player.on('next-episode', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send(IPC_CHANNELS.AUTO_NEXT.ON_COMMAND, 'next');
-    }
-  });
+  lastPlayerEmitted.clear();
 
   // Load renderer
+  hardenWebContents(mainWindow.webContents, resolve(__dirname, 'renderer/index.html'));
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else {
@@ -235,6 +247,7 @@ function createWindow(): BrowserWindow {
   // icon is invisible, and hide-on-close would orphan the process with no
   // way back.
   mainWindow.on('closed', () => {
+    closeDeskLyrics();
     mainWindow = null;
   });
 
@@ -276,8 +289,15 @@ app.whenReady().then(() => {
   // 协议处理器读取），所以在这里建好再分别注入。
   const streamRoutes = createStreamRouteCache();
   const assetRoutes = createStreamRouteCache({ maxEntries: 512, ttlMs: 2 * 60 * 60 * 1000 });
+  const sharedDb = getDatabase();
+  const sharedStorage = createStorage(sharedDb);
+  const sharedSecretStore = createSecretStore(sharedDb);
 
-  registerIpcHandlers(player, () => mainWindow, { streamRoutes, assetRoutes });
+  registerIpcHandlers(player, () => mainWindow, {
+    streamRoutes,
+    assetRoutes,
+    secretStore: sharedSecretStore,
+  });
 
   // qy-stream://audio/<opaqueId> 代理（QYP3-037）：服务器/WebDAV 音频直链
   // 需要认证，渲染层无法注入请求头；这里由主进程按 Range 转发并注入认证头，
@@ -292,7 +312,6 @@ app.whenReady().then(() => {
   {
     const coversRoot = resolve(app.getPath('userData'), 'covers');
     const imageCacheRoot = resolve(app.getPath('userData'), 'image-cache');
-    const imageSecretStore = createSecretStore(getDatabase());
     const imageCacheService = new ImageCacheService({
       cacheDir: imageCacheRoot,
       resolveHeaders: (key, remoteUrl) => {
@@ -300,14 +319,14 @@ app.whenReady().then(() => {
           const m = key.match(/^s(\d+)-/);
           if (!m) return {};
           const serverId = Number(m[1]);
-          const server = createStorage(getDatabase())
+          const server = sharedStorage
             .getServers()
             .find((s) => s.id === serverId && s.is_active);
           if (!server?.base_url) return {};
           if (new URL(remoteUrl).origin !== new URL(server.base_url).origin) {
             return {};
           }
-          const apiKey = resolveServerApiKey(server, imageSecretStore);
+          const apiKey = resolveServerApiKey(server, sharedSecretStore);
           return {
             'X-Emby-Authorization':
               `MediaBrowser Client="QY-Player", Device="QY-Player", DeviceId="qy-player-desktop", Version="${formatAppDisplayVersion(app.getVersion())}"`,
@@ -376,6 +395,7 @@ app.whenReady().then(() => {
     });
   }
 
+  bindPlayerEvents();
   const window = createWindow();
 
   // 系统外观主题变化推送（QYP4-001b）
@@ -472,16 +492,16 @@ app.on('will-quit', (event) => {
   destroyTray();
   closeDeskLyrics(); // 桌面歌词窗口（QYP3-022）：随应用退出
   cancelMusicSpectrum();
+  interruptActiveScanJobs();
+  pauseActiveDownloads();
   stopDlnaRelay();
   cleanupLxMusic();
   // 窗口记忆兜底（QYP3-051）：'close' 里已经落过盘，这里再同步补一次
   flushWindowMemory();
-  if (playbackStateManager) {
-    playbackStateManager.destroy();
-  }
+  const finalSync = playbackStateManager ? playbackStateManager.destroy() : Promise.resolve();
 
   const timeout = new Promise<void>((resolve) => setTimeout(resolve, 3000));
-  void Promise.race([player.quit(), timeout])
+  void Promise.race([Promise.allSettled([player.quit(), finalSync]), timeout])
     .catch(() => undefined)
     .finally(() => {
       closeDatabase();

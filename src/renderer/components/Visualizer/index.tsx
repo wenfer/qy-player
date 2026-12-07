@@ -129,7 +129,7 @@ export default function Visualizer({
         : Math.max(1, Math.floor(height * dpr));
     };
     resize();
-    const ro = fillHeight && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
     ro?.observe(canvas);
 
     const draw = (now: number): void => {
@@ -164,6 +164,10 @@ export default function Visualizer({
         // 无真实频谱（mpv 静音元素全 0 / 未起播）→ 静音底线
         ctx.clearRect(0, 0, w, h);
         drawIdleLine(ctx, w, h);
+        if (!isPlaying) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
         return;
       }
 
@@ -215,6 +219,10 @@ export default function Visualizer({
       // 无真实波形（mpv 静音元素全 128 / 未起播）→ 静音底线
       ctx.clearRect(0, 0, w, h);
       drawIdleLine(ctx, w, h);
+      if (!isPlaying) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
     };
 
     raf = requestAnimationFrame(draw);

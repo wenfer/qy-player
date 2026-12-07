@@ -77,12 +77,20 @@ export class MpvIpcClient extends EventEmitter {
           reject(err);
           return;
         }
-        this.emit('error', err);
+        const wasConnected = this.connected;
+        this.connected = false;
+        this.rejectAllPending(err instanceof Error ? err : new Error(String(err)));
+        if (this.listenerCount('error') > 0) {
+          this.emit('error', err);
+        }
+        socket.destroy();
+        if (settled && wasConnected) this.emit('disconnect');
       });
 
       socket.on('close', () => {
         const wasConnected = this.connected;
         this.connected = false;
+        this.rejectAllPending(new Error('MPV IPC disconnected'));
         // 只有真正建立过连接的套接字关闭才算断开；重试期间的失败尝试不派发
         if (settled && wasConnected) this.emit('disconnect');
       });
@@ -107,6 +115,7 @@ export class MpvIpcClient extends EventEmitter {
         this.pendingRequests.delete(requestId);
         reject(new Error(`MPV IPC timeout after 10s: ${String(args[0])}`));
       }, 10000);
+      timer.unref?.();
       this.pendingRequests.set(requestId, {
         resolve: (value) => {
           clearTimeout(timer);
@@ -139,12 +148,21 @@ export class MpvIpcClient extends EventEmitter {
   }
 
   disconnect(): void {
+    this.connected = false;
+    this.rejectAllPending(new Error('MPV IPC disconnected'));
     if (this.socket) {
       this.socket.end();
       this.socket = null;
     }
-    this.connected = false;
+  }
+
+  private rejectAllPending(reason: Error): void {
+    if (this.pendingRequests.size === 0) return;
+    const entries = [...this.pendingRequests.values()];
     this.pendingRequests.clear();
+    for (const entry of entries) {
+      entry.reject(reason);
+    }
   }
 
   isConnected(): boolean {

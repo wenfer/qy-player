@@ -394,6 +394,7 @@ export class SafeDeleteService {
       } catch (err) {
         const status = (err as { status?: number } | null)?.status;
         if (status === 412) {
+          this.tokens.delete(token);
           return { ok: false, code: 'FINGERPRINT_CHANGED', message: '目标已变化（服务器条件失败），请重新预览' };
         }
         return { ok: false, code: 'WEBDAV_FAILED', message: 'WebDAV 删除请求失败' };
