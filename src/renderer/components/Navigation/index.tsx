@@ -12,7 +12,6 @@ import {
 import { useAppModeStore, MODE_HOME } from '../../stores/app-mode-store';
 import { formatAppDisplayVersion } from '../../../shared/app-version';
 import { useLicenseStore } from '../../stores/license-store';
-import SourceSwitcher from '../SourceSwitcher';
 
 interface NavItem {
   path: string;
@@ -89,11 +88,7 @@ export default function Navigation() {
       className="fixed left-0 top-9 bottom-0 w-48 apple-glass-sidebar flex flex-col z-40 transition-colors select-none"
       aria-label="主导航"
     >
-      <div className="px-2.5 pt-2.5 pb-1">
-        <SourceSwitcher />
-      </div>
-
-      <div className="flex-1 py-2 space-y-0.5 px-2">
+      <div className="flex-1 py-2.5 space-y-0.5 px-2">
         {VIDEO_NAV.map((item) => {
           const isActive = location.pathname === item.path;
           const Icon = item.icon;

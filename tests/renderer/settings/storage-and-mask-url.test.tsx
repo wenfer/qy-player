@@ -2,7 +2,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import StorageAboutSettings from '../../../src/renderer/pages/Settings/StorageAboutSettings';
-import { useSourceSwitcherStore } from '../../../src/renderer/stores/source-switcher-store';
+import { maskServerAddress } from '../../../src/shared/mask-url';
 
 const { addToast } = vi.hoisted(() => ({ addToast: vi.fn() }));
 vi.mock('../../../src/renderer/stores/toast-store', () => ({
@@ -62,10 +62,6 @@ describe('QYP4-011: StorageAboutSettings & privacy server URL masking', () => {
       diagnosticsSummary,
       getSettings,
       setSettings,
-      getServers: vi.fn().mockResolvedValue([
-        { id: 1, name: 'Home NAS', type: 'jellyfin', base_url: 'http://192.168.10.2:8096', is_active: 1 },
-      ]),
-      listSources: vi.fn().mockResolvedValue([]),
     });
   });
 
@@ -86,7 +82,7 @@ describe('QYP4-011: StorageAboutSettings & privacy server URL masking', () => {
     });
   });
 
-  it('toggles security.maskServerUrl and masks server addresses in SourceSwitcherStore', async () => {
+  it('toggles security.maskServerUrl and masks server addresses', async () => {
     render(<StorageAboutSettings />);
     const checkbox = (await screen.findByLabelText(/隐藏界面上的服务器 IP 与域名/)) as HTMLInputElement;
     expect(checkbox.checked).toBe(false);
@@ -95,10 +91,8 @@ describe('QYP4-011: StorageAboutSettings & privacy server URL masking', () => {
       expect(setSettings).toHaveBeenCalledWith('security.maskServerUrl', true);
     });
 
-    getSettings.mockResolvedValue(true);
-    await useSourceSwitcherStore.getState().loadSources();
-    const serverEntry = useSourceSwitcherStore.getState().sources.find((s) => s.id === 'server-1');
-    expect(serverEntry?.detail).toContain('http://***:8096');
-    expect(serverEntry?.detail).not.toContain('192.168.10.2');
+    const masked = maskServerAddress('http://192.168.10.2:8096');
+    expect(masked).toContain('http://***:8096');
+    expect(masked).not.toContain('192.168.10.2');
   });
 });

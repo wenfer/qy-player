@@ -222,7 +222,7 @@ export default function StorageAboutSettings() {
           <div>
             <span className="text-sm font-medium">隐藏界面上的服务器 IP 与域名（隐私模式）</span>
             <p className="text-xs text-muted-foreground mt-0.5">
-              开启后在媒体源列表和切换器中将主机名打码展示为 ***，适合录屏或分享截图。
+              开启后在媒体源列表中将主机名打码展示为 ***，适合录屏或分享截图。
             </p>
           </div>
         </div>

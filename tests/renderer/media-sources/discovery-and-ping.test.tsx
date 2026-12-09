@@ -3,8 +3,6 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MediaSources from '../../../src/renderer/pages/MediaSources';
-import SourceSwitcher from '../../../src/renderer/components/SourceSwitcher';
-import { useSourceSwitcherStore } from '../../../src/renderer/stores/source-switcher-store';
 
 const { addToast } = vi.hoisted(() => ({ addToast: vi.fn() }));
 vi.mock('../../../src/renderer/stores/toast-store', () => ({
@@ -20,12 +18,6 @@ const listSources = vi.fn();
 describe('QYP4-006: server auto-detect, LAN discovery & RTT badge UI', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useSourceSwitcherStore.setState({
-      sources: [{ id: 'all', type: 'all', name: '全部媒体源', detail: '全部' }],
-      activeId: 'all',
-      isOpen: false,
-      pingMap: {},
-    });
     getServers.mockResolvedValue([
       {
         id: 1,
@@ -108,20 +100,5 @@ describe('QYP4-006: server auto-detect, LAN discovery & RTT badge UI', () => {
       expect((screen.getByLabelText(/^类型$/) as HTMLSelectElement).value).toBe('emby');
       expect((screen.getByLabelText(/^名称$/) as HTMLInputElement).value).toBe('客厅 Emby');
     });
-  });
-
-  it('displays RTT latency badges inside SourceSwitcher dropdown', async () => {
-    render(
-      <MemoryRouter>
-        <SourceSwitcher />
-      </MemoryRouter>
-    );
-
-    await waitFor(() => {
-      expect(getServers).toHaveBeenCalled();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: /当前媒体源/ }));
-    expect(await screen.findByText('18ms')).toBeTruthy();
   });
 });
