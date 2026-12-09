@@ -37,7 +37,26 @@ export interface OnlineMusicState {
   openDownloadDir: () => Promise<void>;
 }
 
-export const useOnlineMusicStore = create<OnlineMusicState>((set, get) => ({
+export const useOnlineMusicStore = create<OnlineMusicState>((set, get) => {
+  let downloadsWired = false;
+  const wireDownloadProgress = (): void => {
+    if (downloadsWired) return;
+    downloadsWired = true;
+    window.electronAPI.onMusicDownloadProgress?.((taskUnknown) => {
+      const task = taskUnknown as DownloadTask;
+      set((state) => {
+        const idx = state.downloadTasks.findIndex((t) => t.id === task.id);
+        if (idx !== -1) {
+          const updated = [...state.downloadTasks];
+          updated[idx] = task;
+          return { downloadTasks: updated };
+        }
+        return { downloadTasks: [task, ...state.downloadTasks] };
+      });
+    });
+  };
+
+  return {
   searchKeyword: '',
   platform: 'all',
   isSearching: false,
@@ -52,25 +71,14 @@ export const useOnlineMusicStore = create<OnlineMusicState>((set, get) => ({
     if (get().inited) return;
     set({ inited: true });
 
-    // 监听下载进度推送
-    window.electronAPI.onMusicDownloadProgress?.((taskUnknown) => {
-      const task = taskUnknown as DownloadTask;
-      set((state) => {
-        const idx = state.downloadTasks.findIndex((t) => t.id === task.id);
-        if (idx !== -1) {
-          const updated = [...state.downloadTasks];
-          updated[idx] = task;
-          return { downloadTasks: updated };
-        }
-        return { downloadTasks: [task, ...state.downloadTasks] };
-      });
-    });
-
-    await Promise.allSettled([
-      get().refreshSourceStatus(),
-      get().refreshDownloads(),
-      get().refreshDownloadDir(),
-    ]);
+    await get().refreshSourceStatus();
+    if (get().sourceStatus?.enabled === true) {
+      wireDownloadProgress();
+      await Promise.allSettled([
+        get().refreshDownloads(),
+        get().refreshDownloadDir(),
+      ]);
+    }
   },
 
   setSearchKeyword: (keyword) => set({ searchKeyword: keyword }),
@@ -151,6 +159,15 @@ export const useOnlineMusicStore = create<OnlineMusicState>((set, get) => ({
       };
       if (res.ok && res.data) {
         set({ sourceStatus: res.data });
+        if (res.data.enabled) {
+          wireDownloadProgress();
+          await Promise.allSettled([
+            get().refreshDownloads(),
+            get().refreshDownloadDir(),
+          ]);
+        } else {
+          set({ searchResults: [], searchError: null, downloadTasks: [] });
+        }
       }
     } catch (_) { /* ignore */ }
   },
@@ -273,4 +290,5 @@ export const useOnlineMusicStore = create<OnlineMusicState>((set, get) => ({
       await window.electronAPI.openMusicDownloadDir();
     } catch (_) { /* ignore */ }
   },
-}));
+  };
+});

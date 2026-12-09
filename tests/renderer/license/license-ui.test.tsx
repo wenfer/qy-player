@@ -67,11 +67,11 @@ describe('License UI (LicenseModal & LicenseSection)', () => {
     });
 
     act(() => {
-      useLicenseStore.getState().openModal('desk-lyrics');
+      useLicenseStore.getState().openModal('danmaku');
     });
 
     render(<LicenseModal />);
-    expect(screen.getByText(/桌面悬浮歌词/)).toBeTruthy();
+    expect(screen.getByText(/实时弹幕/)).toBeTruthy();
     expect(screen.queryByLabelText('激活服务器地址')).toBeNull();
     expect(screen.getByRole('dialog').querySelectorAll('img').length).toBeGreaterThanOrEqual(2);
 

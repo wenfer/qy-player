@@ -58,11 +58,17 @@ export default function MusicPage() {
   const [activeSubsonic, setActiveSubsonic] = useState<SubsonicServerSummary | null>(null);
   const [showSubsonicModal, setShowSubsonicModal] = useState(false);
 
+  const lxEnabled = useOnlineMusicStore((s) => s.sourceStatus?.enabled === true);
   const downloadTasks = useOnlineMusicStore((s) => s.downloadTasks);
   useEffect(() => {
     void useOnlineMusicStore.getState().init();
   }, []);
-  const downloadingCount = downloadTasks.filter((t) => t.status === 'downloading').length;
+  useEffect(() => {
+    if (!lxEnabled && (view === 'online' || view === 'downloads')) {
+      setView('all');
+    }
+  }, [lxEnabled, view]);
+  const downloadingCount = lxEnabled ? downloadTasks.filter((t) => t.status === 'downloading').length : 0;
 
   const [playlistModalTrack, setPlaylistModalTrack] = useState<MusicTrackRow | null>(null);
 
@@ -489,22 +495,26 @@ export default function MusicPage() {
         <button type="button" onClick={() => switchView('favorites')} className={tabClass(view === 'favorites')}>
           <Heart size={14} /> 收藏
         </button>
-        <button type="button" onClick={() => switchView('online')} className={tabClass(view === 'online')}>
-          <Globe size={14} /> 在线音乐
-        </button>
-        <button type="button" onClick={() => switchView('downloads')} className={tabClass(view === 'downloads')}>
-          <Download size={14} /> 下载
-          {downloadingCount > 0 && (
-            <span className="ml-1 px-1.5 py-0.5 bg-primary text-primary-foreground text-[10px] font-bold rounded-full leading-none">
-              {downloadingCount}
-            </span>
-          )}
-        </button>
+        {lxEnabled && (
+          <>
+            <button type="button" onClick={() => switchView('online')} className={tabClass(view === 'online')}>
+              <Globe size={14} /> 在线音乐
+            </button>
+            <button type="button" onClick={() => switchView('downloads')} className={tabClass(view === 'downloads')}>
+              <Download size={14} /> 下载
+              {downloadingCount > 0 && (
+                <span className="ml-1 px-1.5 py-0.5 bg-primary text-primary-foreground text-[10px] font-bold rounded-full leading-none">
+                  {downloadingCount}
+                </span>
+              )}
+            </button>
+          </>
+        )}
       </div>
 
-      {view === 'online' ? (
+      {lxEnabled && view === 'online' ? (
         <OnlineMusicView />
-      ) : view === 'downloads' ? (
+      ) : lxEnabled && view === 'downloads' ? (
         <DownloadsView />
       ) : loadError ? (
         <LoadError message={loadError} onRetry={() => void reloadCurrent()} />

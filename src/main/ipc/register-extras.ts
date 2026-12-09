@@ -2,6 +2,7 @@ import { app, ipcMain, type BrowserWindow } from 'electron';
 import { join, posix, win32 } from 'path';
 import type Database from 'better-sqlite3';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
+import { isServerLibraryProvider } from '../../shared/source-capabilities';
 import { err, isMediaRef, ok, type VideoPlaylistItemInput } from '../../shared/types';
 import { decodeConfigValue, encodeConfigValue } from '../modules/storage/config-value';
 import type { Storage } from '../modules/storage/db';
@@ -29,6 +30,7 @@ import {
 import { OfflineDownloadManager } from '../modules/downloads/download-manager';
 import { TraktSyncService } from '../modules/sync/trakt-service';
 import { DoubanExperimentalProvider } from '../plugins/douban/provider';
+import { registerShutdownHook } from '../modules/platform/lifecycle';
 
 export interface BookmarkKey {
   mediaType: string;
@@ -440,7 +442,7 @@ export function registerExtrasHandlers(
     const status = traktSync.getStatus();
     if (!status.enabled || !status.connected) return;
     let extra = traktProviderCache.get(snap.mediaId);
-    if (!extra && (snap.mediaType === 'jellyfin' || snap.mediaType === 'emby') && snap.serverId) {
+    if (!extra && isServerLibraryProvider(snap.mediaType) && snap.serverId) {
       try {
         const binding = bindServerById(storage, secretStore, snap.serverId);
         const client = createClient({
@@ -549,17 +551,24 @@ export function registerExtrasHandlers(
   });
   ipcMain.handle(IPC_CHANNELS.TRAKT.DISCONNECT, () => ok(traktSync.disconnect()));
 
-  // ---- QYP4-025: 豆瓣评分与短评实验插件（严格遵循 ADR-0006，默认关闭）----
-  const doubanProvider = new DoubanExperimentalProvider(db, storage);
-  ipcMain.handle(IPC_CHANNELS.DOUBAN.GET_STATUS, () => ok(doubanProvider.getStatus()));
+  // ---- QYP4-025: 豆瓣评分与短评实验插件（严格遵循 ADR-0006，默认关闭，按需懒实例化）----
+  let doubanProviderInstance: DoubanExperimentalProvider | null = null;
+  const getDoubanProvider = (): DoubanExperimentalProvider => {
+    if (!doubanProviderInstance) {
+      doubanProviderInstance = new DoubanExperimentalProvider(db, storage);
+    }
+    return doubanProviderInstance;
+  };
+  ipcMain.handle(IPC_CHANNELS.DOUBAN.GET_STATUS, () => ok(getDoubanProvider().getStatus()));
   ipcMain.handle(IPC_CHANNELS.DOUBAN.SET_ENABLED, (_event, enabled: boolean) =>
-    ok(doubanProvider.setEnabled(Boolean(enabled)))
+    ok(getDoubanProvider().setEnabled(Boolean(enabled)))
   );
-  ipcMain.handle(IPC_CHANNELS.DOUBAN.RESET_BREAKER, () => ok(doubanProvider.resetBreaker()));
-  ipcMain.handle(IPC_CHANNELS.DOUBAN.CLEAR_CACHE, () => ok(doubanProvider.clearCache()));
+  ipcMain.handle(IPC_CHANNELS.DOUBAN.RESET_BREAKER, () => ok(getDoubanProvider().resetBreaker()));
+  ipcMain.handle(IPC_CHANNELS.DOUBAN.CLEAR_CACHE, () => ok(getDoubanProvider().clearCache()));
   ipcMain.handle(
     IPC_CHANNELS.DOUBAN.LOOKUP,
     async (_event, input: { title?: string; year?: number }) => {
+      const doubanProvider = getDoubanProvider();
       if (!doubanProvider.isEnabled()) {
         return ok(null);
       }
@@ -575,13 +584,18 @@ export function registerExtrasHandlers(
     }
   );
 
+  const stopDlnaRelay = (): void => {
+    activeDlnaControlUrl = null;
+    void dlnaMediaRelay.stop();
+  };
+  const pauseAllDownloads = (): void => {
+    downloadManager.pauseAllActive();
+  };
+  registerShutdownHook('dlna-relay', stopDlnaRelay);
+  registerShutdownHook('offline-downloads', pauseAllDownloads);
+
   return {
-    stopDlnaRelay: () => {
-      activeDlnaControlUrl = null;
-      void dlnaMediaRelay.stop();
-    },
-    pauseAllDownloads: () => {
-      downloadManager.pauseAllActive();
-    },
+    stopDlnaRelay,
+    pauseAllDownloads,
   };
 }

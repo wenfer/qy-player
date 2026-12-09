@@ -40,19 +40,13 @@ export type FeatureId =
   | 'dual-subtitles'
   | 'online-subtitles'
   | 'danmaku'
-  | 'audio-only'
   | 'quality-switch'
   | 'dlna-cast'
   | 'trakt-sync'
+  | 'subsonic'
   | 'audio-fx'
-  | 'desk-lyrics'
   | 'music-spectrum'
-  | 'compact-mode'
-  | 'subsonic-and-custom-music'
-  | 'metadata-editor'
-  | 'offline-downloads'
-  | 'safe-delete'
-  | 'custom-shortcuts';
+  | 'offline-downloads';
 
 export interface FeatureMeta {
   id: FeatureId;
@@ -92,12 +86,6 @@ export const PRO_FEATURES: Record<FeatureId, FeatureMeta> = {
     description: '支持匹配在线弹幕与导入本地 XML/JSON 弹幕渲染。',
     category: 'video',
   },
-  'audio-only': {
-    id: 'audio-only',
-    name: '纯听剧省电模式',
-    description: '关闭视频渲染仅保留音频，适合后台听剧或长时挂机。',
-    category: 'video',
-  },
   'quality-switch': {
     id: 'quality-switch',
     name: '动态清晰度切换',
@@ -116,16 +104,16 @@ export const PRO_FEATURES: Record<FeatureId, FeatureMeta> = {
     description: '自动同步播放状态与已看记录到 Trakt 账号。',
     category: 'video',
   },
+  subsonic: {
+    id: 'subsonic',
+    name: 'Subsonic / Navidrome 音乐库',
+    description: '连接 Navidrome、Subsonic / OpenSubsonic 私有音乐服务器与远程曲库搜索。',
+    category: 'music',
+  },
   'audio-fx': {
     id: 'audio-fx',
     name: '参量均衡器与声场音效',
     description: '解锁 10 段参量 EQ、声场增强、削波保护与 ReplayGain。',
-    category: 'music',
-  },
-  'desk-lyrics': {
-    id: 'desk-lyrics',
-    name: '桌面悬浮歌词',
-    description: '独立透明置顶桌面歌词窗口，支持字号与位置锁定。',
     category: 'music',
   },
   'music-spectrum': {
@@ -134,41 +122,11 @@ export const PRO_FEATURES: Record<FeatureId, FeatureMeta> = {
     description: '解锁完整拾音器动效与离线精准频谱分析。',
     category: 'music',
   },
-  'compact-mode': {
-    id: 'compact-mode',
-    name: '精简迷你浮窗',
-    description: '将播放器原地收起为右上角紧凑浮窗模式。',
-    category: 'music',
-  },
-  'subsonic-and-custom-music': {
-    id: 'subsonic-and-custom-music',
-    name: 'Subsonic 与自定义音源',
-    description: '连接 Navidrome / Subsonic 服务器及受控扩展音乐脚本。',
-    category: 'music',
-  },
-  'metadata-editor': {
-    id: 'metadata-editor',
-    name: 'NFO 元数据编辑器',
-    description: '手动编辑并锁定影片标题、简介、海报与背景图。',
-    category: 'library',
-  },
   'offline-downloads': {
     id: 'offline-downloads',
     name: '离线缓存下载中心',
     description: '将服务器或远程挂载媒体批量下载到本地离线观看。',
     category: 'library',
-  },
-  'safe-delete': {
-    id: 'safe-delete',
-    name: '两阶段安全删除',
-    description: '在库内直接预览并安全清理已看完的媒体文件。',
-    category: 'library',
-  },
-  'custom-shortcuts': {
-    id: 'custom-shortcuts',
-    name: '高级自定义快捷键',
-    description: '自定义全局应用快捷键与 MPV 窗口热键映射。',
-    category: 'video',
   },
 };
 

@@ -1,6 +1,6 @@
 # AGENTS.md — QY Player 开发指南
 
-供 AI code agent 使用。先读这里，再动手改代码。
+供 AI code agent 使用。先读这里，再动手改代码；涉及新功能立项、边界取舍或架构调整时，先读 `docs/PRODUCT-PRINCIPLES.md` 并通过其中的变更门禁。
 
 ## 项目定位（决定了所有技术约束）
 
@@ -28,7 +28,7 @@
 ```
 ┌─ Electron 主进程 (out/main.cjs)
 │   src/main/index.ts            入口：窗口、托盘、快捷键注册、will-quit 清理链
-│   src/main/ipc/                IPC 处理器注册（index.ts 为播放器核心路由，按域拆出 register-catalog/online/music-library/system/lx-music/remote-mounts/subsonic/extras）
+│   src/main/ipc/                IPC 处理器注册（index.ts 为纯编排入口，按域拆出 register-player-playback/player-control/mpv-menus/danmaku/unified/subtitles-and-settings/catalog/online/music-library/system/lx-music/remote-mounts/subsonic/extras）
 │   src/main/modules/
 │     player-core/               MPV 生命周期 + JSON IPC 封装
 │     playback-state/            进度保存（10s 定时 + pause/eof/disconnect/crashed）+ 服务器同步回调
@@ -572,6 +572,7 @@ npm run dist:mac     # macOS（dmg x64+arm64；需在 mac 上跑，自动收集 
 
 ## 文档索引
 
+- 产品与架构宪章（定位、公理、边界与立项门禁）：`docs/PRODUCT-PRINCIPLES.md`
 - 四期规划（QYP4-001 ~ QYP4-026，M1～M5 已完成）：`docs/PHASE4-PLAN.md`
   - 新增迁移（015～021）：`video_playlists`/`video_playlist_items`、`series_track_preferences`、`media_bookmarks`、`remote_mounts`、`subsonic_servers`、`offline_downloads`。
   - 新增主进程模块：`remote-mounts/`（OpenList / WebDAV / 115 云盘）、`danmaku/`（XML/JSON 解析 + libass 碰撞分配 + `danmaku.lua` OSD 渲染）、`dlna/ssdp-soap`（纯 Node `dgram` SSDP + UPnP SOAP + 本地 Range 中继）、`platform/external-players`、`music-source/subsonic-client`（`qy-stream://` 代理封面/无损音频）、`music-source/custom-source-sandbox`（`worker_threads` + `vm` 5s 超时/SSRF 白名单沙箱）、`downloads/download-manager`（`.part` + HTTP `Range` 断点续传与离线优先解析）、`sync/trakt-service`（非阻塞 5s 旁路 scrobble）、`plugins/douban`（严格遵守 ADR-0006，默认关闭实验插件）。
@@ -584,7 +585,7 @@ npm run dist:mac     # macOS（dmg x64+arm64；需在 mac 上跑，自动收集 
 - 运行时说明（缓存/并发预算/诊断/回滚）：`docs/OPERATIONS.md`
 - 发布后待目标机验证清单：`docs/TARGET-VERIFY.md`
 - 架构决策记录：`docs/decisions/`（0001 MediaRef/目录域、0005 mpv probe、
-  0006 豆瓣门禁、0009 网络收音机 spike 结论）
+  0006 豆瓣门禁、0009 网络收音机 spike 结论、0010 播放会话状态机、0011 媒体源能力契约）
 - mpv 老系统编译：`docs/BUILD-MPV.md`
 - 版本历史：`CHANGELOG.md`
 - 发布流程：tag 由人工批准发布说明后创建；GitHub Actions 全格式打包

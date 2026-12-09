@@ -61,7 +61,7 @@ export function registerSubsonicHandlers(deps: RegisterSubsonicDeps): void {
       }
     ) => {
       try {
-        const gate = licenseService.requireFeature('subsonic-and-custom-music');
+        const gate = licenseService.requireFeature('subsonic');
         if (!gate.ok) return gate;
         return ok(subsonicStore.save(input));
       } catch (e) {

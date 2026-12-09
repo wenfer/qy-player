@@ -2,9 +2,9 @@ import { ipcMain } from 'electron';
 import { randomUUID } from 'crypto';
 import type Database from 'better-sqlite3';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
+import { providerSupports } from '../../shared/source-capabilities';
 import { err, ok } from '../../shared/types';
 import type { Storage } from '../modules/storage/db';
-import type { LicenseService } from '../modules/license';
 import type { CatalogRepository } from '../modules/catalog/repository';
 import type { SecretStore } from '../modules/security/secret-store';
 import { resolveServerApiKey } from '../modules/security/secret-store';
@@ -119,7 +119,7 @@ export interface RegisterMusicLibraryDeps {
   db: Database.Database;
   storage: Storage;
   secretStore: SecretStore;
-  licenseService: LicenseService;
+  licenseService?: unknown;
   catalogRepo: CatalogRepository;
   lyricsDir: string;
   sleepTimer: SleepTimer;
@@ -132,7 +132,6 @@ export function registerMusicLibraryHandlers(deps: RegisterMusicLibraryDeps): vo
     db,
     storage,
     secretStore,
-    licenseService,
     catalogRepo,
     lyricsDir,
     sleepTimer,
@@ -458,6 +457,9 @@ export function registerMusicLibraryHandlers(deps: RegisterMusicLibraryDeps): vo
           return ok({ hasLyrics: content !== null, content });
         }
         const binding = bindServerById(storage, secretStore, serverId);
+        if (!providerSupports(binding.type, 'canServerLyrics')) {
+          return ok({ hasLyrics: false, content: null });
+        }
         const client = createClient({
           type: binding.type,
           baseUrl: binding.baseUrl,
@@ -543,8 +545,6 @@ export function registerMusicLibraryHandlers(deps: RegisterMusicLibraryDeps): vo
   });
 
   ipcMain.handle(IPC_CHANNELS.DESKLYRICS.SHOW, () => {
-    const gate = licenseService.requireFeature('desk-lyrics');
-    if (!gate.ok) return gate;
     if (!isDesktopLyricsSupported()) {
       return err('UNAVAILABLE', '当前会话不支持透明置顶窗口（Wayland 会话下不可用）');
     }

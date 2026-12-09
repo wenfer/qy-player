@@ -18,7 +18,7 @@ export class LXSourceManager {
   private currentSandbox: LXSandbox | null = null;
   private currentScript = '';
   private currentUrl = '';
-  private enabled = true;
+  private enabled = false;
   private lastError: string | null = null;
 
   constructor(deps: LXSourceManagerDeps) {
@@ -28,10 +28,24 @@ export class LXSourceManager {
   public async init(): Promise<void> {
     try {
       const enabledRow = this.db.prepare('SELECT value FROM app_config WHERE key = ?').get('lx_music.enabled') as { value: string } | undefined;
-      if (enabledRow) {
-        this.enabled = enabledRow.value === 'true' || enabledRow.value === '1';
+      this.enabled = enabledRow ? enabledRow.value === 'true' || enabledRow.value === '1' : false;
+
+      const urlRow = this.db.prepare('SELECT value FROM app_config WHERE key = ?').get('lx_music.sourceUrl') as { value: string } | undefined;
+      this.currentUrl = urlRow?.value || '';
+
+      if (!this.enabled) {
+        return;
       }
 
+      await this.ensureSandboxLoaded();
+    } catch (e) {
+      console.error('[LXSourceManager] 初始化失败:', e);
+      this.lastError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  private async ensureSandboxLoaded(): Promise<void> {
+    try {
       const urlRow = this.db.prepare('SELECT value FROM app_config WHERE key = ?').get('lx_music.sourceUrl') as { value: string } | undefined;
       const scriptRow = this.db.prepare('SELECT value FROM app_config WHERE key = ?').get('lx_music.customScript') as { value: string } | undefined;
 
@@ -54,7 +68,7 @@ export class LXSourceManager {
 
       await this.applyScript(scriptToRun, this.currentUrl);
     } catch (e) {
-      console.error('[LXSourceManager] 初始化失败，使用默认音源:', e);
+      console.error('[LXSourceManager] 沙箱初始化失败，使用默认音源:', e);
       try {
         await this.applyScript(DEFAULT_LX_SOURCE_SCRIPT, '');
       } catch (fallbackErr) {
@@ -185,9 +199,17 @@ export class LXSourceManager {
     return await this.applyScript(DEFAULT_LX_SOURCE_SCRIPT, '');
   }
 
-  public setEnabled(enabled: boolean): LXSourceStatus {
+  public async setEnabled(enabled: boolean): Promise<LXSourceStatus> {
     this.enabled = enabled;
     this.saveEnabledToDb(enabled);
+    if (enabled) {
+      if (!this.currentSandbox?.inited) {
+        await this.ensureSandboxLoaded();
+      }
+    } else {
+      this.destroy();
+      this.lastError = null;
+    }
     return this.getStatus();
   }
 

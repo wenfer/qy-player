@@ -21,7 +21,9 @@ import {
   type SourceListEntry,
 } from '../../shared/types';
 import type { ResumeEpisodeInput } from '../../shared/types/playback';
+import { registerShutdownHook } from '../modules/platform/lifecycle';
 import type { LicenseService } from '../modules/license';
+import { isServerLibraryProvider } from '../../shared/source-capabilities';
 import { createStorage } from '../modules/storage/db';
 import { decodeConfigValue } from '../modules/storage/config-value';
 import type { SecretStore } from '../modules/security/secret-store';
@@ -113,6 +115,7 @@ export function registerCatalogHandlers(
   catalogRepo: CatalogRepository,
   licenseService: LicenseService
 ): void {
+  registerShutdownHook('catalog-scan', interruptActiveScanJobs);
   const storage = createStorage(db);
   const subtitleManagedRoot = join(app.getPath('userData'), 'subtitles');
   const subtitleService = new SubtitleService({
@@ -548,8 +551,6 @@ export function registerCatalogHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.METADATA.SAVE, (_event, itemId: number, patches: ManualPatch[]) => {
-    const gate = licenseService.requireFeature('metadata-editor');
-    if (!gate.ok) return gate;
     return toEditorActionResult(itemId, patches, catalogRepo);
   });
 
@@ -596,7 +597,7 @@ export function registerCatalogHandlers(
       }
       inputs.push(item as unknown as ResumeEpisodeInput);
     }
-    if (typeof mediaType === 'string' && (mediaType === 'jellyfin' || mediaType === 'emby')) {
+    if (isServerLibraryProvider(mediaType)) {
       const ids = inputs.map((e) => String((e as { itemId: unknown }).itemId));
       const locals = storage.getWatchHistoryByMediaIds(mediaType, ids);
       for (const input of inputs) {
@@ -655,8 +656,6 @@ export function registerCatalogHandlers(
   ipcMain.handle(
     IPC_CHANNELS.MEDIA.DELETE_EXECUTE,
     async (_event, args: { token?: unknown; confirmTitle?: unknown }) => {
-      const gate = licenseService.requireFeature('safe-delete');
-      if (!gate.ok) return gate;
       if (typeof args?.token !== 'string') {
         return err('VALIDATION_FAILED', '缺少确认令牌');
       }

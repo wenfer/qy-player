@@ -5,13 +5,9 @@ import { PlayerCore } from './modules/player-core';
 import {
   registerIpcHandlers,
   playbackStateManager,
-  cancelMusicSpectrum,
-  stopDlnaRelay,
-  pauseActiveDownloads,
-  cleanupLxMusic,
   syncResourcePressureToActivePlayer,
 } from './ipc';
-import { interruptActiveScanJobs } from './ipc/register-catalog';
+import { runShutdownHooks } from './modules/platform/lifecycle';
 import { closeDatabase, getDatabase, createStorage } from './modules/storage/db';
 import { decodeConfigValue } from './modules/storage/config-value';
 import { createTray, destroyTray } from './modules/ui-shell/tray';
@@ -491,11 +487,7 @@ app.on('will-quit', (event) => {
   stopResourceGuard();
   destroyTray();
   closeDeskLyrics(); // 桌面歌词窗口（QYP3-022）：随应用退出
-  cancelMusicSpectrum();
-  interruptActiveScanJobs();
-  pauseActiveDownloads();
-  stopDlnaRelay();
-  cleanupLxMusic();
+  runShutdownHooks();
   // 窗口记忆兜底（QYP3-051）：'close' 里已经落过盘，这里再同步补一次
   flushWindowMemory();
   const finalSync = playbackStateManager ? playbackStateManager.destroy() : Promise.resolve();

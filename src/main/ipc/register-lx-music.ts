@@ -9,6 +9,7 @@ import { LXSourceManager } from '../modules/lx-music/lx-source-manager';
 import { MusicDownloader } from '../modules/lx-music/music-downloader';
 import { searchOnlineMusic } from '../modules/lx-music/music-search';
 import { assertSafePublicHttpUrl } from '../modules/security/net-guard';
+import { registerShutdownHook } from '../modules/platform/lifecycle';
 import type { StreamRouteCache } from '../modules/security/stream-route-cache';
 
 export interface RegisterLxMusicDeps {
@@ -55,8 +56,11 @@ export function registerLxMusicHandlers(deps: RegisterLxMusicDeps): () => void {
     }
   );
 
-  ipcMain.handle(IPC_CHANNELS.LX_MUSIC.SET_ENABLED, (_event, enabled: boolean) => {
-    return ok(lxSourceManager.setEnabled(enabled));
+  ipcMain.handle(IPC_CHANNELS.LX_MUSIC.SET_ENABLED, async (_event, enabled: boolean) => {
+    if (!enabled) {
+      musicDownloader.cancelAll();
+    }
+    return ok(await lxSourceManager.setEnabled(Boolean(enabled)));
   });
 
   ipcMain.handle(
@@ -65,6 +69,9 @@ export function registerLxMusicHandlers(deps: RegisterLxMusicDeps): () => void {
       _event,
       query: { keyword: string; platform?: LXMusicSourceType | 'all'; limit?: number; page?: number }
     ) => {
+      if (!lxSourceManager.getStatus().enabled) {
+        return err('UNAVAILABLE', '第三方在线音源未开启，请在音乐设置中启用');
+      }
       try {
         const results = await searchOnlineMusic(
           query.keyword,
@@ -85,6 +92,9 @@ export function registerLxMusicHandlers(deps: RegisterLxMusicDeps): () => void {
       _event,
       payload: { source: string; track: OnlineMusicItem; quality?: LXQuality }
     ) => {
+      if (!lxSourceManager.getStatus().enabled) {
+        return err('UNAVAILABLE', '第三方在线音源未开启，请在音乐设置中启用');
+      }
       try {
         const resolved = await lxSourceManager.getMusicUrl(
           payload.source,
@@ -119,6 +129,9 @@ export function registerLxMusicHandlers(deps: RegisterLxMusicDeps): () => void {
   ipcMain.handle(
     IPC_CHANNELS.LX_MUSIC.START_DOWNLOAD,
     async (_event, payload: { track: OnlineMusicItem; quality?: LXQuality }) => {
+      if (!lxSourceManager.getStatus().enabled) {
+        return err('UNAVAILABLE', '第三方在线音源未开启，请在音乐设置中启用');
+      }
       try {
         const task = await musicDownloader.startDownload(payload.track, payload.quality || '320k');
         return ok(task);
@@ -207,8 +220,10 @@ export function registerLxMusicHandlers(deps: RegisterLxMusicDeps): () => void {
     }
   });
 
-  return () => {
+  const cleanup = (): void => {
     musicDownloader.cancelAll();
     lxSourceManager.destroy();
   };
+  registerShutdownHook('lx-music', cleanup);
+  return cleanup;
 }

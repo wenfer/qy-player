@@ -418,6 +418,25 @@ const electronAPI = {
     ipcRenderer.on(IPC_CHANNELS.PLAYER.ON_AUDIO_ONLY_CHANGE, listener);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.PLAYER.ON_AUDIO_ONLY_CHANGE, listener);
   },
+  getPlaybackSession: () => ipcRenderer.invoke(IPC_CHANNELS.PLAYER.GET_SESSION),
+  onPlaybackSessionChange: (
+    callback: (snapshot: {
+      kind: 'idle' | 'video' | 'audio-mpv' | 'audio-webaudio';
+      audioOnlyVideo: boolean;
+      loadSeq: number;
+    }) => void
+  ) => {
+    const listener = (
+      _event: unknown,
+      snapshot: {
+        kind: 'idle' | 'video' | 'audio-mpv' | 'audio-webaudio';
+        audioOnlyVideo: boolean;
+        loadSeq: number;
+      }
+    ) => callback(snapshot);
+    ipcRenderer.on(IPC_CHANNELS.PLAYER.ON_SESSION_CHANGE, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.PLAYER.ON_SESSION_CHANGE, listener);
+  },
   onSleepTimerExpired: (cb: () => void) => {
     const listener = (): void => cb();
     ipcRenderer.on(IPC_CHANNELS.SLEEP.ON_EXPIRED, listener);

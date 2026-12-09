@@ -1,5 +1,12 @@
 import { create } from 'zustand';
 import { maskServerAddress } from '../../shared/mask-url';
+import {
+  getProviderCapabilities,
+  isMediaProviderKind,
+  resolveProviderRoute,
+  type MediaProviderKind,
+  type ProviderCapabilities,
+} from '../../shared/source-capabilities';
 import { readSetting } from '../utils/read-setting';
 import type { SourceListEntry, SourcePingResult } from '../../shared/types';
 
@@ -11,6 +18,8 @@ export interface UnifiedSourceEntry {
   type: SourceCategory;
   name: string; // 媒体源显示名称
   detail: string; // 描述，例如 "所有已连接服务器与本地目录" 或 "Jellyfin (192.168.1.100)" 或 "/data/movies"
+  providerKind?: MediaProviderKind;
+  capabilities?: ProviderCapabilities;
   serverId?: number;
   serverType?: string;
   sourceId?: number;
@@ -98,11 +107,13 @@ export const useSourceSwitcherStore = create<SourceSwitcherState>((set, get) => 
           const activeServers = ((rawServers as ServerInfo[]) || []).filter((s) => s.is_active);
           for (const srv of activeServers) {
             const displayUrl = maskUrl ? maskServerAddress(srv.base_url) : srv.base_url;
+            const providerKind = isMediaProviderKind(srv.type) ? srv.type : undefined;
             items.push({
               id: `server-${srv.id}`,
               type: 'server',
               name: srv.name,
               detail: `${srv.type === 'jellyfin' ? 'Jellyfin' : 'Emby'} 服务器 · ${displayUrl}`,
+              ...(providerKind ? { providerKind, capabilities: getProviderCapabilities(providerKind) } : {}),
               serverId: srv.id,
               serverType: srv.type,
             });
@@ -119,11 +130,14 @@ export const useSourceSwitcherStore = create<SourceSwitcherState>((set, get) => 
           for (const src of sourcesList || []) {
             if (src.purpose === 'music') continue;
             const isWebdav = src.kind === 'webdav';
+            const providerKind: MediaProviderKind = isWebdav ? 'webdav' : 'local';
             items.push({
               id: `source-${src.id}`,
               type: isWebdav ? 'webdav' : 'local',
               name: src.name || (isWebdav ? 'WebDAV 云端' : '本地目录'),
               detail: isWebdav ? 'WebDAV 云端媒体源' : src.root || '本地存储目录',
+              providerKind,
+              capabilities: getProviderCapabilities(providerKind),
               sourceId: src.id,
               sourceRoot: src.root,
               itemCount: src.lastRun?.total,
@@ -163,6 +177,8 @@ export const useSourceSwitcherStore = create<SourceSwitcherState>((set, get) => 
                 type: 'remote',
                 name: m.name,
                 detail,
+                providerKind: m.kind,
+                capabilities: getProviderCapabilities(m.kind),
                 sourceId: m.id,
                 remoteProvider: m.kind,
               });
@@ -202,9 +218,10 @@ export const useSourceSwitcherStore = create<SourceSwitcherState>((set, get) => 
       }
       if (navigate) navigate('/');
     } else if ((entry.type === 'local' || entry.type === 'webdav') && entry.sourceId != null) {
-      if (navigate) navigate(`/browse/${entry.sourceId}`);
+      const kind: MediaProviderKind = entry.providerKind ?? (entry.type === 'webdav' ? 'webdav' : 'local');
+      if (navigate) navigate(resolveProviderRoute(kind, entry.sourceId));
     } else if (entry.type === 'remote' && entry.remoteProvider && entry.sourceId != null) {
-      if (navigate) navigate(`/remote/${entry.remoteProvider}/${entry.sourceId}`);
+      if (navigate) navigate(resolveProviderRoute(entry.remoteProvider, entry.sourceId));
     }
   },
 

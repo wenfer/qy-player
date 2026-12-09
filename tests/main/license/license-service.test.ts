@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   LICENSE_MAX_DEVICES,
   LICENSE_SERVER_URL,
+  PRO_FEATURES,
   type LicensePayload,
 } from '../../../src/shared/license';
 import { err, ok } from '../../../src/shared/types/actions';
@@ -57,10 +58,24 @@ describe('LicenseService (SQLite persistence, 6 devices default, offline/online)
     expect(st.serverUrl).toBe(LICENSE_SERVER_URL);
     expect(st.serverUrl).toBe('https://auth.192815.xyz');
 
-    const gate = svc.requireFeature('desk-lyrics');
+    const gate = svc.requireFeature('danmaku');
     expect(gate.ok).toBe(false);
     if (!gate.ok) {
       expect(gate.error.code).toBe('LICENSE_REQUIRED');
+    }
+
+    const proIds = Object.keys(PRO_FEATURES);
+    expect(proIds.length).toBe(12);
+    expect(proIds).toContain('subsonic');
+    for (const freed of [
+      'desk-lyrics',
+      'compact-mode',
+      'custom-shortcuts',
+      'audio-only',
+      'safe-delete',
+      'metadata-editor',
+    ]) {
+      expect(proIds).not.toContain(freed);
     }
   });
 
@@ -94,7 +109,7 @@ describe('LicenseService (SQLite persistence, 6 devices default, offline/online)
     const res = svc1.activateOffline(token);
     expect(res.ok).toBe(true);
     expect(svc1.isPro()).toBe(true);
-    expect(svc1.requireFeature('desk-lyrics').ok).toBe(true);
+    expect(svc1.requireFeature('danmaku').ok).toBe(true);
 
     // 模拟重启后重新实例化 LicenseService（完全不依赖 Electron safeStorage）
     const svc2 = new LicenseService({

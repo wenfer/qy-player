@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { totalmem } from 'node:os';
 import type Database from 'better-sqlite3';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
+import { isServerLibraryProvider } from '../../shared/source-capabilities';
 import { formatAppDisplayVersion } from '../../shared/app-version';
 import { err, ok } from '../../shared/types';
 import type { Storage } from '../modules/storage/db';
@@ -21,7 +22,7 @@ function isSkipOverrideRef(input: unknown): boolean {
   if (typeof input !== 'object' || input === null) return false;
   const ref = input as { serverType?: unknown; serverId?: unknown; itemId?: unknown; seriesName?: unknown };
   return (
-    (ref.serverType === 'jellyfin' || ref.serverType === 'emby') &&
+    isServerLibraryProvider(ref.serverType) &&
     typeof ref.serverId === 'number' && Number.isInteger(ref.serverId) &&
     typeof ref.itemId === 'string' && ref.itemId.length > 0 && ref.itemId.length <= 128 &&
     typeof ref.seriesName === 'string' && ref.seriesName.length > 0 && ref.seriesName.length <= 256
@@ -159,10 +160,6 @@ export function registerSystemHandlers(deps: RegisterSystemDeps): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.WINDOW.SET_COMPACT_MODE, (_event, enabled: boolean) => {
-    if (enabled) {
-      const gate = licenseService.requireFeature('compact-mode');
-      if (!gate.ok) return gate;
-    }
     const compact = setCompactMode(getMainWindow?.(), Boolean(enabled));
     return ok({ compact });
   });

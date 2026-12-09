@@ -17,6 +17,9 @@ export const IPC_CHANNELS = {
     SET_AUDIO_ONLY: 'player:set-audio-only',
     GET_AUDIO_ONLY: 'player:get-audio-only',
     ON_AUDIO_ONLY_CHANGE: 'player:on-audio-only-change',
+    /** 主进程 L0 播放会话快照查询与变更推送（ADR-0010）。 */
+    GET_SESSION: 'player:get-session',
+    ON_SESSION_CHANGE: 'player:on-session-change',
   },
   LIBRARY: {
     OPEN_FILE: 'library:open-file',

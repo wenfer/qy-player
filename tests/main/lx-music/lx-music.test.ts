@@ -150,6 +150,7 @@ lx.send(lx.EVENT_NAMES.inited, {
 });`;
 
     const mgr1 = new LXSourceManager({ db });
+    await mgr1.setEnabled(true);
     await mgr1.loadSource(customScript, false);
     expect(mgr1.getStatus().metadata?.name).toBe('自定义测试音源');
     mgr1.destroy();
@@ -315,6 +316,7 @@ lx.send(lx.EVENT_NAMES.inited, {
     `;
 
     const mgr = new LXSourceManager({ db });
+    await mgr.setEnabled(true);
     await mgr.loadSource(script, false);
 
     // 320k rejects with bare 'Error' -> automatically falls back to 128k
@@ -325,6 +327,26 @@ lx.send(lx.EVENT_NAMES.inited, {
     await expect(
       mgr.getMusicUrl('wy', { id: '1', source: 'wy', name: 'Song', singer: 'Singer', album: 'Alb', duration: 200 }, '320k')
     ).rejects.toThrow(/不支持 wy 平台/);
+
+    mgr.destroy();
+    db.close();
+  });
+
+  it('defaults to disabled with zero sandbox initialization on startup and destroys sandbox when disabled', async () => {
+    const db = openDatabaseAtPath(makeDbPath());
+    const mgr = new LXSourceManager({ db });
+    await mgr.init();
+
+    expect(mgr.getStatus().enabled).toBe(false);
+    expect(mgr.getStatus().inited).toBe(false);
+
+    const enabledStatus = await mgr.setEnabled(true);
+    expect(enabledStatus.enabled).toBe(true);
+    expect(enabledStatus.inited).toBe(true);
+
+    const disabledStatus = await mgr.setEnabled(false);
+    expect(disabledStatus.enabled).toBe(false);
+    expect(disabledStatus.inited).toBe(false);
 
     mgr.destroy();
     db.close();
