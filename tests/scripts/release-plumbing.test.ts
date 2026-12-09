@@ -1,9 +1,20 @@
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { createRequire } from 'module';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 
 // 两个都是 plain .mjs（CI 里由 node 直接跑），动态 import 以便给定类型声明。
 const { extractReleaseNotes } = await import('../../scripts/release-notes.mjs');
 const { mergeMacUpdateInfo, parseUpdateInfo } = await import('../../scripts/merge-mac-update-info.mjs');
 const { computeNextWeeklyVersion, formatDisplayVersion } = await import('../../scripts/bump-version.mjs');
+
+const require = createRequire(import.meta.url);
+const { afterPack, collectSignTargets, isMachOHeader } = require('../../scripts/adhoc-sign-mac.cjs') as {
+  afterPack: (context: { electronPlatformName?: string; appOutDir?: string; packager?: unknown }) => Promise<void>;
+  collectSignTargets: (appPath: string) => string[];
+  isMachOHeader: (buf: Buffer) => boolean;
+};
 
 // 结构与真实产物一致（取自 v1.5.1 发布的 latest-mac.yml）
 const X64 = `version: 1.5.1
@@ -158,5 +169,99 @@ describe('周版本号规则计算（YY.WW.NN / YY.W.N）', () => {
     });
     expect(formatDisplayVersion('27.1.1')).toBe('27.01.01');
     expect(formatDisplayVersion('0.0.0-test')).toBe('0.0.0-test');
+  });
+});
+
+function writeMachOMock(filePath: string, magicBE = 0xcffaedfe) {
+  const buf = Buffer.alloc(16);
+  buf.writeUInt32BE(magicBE, 0);
+  writeFileSync(filePath, buf);
+}
+
+describe('macOS ad-hoc 签名钩子', () => {
+  it('准确识别 thin/fat Mach-O 魔数并排除 PNG、文本、短缓冲与 Java class', () => {
+    for (const magic of [0xcffaedfe, 0xfeedfacf, 0xcefaedfe, 0xfeedface]) {
+      const thin = Buffer.alloc(8);
+      thin.writeUInt32BE(magic, 0);
+      expect(isMachOHeader(thin)).toBe(true);
+    }
+
+    const fat = Buffer.alloc(8);
+    fat.writeUInt32BE(0xcafebabe, 0);
+    fat.writeUInt32BE(2, 4);
+    expect(isMachOHeader(fat)).toBe(true);
+
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(isMachOHeader(png)).toBe(false);
+    expect(isMachOHeader(Buffer.from('hello world'))).toBe(false);
+    expect(isMachOHeader(Buffer.from([0xcf, 0xfa, 0xed]))).toBe(false);
+
+    const javaClass = Buffer.alloc(8);
+    javaClass.writeUInt32BE(0xcafebabe, 0);
+    javaClass.writeUInt32BE(0x00000034, 4);
+    expect(isMachOHeader(javaClass)).toBe(false);
+  });
+
+  it('按由内而外顺序收集 Mach-O 与子包且跳过软链接和普通文件', () => {
+    const tmpRoot = mkdtempSync(join(tmpdir(), 'qy-adhoc-sign-'));
+    try {
+      const appPath = join(tmpRoot, 'QY Player.app');
+      const mainBin = join(appPath, 'Contents', 'MacOS', 'QY Player');
+      const fwDir = join(appPath, 'Contents', 'Frameworks', 'Electron Framework.framework');
+      const fwBin = join(fwDir, 'Versions', 'A', 'Electron Framework');
+      const fwLib = join(fwDir, 'Versions', 'A', 'Libraries', 'libffmpeg.dylib');
+      const fwCurrentLink = join(fwDir, 'Versions', 'Current');
+      const helperApp = join(appPath, 'Contents', 'Frameworks', 'QY Player Helper.app');
+      const helperBin = join(helperApp, 'Contents', 'MacOS', 'QY Player Helper');
+      const sqliteNode = join(appPath, 'Contents', 'Resources', 'app.asar.unpacked', 'better_sqlite3.node');
+      const mpvBin = join(appPath, 'Contents', 'Resources', 'mpv', 'mpv');
+      const mpvLib = join(appPath, 'Contents', 'Resources', 'mpv', 'lib', 'libmpv.dylib');
+      const readme = join(appPath, 'Contents', 'Resources', 'readme.txt');
+
+      mkdirSync(join(appPath, 'Contents', 'MacOS'), { recursive: true });
+      mkdirSync(join(fwDir, 'Versions', 'A', 'Libraries'), { recursive: true });
+      mkdirSync(join(helperApp, 'Contents', 'MacOS'), { recursive: true });
+      mkdirSync(join(appPath, 'Contents', 'Resources', 'app.asar.unpacked'), { recursive: true });
+      mkdirSync(join(appPath, 'Contents', 'Resources', 'mpv', 'lib'), { recursive: true });
+
+      writeMachOMock(mainBin);
+      writeMachOMock(fwBin);
+      writeMachOMock(fwLib);
+      symlinkSync('A', fwCurrentLink);
+      writeMachOMock(helperBin);
+      writeMachOMock(sqliteNode);
+      writeMachOMock(mpvBin);
+      writeMachOMock(mpvLib);
+      writeFileSync(readme, 'not a binary');
+
+      const targets = collectSignTargets(appPath);
+
+      expect(targets).not.toContain(readme);
+      expect(targets).not.toContain(fwCurrentLink);
+      expect(targets).toContain(sqliteNode);
+      expect(targets).toContain(mpvBin);
+      expect(targets).toContain(mpvLib);
+      expect(targets.indexOf(fwLib)).toBeLessThan(targets.indexOf(fwDir));
+      expect(targets.indexOf(helperBin)).toBeLessThan(targets.indexOf(helperApp));
+      expect(targets[targets.length - 1]).toBe(appPath);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('非 darwin 平台或设置跳过环境变量时安静返回', async () => {
+    await expect(afterPack({ electronPlatformName: 'linux' })).resolves.toBeUndefined();
+
+    const prev = process.env.QY_SKIP_MAC_ADHOC_SIGN;
+    process.env.QY_SKIP_MAC_ADHOC_SIGN = '1';
+    try {
+      await expect(afterPack({ electronPlatformName: 'darwin' })).resolves.toBeUndefined();
+    } finally {
+      if (prev === undefined) {
+        delete process.env.QY_SKIP_MAC_ADHOC_SIGN;
+      } else {
+        process.env.QY_SKIP_MAC_ADHOC_SIGN = prev;
+      }
+    }
   });
 });

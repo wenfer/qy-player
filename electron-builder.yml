@@ -2,6 +2,7 @@ appId: com.qyplayer.app
 productName: QY Player
 copyright: Copyright © 2025 QY Player Team
 compression: maximum
+afterPack: ./scripts/adhoc-sign-mac.cjs
 electronLanguages:
   - zh-CN
   - zh-TW
@@ -154,7 +155,8 @@ portable:
 mac:
   category: public.app-category.video
   icon: build/icon.png
-  # 未签名（无开发者证书）：首次打开需右键 → 打开 绕过 Gatekeeper
+  # 禁用 Developer ID 签名（无苹果开发者证书）；改为在 afterPack（scripts/adhoc-sign-mac.cjs）做整包 ad-hoc 签名。
+  # 下载后的 .dmg 仍需用户移除隔离属性（xattr）绕过 Gatekeeper（彻底消除需 Developer ID + 公证）。
   identity: null
   extraResources:
     # scripts/collect-mpv-mac.sh 产出的 mpv + lib/（dylib 闭包）

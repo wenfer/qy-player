@@ -219,6 +219,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Verify macOS ad-hoc signature
+        run: |
+          codesign --verify --deep --strict --verbose=2 "dist/mac/QY Player.app"
+          codesign -dv --verbose=2 "dist/mac/QY Player.app"
+
       # electron-builder 给 **macOS** 写的更新元数据文件名不带架构后缀
       # （getUpdateInfoFileName 只对 Linux 加 -<arch>），两个 mac job 各自先改名为
       # latest-mac-<arch>.yml 上传草稿，最后 release job 合并为 latest-mac.yml。
@@ -268,6 +273,11 @@ jobs:
           npx electron-builder --mac dmg --arm64 --publish never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify macOS ad-hoc signature
+        run: |
+          codesign --verify --deep --strict --verbose=2 "dist/mac-arm64/QY Player.app"
+          codesign -dv --verbose=2 "dist/mac-arm64/QY Player.app"
 
       # 同上：改名为 latest-mac-arm64.yml，避免与 x64 那份同名覆盖
       - name: Tag update metadata by arch
