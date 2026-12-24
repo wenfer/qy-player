@@ -20,7 +20,7 @@ import MediaInfoPanel, { type ProbePhase } from './MediaInfoPanel';
 import SkipOverrideDialog from './SkipOverrideDialog';
 import ProgressSummary from './ProgressSummary';
 import DetailLeftColumn from './DetailLeftColumn';
-import DetailSeasonsSection from './DetailSeasonsSection';
+import DetailSeasonsSection, { type SeasonItem } from './DetailSeasonsSection';
 import type { MediaProbeOutcome, ProbeItemInput } from '../../../shared/types/media-info';
 import { makeFavoriteTargetId, type FavoriteInput } from '../../../shared/types';
 import { useToastStore } from '../../stores/toast-store';
@@ -52,18 +52,14 @@ interface ItemDetails {
   People?: Array<{ Id?: string; Name: string; Type: string; Role?: string; PrimaryImageTag?: string }>;
 }
 
-interface Season {
-  Id: string;
-  Name: string;
-  IndexNumber: number;
-  SeriesId: string;
-}
+type Season = SeasonItem;
 
 export interface Episode {
   Id: string;
   Name: string;
   IndexNumber?: number;
   ParentIndexNumber?: number;
+  SeasonId?: string;
   Overview?: string;
   ImageTags?: { Primary?: string; Thumb?: string };
   PrimaryImageItemId?: string;
@@ -72,6 +68,125 @@ export interface Episode {
   MediaSources?: Array<{ Id: string }>;
   /** Server-side watch state (§12.1: server UserData preferred). */
   UserData?: { PlaybackPositionTicks?: number; Played?: boolean; LastPlayedDate?: string };
+}
+
+const RECENT_PROGRESS_TTL_MS = 60_000;
+
+interface RecentEpisodeProgress {
+  positionTicks: number;
+  played: boolean;
+  updatedAtMs: number;
+}
+
+function mergeEpisodeProgress(
+  list: Episode[],
+  recentMap: Map<string, RecentEpisodeProgress>
+): Episode[] {
+  const now = Date.now();
+  for (const [k, v] of recentMap.entries()) {
+    if (now - v.updatedAtMs > RECENT_PROGRESS_TTL_MS) {
+      recentMap.delete(k);
+    }
+  }
+  if (recentMap.size === 0 || list.length === 0) return list;
+  let changed = false;
+  const next = list.map((ep) => {
+    const recent = recentMap.get(ep.Id);
+    if (!recent) return ep;
+    const serverUpdatedMs = ep.UserData?.LastPlayedDate ? Date.parse(ep.UserData.LastPlayedDate) || 0 : 0;
+    const serverAlreadyReflects =
+      ep.UserData?.Played === true && recent.played
+        ? true
+        : !recent.played &&
+          typeof ep.UserData?.PlaybackPositionTicks === 'number' &&
+          Math.abs(ep.UserData.PlaybackPositionTicks - recent.positionTicks) < 10_000_000 &&
+          serverUpdatedMs >= recent.updatedAtMs;
+    if (serverAlreadyReflects || (serverUpdatedMs > recent.updatedAtMs && ep.UserData?.Played === true)) {
+      return ep;
+    }
+    changed = true;
+    return {
+      ...ep,
+      UserData: {
+        ...ep.UserData,
+        PlaybackPositionTicks: recent.played ? (ep.RunTimeTicks ?? recent.positionTicks) : recent.positionTicks,
+        Played: recent.played || ep.UserData?.Played === true,
+        LastPlayedDate: new Date(recent.updatedAtMs).toISOString(),
+      },
+    };
+  });
+  return changed ? next : list;
+}
+
+const DERIVED_SEASON_PREFIX = '__derived_season__:';
+
+function sortSeasons(list: Season[]): Season[] {
+  return [...list].sort((a, b) => {
+    const ai = typeof a.IndexNumber === 'number' ? a.IndexNumber : Number.MAX_SAFE_INTEGER;
+    const bi = typeof b.IndexNumber === 'number' ? b.IndexNumber : Number.MAX_SAFE_INTEGER;
+    if (ai !== bi) return ai - bi;
+    return (a.Name ?? '').localeCompare(b.Name ?? '', 'zh-Hans-CN');
+  });
+}
+
+function sortEpisodesAsc(list: Episode[]): Episode[] {
+  return [...list].sort((a, b) => {
+    const as = typeof a.ParentIndexNumber === 'number' ? a.ParentIndexNumber : 0;
+    const bs = typeof b.ParentIndexNumber === 'number' ? b.ParentIndexNumber : 0;
+    if (as !== bs) return as - bs;
+    const ae = typeof a.IndexNumber === 'number' ? a.IndexNumber : Number.MAX_SAFE_INTEGER;
+    const be = typeof b.IndexNumber === 'number' ? b.IndexNumber : Number.MAX_SAFE_INTEGER;
+    if (ae !== be) return ae - be;
+    return (a.Name ?? '').localeCompare(b.Name ?? '', 'zh-Hans-CN');
+  });
+}
+
+function pickInitialSeason(seasonList: Season[], item: ItemDetails): Season | undefined {
+  if (seasonList.length === 0) return undefined;
+  if (item.Type === 'Episode' && item.ParentIndexNumber !== undefined) {
+    const matched = seasonList.find((s) => s.IndexNumber === item.ParentIndexNumber);
+    if (matched) return matched;
+  }
+  if (item.Type === 'Season') {
+    const matched = seasonList.find((s) => s.Id === item.Id);
+    if (matched) return matched;
+  }
+  return seasonList[0];
+}
+
+function deriveSeasonsFromEpisodes(seriesId: string, allEpisodes: Episode[]): Season[] {
+  const nums = new Set<number>();
+  for (const ep of allEpisodes) {
+    if (typeof ep.ParentIndexNumber === 'number' && Number.isFinite(ep.ParentIndexNumber)) {
+      nums.add(ep.ParentIndexNumber);
+    }
+  }
+  if (nums.size === 0) return [];
+  return Array.from(nums)
+    .sort((a, b) => a - b)
+    .map((num) => ({
+      Id: `${DERIVED_SEASON_PREFIX}${num}`,
+      Name: num === 0 ? '特别篇' : `第 ${num} 季`,
+      IndexNumber: num,
+      SeriesId: seriesId,
+    }));
+}
+
+function filterEpisodesForSeason(
+  allEpisodes: Episode[],
+  seasonId: string,
+  seasonNumber?: number
+): Episode[] {
+  if (seasonId.startsWith(DERIVED_SEASON_PREFIX)) {
+    return seasonNumber === undefined
+      ? allEpisodes
+      : allEpisodes.filter((ep) => ep.ParentIndexNumber === seasonNumber);
+  }
+  return allEpisodes.filter(
+    (ep) =>
+      (ep.SeasonId && ep.SeasonId === seasonId) ||
+      (seasonNumber !== undefined && ep.ParentIndexNumber === seasonNumber)
+  );
 }
 
 function formatRuntime(ticks?: number): string {
@@ -114,7 +229,9 @@ export default function Detail() {
   const [details, setDetails] = useState<ItemDetails | null>(null);
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
-  const [selectedSeason, setSelectedSeason] = useState<number>(1);
+  const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null);
+  const [episodesLoading, setEpisodesLoading] = useState(false);
+  const [progressRefreshTick, setProgressRefreshTick] = useState(0);
   const [episodeSortOrder, setEpisodeSortOrder] = useState<'asc' | 'desc'>('asc');
   const [episodeViewMode, setEpisodeViewMode] = useState<'grid' | 'list'>('grid');
   const [selectedActor, setSelectedActor] = useState<ActorSummary | null>(null);
@@ -137,7 +254,16 @@ export default function Detail() {
   // item changed must never paint its outcome on the new item.
   const probeRequestRef = useRef<ProbeItemInput | null>(null);
   const detailReqIdRef = useRef(0);
+  const episodesReqIdRef = useRef(0);
   const seriesEpisodesCacheRef = useRef<{ key: string; promise: Promise<Episode[]> } | null>(null);
+  const recentProgressRef = useRef<Map<string, RecentEpisodeProgress>>(new Map());
+  const hasLaunchedPlaybackRef = useRef(false);
+  const lastProgressRefreshAtRef = useRef(0);
+  const resumeResolvedOnceRef = useRef(false);
+  const seasonsRef = useRef<Season[]>([]);
+  const selectedSeasonIdRef = useRef<string | null>(null);
+  seasonsRef.current = seasons;
+  selectedSeasonIdRef.current = selectedSeasonId;
 
   useEffect(() => {
     if (typeof window.electronAPI?.getSettings !== 'function') return;
@@ -183,29 +309,104 @@ export default function Detail() {
   const [baseUrl, setBaseUrl] = useState<string | null>(null);
   const [serverEntry, setServerEntry] = useState<ServerEntry | null>(null);
 
-  const loadEpisodes = useCallback(async (seasonId: string) => {
-    try {
-      const items = await window.electronAPI.getItems(seasonId, { includeItemTypes: 'Episode' }, Number.isInteger(serverId) ? serverId : undefined);
-      setEpisodes(items as Episode[]);
-    } catch {
-      setEpisodes([]);
-    }
-  }, [serverId]);
+  const fetchSeriesEpisodes = useCallback(
+    (seriesId: string, force = false): Promise<Episode[]> => {
+      const cacheKey = `${serverId}:${seriesId}`;
+      const existing = seriesEpisodesCacheRef.current;
+      if (!force && existing && existing.key === cacheKey) {
+        return existing.promise;
+      }
+      const promise = (
+        window.electronAPI.getItems(
+          seriesId,
+          {
+            includeItemTypes: 'Episode',
+            recursive: true,
+            seriesId,
+          },
+          Number.isInteger(serverId) ? serverId : undefined
+        ) as Promise<Episode[]>
+      )
+        .then((items) => (Array.isArray(items) ? items : []))
+        .catch((err) => {
+          if (seriesEpisodesCacheRef.current?.key === cacheKey) {
+            seriesEpisodesCacheRef.current = null;
+          }
+          throw err;
+        });
+      seriesEpisodesCacheRef.current = { key: cacheKey, promise };
+      return promise;
+    },
+    [serverId]
+  );
+
+  const loadEpisodes = useCallback(
+    async (
+      seasonId: string,
+      ownerSeriesId?: string,
+      seasonNumber?: number,
+      seasonCount = 1,
+      options?: { silent?: boolean }
+    ) => {
+      const epReqId = ++episodesReqIdRef.current;
+      const silent = Boolean(options?.silent);
+      if (!silent) {
+        setEpisodesLoading(true);
+      }
+      try {
+        let list: Episode[] = [];
+        if (seasonId.startsWith(DERIVED_SEASON_PREFIX) && ownerSeriesId) {
+          const all = await fetchSeriesEpisodes(ownerSeriesId, silent);
+          list = filterEpisodesForSeason(all, seasonId, seasonNumber);
+        } else {
+          const items = await window.electronAPI.getItems(
+            seasonId,
+            {
+              includeItemTypes: 'Episode',
+              recursive: true,
+              ...(ownerSeriesId ? { seriesId: ownerSeriesId, seasonId } : {}),
+              ...(seasonNumber !== undefined ? { seasonNumber } : {}),
+            },
+            Number.isInteger(serverId) ? serverId : undefined
+          );
+          list = Array.isArray(items) ? (items as Episode[]) : [];
+          if (list.length === 0 && ownerSeriesId) {
+            const all = await fetchSeriesEpisodes(ownerSeriesId, silent);
+            const filtered = filterEpisodesForSeason(all, seasonId, seasonNumber);
+            list = filtered.length > 0 ? filtered : seasonCount === 1 ? all : [];
+          }
+        }
+        if (epReqId !== episodesReqIdRef.current) return;
+        setEpisodes(mergeEpisodeProgress(sortEpisodesAsc(list), recentProgressRef.current));
+      } catch {
+        if (epReqId === episodesReqIdRef.current && !silent) setEpisodes([]);
+      } finally {
+        if (epReqId === episodesReqIdRef.current && !silent) setEpisodesLoading(false);
+      }
+    },
+    [serverId, fetchSeriesEpisodes]
+  );
 
   const loadDetails = useCallback(async () => {
     const reqId = ++detailReqIdRef.current;
+    episodesReqIdRef.current += 1;
     seriesEpisodesCacheRef.current = null;
+    hasLaunchedPlaybackRef.current = false;
+    resumeResolvedOnceRef.current = false;
     if (!id) {
       setDetails(null);
       setSeasons([]);
       setEpisodes([]);
+      setSelectedSeasonId(null);
+      setEpisodesLoading(false);
       setError('缺少媒体标识，无法加载详情');
       setLoading(false);
       return;
     }
     setSeasons([]);
     setEpisodes([]);
-    setSelectedSeason(1);
+    setSelectedSeasonId(null);
+    setEpisodesLoading(false);
     setLoading(true);
     setError(null);
     try {
@@ -275,17 +476,43 @@ export default function Detail() {
           recursive: true,
         }, Number.isInteger(serverId) ? serverId : undefined);
         if (reqId !== detailReqIdRef.current) return;
-        const seasonList = ((items as Season[]) || []).sort((a, b) => a.IndexNumber - b.IndexNumber);
-        setSeasons(seasonList);
+        const seasonList = sortSeasons(Array.isArray(items) ? (items as Season[]) : []);
         if (seasonList.length > 0) {
-          // 若为单集进入，优先自动定位到该单集所在的季；否则默认选中第一季
-          const targetSeasonIndex =
-            item.Type === 'Episode' && item.ParentIndexNumber !== undefined
-              ? item.ParentIndexNumber
-              : seasonList[0].IndexNumber;
-          const targetSeason = seasonList.find((s) => s.IndexNumber === targetSeasonIndex) || seasonList[0];
-          setSelectedSeason(targetSeason.IndexNumber);
-          loadEpisodes(targetSeason.Id);
+          setSeasons(seasonList);
+          const targetSeason = pickInitialSeason(seasonList, item) ?? seasonList[0];
+          setSelectedSeasonId(targetSeason.Id);
+          void loadEpisodes(targetSeason.Id, seriesId, targetSeason.IndexNumber, seasonList.length);
+        } else {
+          setEpisodesLoading(true);
+          try {
+            const all = sortEpisodesAsc(await fetchSeriesEpisodes(seriesId));
+            if (reqId !== detailReqIdRef.current) return;
+            if (all.length > 0) {
+              const derived = deriveSeasonsFromEpisodes(seriesId, all);
+              if (derived.length > 0) {
+                setSeasons(derived);
+                const targetSeason = pickInitialSeason(derived, item) ?? derived[0];
+                setSelectedSeasonId(targetSeason.Id);
+                setEpisodes(filterEpisodesForSeason(all, targetSeason.Id, targetSeason.IndexNumber));
+              } else {
+                setSeasons([]);
+                setSelectedSeasonId(null);
+                setEpisodes(all);
+              }
+            } else {
+              setSeasons([]);
+              setSelectedSeasonId(null);
+              setEpisodes([]);
+            }
+          } catch {
+            if (reqId === detailReqIdRef.current) {
+              setSeasons([]);
+              setSelectedSeasonId(null);
+              setEpisodes([]);
+            }
+          } finally {
+            if (reqId === detailReqIdRef.current) setEpisodesLoading(false);
+          }
         }
       }
 
@@ -311,7 +538,7 @@ export default function Detail() {
     } finally {
       if (reqId === detailReqIdRef.current) setLoading(false);
     }
-  }, [id, serverId, serverType, addToast, loadEpisodes]);
+  }, [id, serverId, serverType, addToast, loadEpisodes, fetchSeriesEpisodes]);
 
   useEffect(() => {
     loadDetails();
@@ -449,6 +676,7 @@ export default function Detail() {
         enrichedContext,
         resolved.streamSessionId
       );
+      hasLaunchedPlaybackRef.current = true;
       void syncEpisodeNav({
         mediaType: resolved.mediaContext.mediaType,
         mediaId: resolved.mediaContext.mediaId,
@@ -471,37 +699,13 @@ export default function Detail() {
     }
   }, [id, serverId, serverType, details?.Name, details?.Type, details?.Id, details?.SeriesId, qualityPreset, addToast]);
 
-  const handleSeasonChange = useCallback((seasonIndex: number, seasonId: string) => {
-    setSelectedSeason(seasonIndex);
-    loadEpisodes(seasonId);
-  }, [loadEpisodes]);
-
-  const fetchSeriesEpisodes = useCallback(
-    (seriesId: string): Promise<Episode[]> => {
-      const cacheKey = `${serverId}:${seriesId}`;
-      const existing = seriesEpisodesCacheRef.current;
-      if (existing && existing.key === cacheKey) {
-        return existing.promise;
-      }
-      const promise = (
-        window.electronAPI.getItems(
-          seriesId,
-          {
-            includeItemTypes: 'Episode',
-            recursive: true,
-          },
-          serverId
-        ) as Promise<Episode[]>
-      ).catch((err) => {
-        if (seriesEpisodesCacheRef.current?.key === cacheKey) {
-          seriesEpisodesCacheRef.current = null;
-        }
-        throw err;
-      });
-      seriesEpisodesCacheRef.current = { key: cacheKey, promise };
-      return promise;
+  const handleSeasonChange = useCallback(
+    (seasonId: string, seasonNumber?: number) => {
+      setSelectedSeasonId(seasonId);
+      const ownerSeriesId = details?.Type === 'Series' ? details.Id : details?.SeriesId;
+      void loadEpisodes(seasonId, ownerSeriesId, seasonNumber, seasons.length);
     },
-    [serverId]
+    [details?.Id, details?.SeriesId, details?.Type, loadEpisodes, seasons.length]
   );
 
   // QYP2-035 / QYP3-068q: register the next-episode provider for the
@@ -515,12 +719,6 @@ export default function Detail() {
       setAutoNextProvider(null);
       return;
     }
-    const onFocusClearCache = () => {
-      if (seriesEpisodesCacheRef.current?.key === `${serverId}:${details.Id}`) {
-        seriesEpisodesCacheRef.current = null;
-      }
-    };
-    window.addEventListener('focus', onFocusClearCache);
     setAutoNextProvider(async ({ mediaId, seasonNumber, episodeNumber }, direction) => {
       try {
         const all = await fetchSeriesEpisodes(details.Id);
@@ -587,21 +785,92 @@ export default function Detail() {
     })();
 
     return () => {
-      window.removeEventListener('focus', onFocusClearCache);
       setAutoNextProvider(null);
     };
   }, [details, serverId, serverType, setAutoNextProvider, fetchSeriesEpisodes]);
 
+  const refreshDetailProgress = useCallback(
+    (payload?: {
+      mediaType: string;
+      mediaId: string;
+      position: number;
+      duration?: number;
+      isFinished: boolean;
+      serverId?: number;
+    }) => {
+      if (payload) {
+        if (payload.mediaType !== serverType) return;
+        if (payload.serverId !== undefined && Number.isInteger(serverId) && payload.serverId !== serverId) {
+          return;
+        }
+        recentProgressRef.current.set(payload.mediaId, {
+          positionTicks: Math.max(0, Math.floor(payload.position * 10_000_000)),
+          played: Boolean(payload.isFinished),
+          updatedAtMs: Date.now(),
+        });
+        setEpisodes((prev) => mergeEpisodeProgress(prev, recentProgressRef.current));
+      }
+
+      seriesEpisodesCacheRef.current = null;
+      lastProgressRefreshAtRef.current = Date.now();
+      setProgressRefreshTick((n) => n + 1);
+
+      const ownerSeriesId = details?.Type === 'Series' ? details.Id : details?.SeriesId;
+      if (!ownerSeriesId) return;
+
+      const curSeasonId = selectedSeasonIdRef.current;
+      const curSeasons = seasonsRef.current;
+      if (curSeasons.length > 0 && curSeasonId) {
+        const curSeason = curSeasons.find((s) => s.Id === curSeasonId);
+        void loadEpisodes(curSeasonId, ownerSeriesId, curSeason?.IndexNumber, curSeasons.length, {
+          silent: true,
+        });
+      } else {
+        void fetchSeriesEpisodes(ownerSeriesId, true)
+          .then((all) => {
+            setEpisodes(mergeEpisodeProgress(sortEpisodesAsc(all), recentProgressRef.current));
+          })
+          .catch(() => undefined);
+      }
+    },
+    [details?.Id, details?.SeriesId, details?.Type, fetchSeriesEpisodes, loadEpisodes, serverId, serverType]
+  );
+
+  useEffect(() => {
+    const unsubProgress = window.electronAPI?.onProgressUpdated?.((payload) => {
+      refreshDetailProgress(payload);
+    });
+    const onFocus = () => {
+      seriesEpisodesCacheRef.current = null;
+      if (!hasLaunchedPlaybackRef.current) return;
+      if (Date.now() - lastProgressRefreshAtRef.current < 400) return;
+      refreshDetailProgress();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      unsubProgress?.();
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [refreshDetailProgress]);
+
   // QYP2-034: series primary-button target. The episode snapshots come
   // from the server (UserData preferred, §12.1); the DECISION runs
   // main-side via the pure resolver — the renderer never copies the
-  // algorithm. Re-resolution happens on window focus (play-back/eof).
+  // algorithm. Re-resolution happens on window focus / progress update.
   const [skipDialogOpen, setSkipDialogOpen] = useState(false);
   const skipTriggerRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    resumeResolvedOnceRef.current = false;
+  }, [details?.Id]);
   const resolveResumeTarget = useCallback(async (): Promise<ResumeTarget | null> => {
     if (!details || details.Type !== 'Series' || !Number.isInteger(serverId)) return null;
     try {
-      const all = await fetchSeriesEpisodes(details.Id);
+      const force = resumeResolvedOnceRef.current;
+      resumeResolvedOnceRef.current = true;
+      const all = mergeEpisodeProgress(
+        await fetchSeriesEpisodes(details.Id, force),
+        recentProgressRef.current
+      );
       const inputs: ResumeEpisodeInput[] = all.map((ep) => ({
         itemId: ep.Id,
         seasonNumber: ep.ParentIndexNumber ?? null,
@@ -791,6 +1060,7 @@ export default function Detail() {
             isStarting={isStarting}
             startingMode={startingMode}
             resolveResumeTarget={resolveResumeTarget}
+            resumeRefreshTrigger={progressRefreshTick}
             onPlay={handlePlay}
             onOpenSkipDialog={() => setSkipDialogOpen(true)}
             skipTriggerRef={skipTriggerRef}
@@ -861,6 +1131,7 @@ export default function Detail() {
                 mediaType={serverType}
                 mediaId={details.Id}
                 durationHint={details.RunTimeTicks ? details.RunTimeTicks / 10000000 : undefined}
+                refreshTrigger={progressRefreshTick}
               />
             )}
 
@@ -951,7 +1222,9 @@ export default function Detail() {
               itemType={details.Type}
               seasons={seasons}
               episodes={episodes}
-              selectedSeason={selectedSeason}
+              selectedSeasonId={selectedSeasonId}
+              selectedSeasonNumber={seasons.find((s) => s.Id === selectedSeasonId)?.IndexNumber}
+              episodesLoading={episodesLoading}
               episodeSortOrder={episodeSortOrder}
               onToggleSortOrder={() => setEpisodeSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'))}
               episodeViewMode={episodeViewMode}

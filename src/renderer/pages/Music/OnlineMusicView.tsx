@@ -298,7 +298,7 @@ export default function OnlineMusicView() {
           onClick={() => setDownloadModalTrack(null)}
         >
           <div
-            className="bg-card border border-border rounded-2xl w-full max-w-sm p-5 shadow-2xl space-y-4"
+            className="bg-card border border-border rounded-xl w-full max-w-sm p-5 shadow-lg space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between">
@@ -323,7 +323,7 @@ export default function OnlineMusicView() {
                   key={q.id}
                   type="button"
                   onClick={() => void handleSelectQualityDownload(q.id)}
-                  className="w-full flex items-center justify-between p-3 rounded-xl border border-border/80 hover:border-primary hover:bg-secondary/60 transition-colors text-left focus-ring"
+                  className="w-full flex items-center justify-between p-3 rounded-lg border border-border/80 hover:border-primary hover:bg-secondary/60 transition-colors text-left focus-ring"
                 >
                   <div>
                     <div className="text-xs font-medium text-foreground">{q.label}</div>

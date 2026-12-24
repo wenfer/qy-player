@@ -29,6 +29,7 @@ export interface DetailLeftColumnProps {
   isStarting: boolean;
   startingMode?: 'direct' | 'transcode' | null;
   resolveResumeTarget: () => Promise<ResumeTarget | null>;
+  resumeRefreshTrigger?: number;
   onPlay: (
     itemId?: string,
     mediaSourceId?: string,
@@ -59,6 +60,7 @@ export default function DetailLeftColumn({
   isStarting,
   startingMode,
   resolveResumeTarget,
+  resumeRefreshTrigger,
   onPlay,
   onOpenSkipDialog,
   skipTriggerRef,
@@ -183,6 +185,7 @@ export default function DetailLeftColumn({
         <div className="mt-4">
           <SeriesResumeButton
             resolve={resolveResumeTarget}
+            refreshTrigger={resumeRefreshTrigger}
             isStarting={isStarting}
             onPlay={(target) =>
               void onPlay(

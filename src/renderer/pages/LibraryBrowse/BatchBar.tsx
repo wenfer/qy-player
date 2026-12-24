@@ -92,7 +92,7 @@ export default function BatchBar({
         </button>
 
         {playlistPickerOpen && (
-          <div className="absolute bottom-full mb-2 right-0 w-52 rounded-xl apple-glass-popover p-2 shadow-xl space-y-1 z-50">
+          <div className="absolute bottom-full mb-2 right-0 w-52 rounded-xl apple-glass-popover p-2 space-y-1 z-50">
             {playlists.map((pl) => (
               <button
                 key={pl.id}

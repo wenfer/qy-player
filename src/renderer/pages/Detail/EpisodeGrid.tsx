@@ -150,7 +150,9 @@ const EpisodeGrid = memo(function EpisodeGrid({
                   <span className="text-3xl font-bold text-muted-foreground/20 select-none">{ep.IndexNumber}</span>
                 </div>
               )}
-              <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/50 to-transparent pointer-events-none" />
+              {epPosterUrl && (
+                <div className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/80 via-black/45 to-transparent pointer-events-none" />
+              )}
               {/* 进度条：已看完显示看完标记，未看完显示比例 */}
               {pct > 0 && (
                 <div className="absolute bottom-0 left-0 right-0 h-1 bg-muted">
@@ -164,12 +166,12 @@ const EpisodeGrid = memo(function EpisodeGrid({
                 </span>
               )}
               <div className="absolute bottom-0 left-0 right-0 p-2">
-                <div className="text-xs font-medium line-clamp-2 leading-snug">
+                <div className={`text-xs font-medium line-clamp-2 leading-snug ${epPosterUrl ? 'text-white' : 'text-foreground'}`}>
                   {ep.IndexNumber !== undefined ? `${ep.IndexNumber}. ` : ''}
                   {ep.Name}
                 </div>
                 {ep.RunTimeTicks && (
-                  <div className="text-[10px] text-muted-foreground mt-0.5">{formatRuntimeTicks(ep.RunTimeTicks)}</div>
+                  <div className={`text-[10px] mt-0.5 ${epPosterUrl ? 'text-white/80' : 'text-muted-foreground'}`}>{formatRuntimeTicks(ep.RunTimeTicks)}</div>
                 )}
               </div>
               <div

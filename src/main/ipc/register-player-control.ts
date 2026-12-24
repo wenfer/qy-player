@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { ipcMain, type BrowserWindow } from 'electron';
 import { randomUUID } from 'crypto';
 import type Database from 'better-sqlite3';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
@@ -41,6 +41,7 @@ export interface RegisterPlayerControlDeps {
   episodeNavigator: EpisodeNavigator;
   skipController: SkipController;
   notifyAudioOnlyState: (active: boolean, title: string | null) => void;
+  getMainWindow?: () => BrowserWindow | null;
 }
 
 export interface PlayerControlHandlers {
@@ -63,6 +64,7 @@ export function registerPlayerControlHandlers(
     episodeNavigator,
     skipController,
     notifyAudioOnlyState,
+    getMainWindow,
   } = deps;
 
   const runQualitySwitch = async (targetPresetId: string, isFallback = false): Promise<string | null> => {
@@ -232,6 +234,21 @@ export function registerPlayerControlHandlers(
       } catch (err) {
         console.error(`[SYNC-PROGRESS] ${server.name}:`, err);
       }
+    }
+  });
+
+  playbackStateManager.setOnProgressUpdated((payload) => {
+    const win = getMainWindow?.();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(IPC_CHANNELS.PROGRESS.ON_UPDATED, {
+        mediaType: payload.mediaType,
+        mediaId: payload.mediaId,
+        position: payload.position,
+        duration: payload.duration,
+        isFinished: payload.isFinished,
+        ...(payload.serverId !== undefined ? { serverId: payload.serverId } : {}),
+        ...(payload.final !== undefined ? { final: payload.final } : {}),
+      });
     }
   });
 

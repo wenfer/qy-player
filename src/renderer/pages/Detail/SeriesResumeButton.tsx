@@ -41,16 +41,19 @@ export default function SeriesResumeButton({
   resolve,
   onPlay,
   isStarting,
+  refreshTrigger,
 }: {
   /** 取最新目标（main 侧 resolver）；focus/播放结束后会被再次调用。 */
   resolve: () => Promise<ResumeTarget | null>;
   onPlay: (target: ResumeTarget) => void;
   isStarting?: boolean;
+  refreshTrigger?: number;
 }) {
   const [target, setTarget] = useState<ResumeTarget | null>(null);
   const [loading, setLoading] = useState(true);
   const [confirmingReplay, setConfirmingReplay] = useState(false);
   const aliveRef = useRef(true);
+  const lastTriggerRef = useRef<number | undefined>(refreshTrigger);
 
   const refresh = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -78,6 +81,13 @@ export default function SeriesResumeButton({
       window.removeEventListener('focus', onFocus);
     };
   }, [refresh]);
+
+  useEffect(() => {
+    if (refreshTrigger !== undefined && refreshTrigger !== lastTriggerRef.current) {
+      lastTriggerRef.current = refreshTrigger;
+      void refresh();
+    }
+  }, [refreshTrigger, refresh]);
 
   if (loading && !target) {
     return (

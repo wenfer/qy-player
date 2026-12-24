@@ -113,7 +113,7 @@ export default function Select({
           id={listboxId}
           role="listbox"
           aria-label={ariaLabel}
-          className="absolute right-0 z-50 mt-1.5 min-w-full w-max max-h-60 overflow-y-auto p-1 rounded-xl border border-border bg-card shadow-xl"
+          className="absolute right-0 z-50 mt-1.5 min-w-full w-max max-h-60 overflow-y-auto p-1 rounded-xl border border-border bg-card shadow-md"
         >
           {options.map((opt, idx) => {
             const isSelected = opt.value === value;
@@ -128,7 +128,7 @@ export default function Select({
                   onChange(opt.value);
                   setOpen(false);
                 }}
-                className={`flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                className={`flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-md text-xs cursor-pointer transition-colors ${
                   isSelected
                     ? 'bg-primary/15 text-primary font-medium'
                     : isHighlighted

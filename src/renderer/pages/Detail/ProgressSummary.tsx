@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { History } from 'lucide-react';
 
 /**
@@ -12,6 +12,7 @@ export interface ProgressSummaryProps {
   mediaId: string;
   /** Total duration in seconds when known (for the percentage). */
   durationHint?: number;
+  refreshTrigger?: number;
 }
 
 interface ProgressPayload {
@@ -30,12 +31,17 @@ function formatClock(seconds: number): string {
   return `${s}秒`;
 }
 
-export default function ProgressSummary({ mediaType, mediaId, durationHint }: ProgressSummaryProps) {
+export default function ProgressSummary({ mediaType, mediaId, durationHint, refreshTrigger }: ProgressSummaryProps) {
   const [progress, setProgress] = useState<ProgressPayload | null>(null);
+  const lastMediaKeyRef = useRef<string>('');
 
   useEffect(() => {
     let cancelled = false;
-    setProgress(null);
+    const key = `${mediaType}:${mediaId}`;
+    if (lastMediaKeyRef.current !== key) {
+      lastMediaKeyRef.current = key;
+      setProgress(null);
+    }
     if (!mediaType || !mediaId) return undefined;
     window.electronAPI
       .getProgress(mediaType, mediaId)
@@ -49,7 +55,7 @@ export default function ProgressSummary({ mediaType, mediaId, durationHint }: Pr
     return () => {
       cancelled = true;
     };
-  }, [mediaType, mediaId]);
+  }, [mediaType, mediaId, refreshTrigger]);
 
   if (!progress || progress.position <= 5) return null;
 

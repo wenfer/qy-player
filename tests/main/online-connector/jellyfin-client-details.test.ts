@@ -146,4 +146,98 @@ describe('JellyfinClient / EmbyClient getItemDetails validation & fallback', () 
       params: { UserId: 'u-1', ParentId: 'lib-1' },
     });
   });
+
+  it('uses /Shows/{seriesId}/Seasons for Season queries and falls back to /Users/{userId}/Items', async () => {
+    const client = new JellyfinClient('http://jf.local:8096', 'tok-1', 'u-1');
+    const err404 = Object.assign(new Error('Not Found'), { response: { status: 404 } });
+
+    getMock.mockResolvedValueOnce({
+      data: { Items: [{ Id: 's-1', Name: '第 1 季', IndexNumber: 1, SeriesId: 'series-1' }] },
+    });
+    const seasons = await client.getItems('series-1', { includeItemTypes: 'Season', recursive: true });
+    expect(seasons).toHaveLength(1);
+    expect(getMock).toHaveBeenNthCalledWith(
+      1,
+      '/Shows/series-1/Seasons',
+      expect.objectContaining({ params: expect.objectContaining({ UserId: 'u-1' }) })
+    );
+
+    getMock
+      .mockRejectedValueOnce(err404)
+      .mockResolvedValueOnce({ data: { Items: [{ Id: 's-2', Name: '第 2 季', IndexNumber: 2 }] } });
+    const fallbackSeasons = await client.getItems('series-2', { includeItemTypes: 'Season', recursive: true });
+    expect(fallbackSeasons).toHaveLength(1);
+    expect(getMock).toHaveBeenNthCalledWith(
+      2,
+      '/Shows/series-2/Seasons',
+      expect.any(Object)
+    );
+    expect(getMock).toHaveBeenNthCalledWith(
+      3,
+      '/Users/u-1/Items',
+      expect.objectContaining({
+        params: expect.objectContaining({ ParentId: 'series-2', IncludeItemTypes: 'Season' }),
+      })
+    );
+  });
+
+  it('uses /Shows/{seriesId}/Episodes with multi-level fallback and strips helper fields from /Users/{userId}/Items', async () => {
+    const client = new JellyfinClient('http://jf.local:8096', 'tok-1', 'u-1');
+
+    getMock.mockResolvedValueOnce({
+      data: { Items: [{ Id: 'ep-1', Name: '第 1 集', IndexNumber: 1, ParentIndexNumber: 1 }] },
+    });
+    const directEps = await client.getItems('season-1', {
+      includeItemTypes: 'Episode',
+      recursive: true,
+      seriesId: 'series-1',
+      seasonId: 'season-1',
+      seasonNumber: 1,
+    });
+    expect(directEps).toHaveLength(1);
+    expect(getMock).toHaveBeenNthCalledWith(
+      1,
+      '/Shows/series-1/Episodes',
+      expect.objectContaining({
+        params: expect.objectContaining({ UserId: 'u-1', SeasonId: 'season-1' }),
+      })
+    );
+
+    // When /Shows/.../Episodes?SeasonId=... and /Users/.../Items return empty, filter full /Shows/.../Episodes
+    getMock
+      .mockResolvedValueOnce({ data: { Items: [] } })
+      .mockResolvedValueOnce({ data: { Items: [] } })
+      .mockResolvedValueOnce({
+        data: {
+          Items: [
+            { Id: 'ep-1', Name: 'S1E1', IndexNumber: 1, ParentIndexNumber: 1, SeasonId: 'season-1' },
+            { Id: 'ep-2', Name: 'S2E1', IndexNumber: 1, ParentIndexNumber: 2, SeasonId: 'season-2' },
+          ],
+        },
+      });
+    const filteredEps = await client.getItems('season-1', {
+      includeItemTypes: 'Episode',
+      recursive: true,
+      seriesId: 'series-1',
+      seasonId: 'season-1',
+      seasonNumber: 1,
+    });
+    expect(filteredEps.map((e) => e.Id)).toEqual(['ep-1']);
+    const fallbackUsersParams = getMock.mock.calls[2][1]?.params;
+    expect(fallbackUsersParams.seriesId).toBeUndefined();
+    expect(fallbackUsersParams.seasonId).toBeUndefined();
+    expect(fallbackUsersParams.seasonNumber).toBeUndefined();
+  });
+
+  it('prefixes /emby on EmbyClient Shows endpoints', async () => {
+    const client = new EmbyClient('http://emby.local:8096', 'tok-1', 'u-1');
+    getMock.mockResolvedValueOnce({ data: { Items: [] } });
+    await client.getEpisodes('series-9', { seasonId: 'season-9' });
+    expect(getMock).toHaveBeenCalledWith(
+      '/emby/Shows/series-9/Episodes',
+      expect.objectContaining({
+        params: expect.objectContaining({ UserId: 'u-1', SeasonId: 'season-9' }),
+      })
+    );
+  });
 });

@@ -42,6 +42,8 @@ export interface JellyfinItem {
   Id: string;
   Name: string;
   Type: string;
+  SeriesId?: string;
+  SeasonId?: string;
   SeriesName?: string;
   SeasonName?: string;
   IndexNumber?: number;
@@ -222,7 +224,53 @@ export class JellyfinClient {
     return response.data.Items || [];
   }
 
-  async getItems(
+  private static extractItems(data: unknown): JellyfinItem[] {
+    if (Array.isArray(data)) return data as JellyfinItem[];
+    const items = (data as { Items?: unknown } | null | undefined)?.Items;
+    return Array.isArray(items) ? (items as JellyfinItem[]) : [];
+  }
+
+  private static isAuthError(err: unknown): boolean {
+    const status = (err as { response?: { status?: number } })?.response?.status;
+    return status === 401 || status === 403;
+  }
+
+  async getSeasons(seriesId: string): Promise<JellyfinItem[]> {
+    const response = await this.client.get(
+      `${this.apiPrefix}/Shows/${encodeURIComponent(seriesId)}/Seasons`,
+      {
+        params: {
+          UserId: this.userId,
+          Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Overview,DateCreated',
+          ImageTypeLimit: 1,
+          EnableImageTypes: 'Primary,Backdrop,Thumb',
+        },
+      }
+    );
+    return JellyfinClient.extractItems(response.data);
+  }
+
+  async getEpisodes(
+    seriesId: string,
+    options?: { seasonId?: string; limit?: number; startIndex?: number }
+  ): Promise<JellyfinItem[]> {
+    const params: Record<string, unknown> = {
+      UserId: this.userId,
+      Fields: 'PrimaryImageAspectRatio,BasicSyncInfo,Path,MediaSources,DateCreated,Overview',
+      ImageTypeLimit: 1,
+      EnableImageTypes: 'Primary,Backdrop,Thumb',
+      ...(options?.seasonId ? { SeasonId: options.seasonId } : {}),
+      ...(options?.limit !== undefined ? { Limit: options.limit } : {}),
+      ...(options?.startIndex !== undefined ? { StartIndex: options.startIndex } : {}),
+    };
+    const response = await this.client.get(
+      `${this.apiPrefix}/Shows/${encodeURIComponent(seriesId)}/Episodes`,
+      { params }
+    );
+    return JellyfinClient.extractItems(response.data);
+  }
+
+  private async queryUsersItems(
     parentId?: string,
     options?: {
       includeItemTypes?: string;
@@ -280,7 +328,108 @@ export class JellyfinClient {
       params.ParentId = parentId;
     }
     const response = await this.client.get(`${this.apiPrefix}/Users/${this.userId}/Items`, { params });
-    return response.data.Items || [];
+    return JellyfinClient.extractItems(response.data);
+  }
+
+  async getItems(
+    parentId?: string,
+    options?: {
+      includeItemTypes?: string;
+      recursive?: boolean;
+      sortBy?: string;
+      sortOrder?: string;
+      limit?: number;
+      startIndex?: number;
+      searchTerm?: string;
+      genres?: string;
+      filters?: string;
+      minPremiereDate?: string;
+      maxPremiereDate?: string;
+      minCommunityRating?: number;
+      personIds?: string;
+      seriesId?: string;
+      seasonId?: string;
+      seasonNumber?: number;
+    }
+  ): Promise<JellyfinItem[]> {
+    const includeItemTypes = options?.includeItemTypes;
+
+    if (includeItemTypes === 'Season' && parentId) {
+      try {
+        const seasons = await this.getSeasons(parentId);
+        if (seasons.length > 0) return seasons;
+      } catch (err) {
+        if (JellyfinClient.isAuthError(err)) throw err;
+      }
+      return this.queryUsersItems(parentId, options);
+    }
+
+    if (includeItemTypes === 'Episode' && options?.seriesId) {
+      const { seriesId, seasonId, seasonNumber, limit, startIndex } = options;
+      try {
+        const episodes = await this.getEpisodes(seriesId, { seasonId, limit, startIndex });
+        if (episodes.length > 0) return episodes;
+      } catch (err) {
+        if (JellyfinClient.isAuthError(err)) throw err;
+      }
+
+      if (seasonId) {
+        if (parentId) {
+          try {
+            const byParent = await this.queryUsersItems(parentId, {
+              ...options,
+              recursive: options.recursive ?? true,
+              sortBy: options.sortBy ?? 'ParentIndexNumber,IndexNumber,SortName',
+              sortOrder: options.sortOrder ?? 'Ascending',
+            });
+            if (byParent.length > 0) return byParent;
+          } catch (err) {
+            if (JellyfinClient.isAuthError(err)) throw err;
+          }
+        }
+        try {
+          const allEpisodes = await this.getEpisodes(seriesId);
+          return allEpisodes.filter(
+            (ep) =>
+              ep.SeasonId === seasonId ||
+              (seasonNumber !== undefined && ep.ParentIndexNumber === seasonNumber)
+          );
+        } catch (err) {
+          if (JellyfinClient.isAuthError(err)) throw err;
+          return [];
+        }
+      }
+
+      return this.queryUsersItems(parentId || seriesId, {
+        ...options,
+        recursive: options.recursive ?? true,
+      });
+    }
+
+    if (includeItemTypes === 'Episode' && parentId) {
+      let primaryErr: unknown = null;
+      try {
+        const items = await this.queryUsersItems(parentId, options);
+        if (items.length > 0) return items;
+      } catch (err) {
+        if (JellyfinClient.isAuthError(err)) throw err;
+        primaryErr = err;
+      }
+      try {
+        const fallback = await this.getEpisodes(parentId, {
+          limit: options?.limit,
+          startIndex: options?.startIndex,
+        });
+        if (fallback.length > 0) return fallback;
+      } catch (err) {
+        if (JellyfinClient.isAuthError(err)) throw err;
+        if (primaryErr) throw primaryErr;
+      }
+      if (primaryErr) throw primaryErr;
+      return [];
+    }
+
+    return this.queryUsersItems(parentId, options);
   }
 
   private static extractGenreNames(rawGenres: unknown): string[] {

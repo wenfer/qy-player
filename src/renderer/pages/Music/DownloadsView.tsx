@@ -215,7 +215,7 @@ export default function DownloadsView() {
                 <div className="space-y-1">
                   <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden">
                     <div
-                      className={`h-full transition-all duration-300 ${
+                      className={`h-full transition-[width] duration-200 ${
                         isCompleted
                           ? 'bg-emerald-500'
                           : isFailed

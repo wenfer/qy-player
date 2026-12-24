@@ -498,6 +498,32 @@ const electronAPI = {
   // Progress
   getProgress: (mediaType: string, mediaId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.PROGRESS.GET, mediaType, mediaId),
+  onProgressUpdated: (
+    callback: (payload: {
+      mediaType: string;
+      mediaId: string;
+      position: number;
+      duration?: number;
+      isFinished: boolean;
+      serverId?: number;
+      final?: boolean;
+    }) => void
+  ) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: {
+        mediaType: string;
+        mediaId: string;
+        position: number;
+        duration?: number;
+        isFinished: boolean;
+        serverId?: number;
+        final?: boolean;
+      }
+    ) => callback(payload);
+    ipcRenderer.on(IPC_CHANNELS.PROGRESS.ON_UPDATED, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.PROGRESS.ON_UPDATED, listener);
+  },
 
   // Favorites
   listFavorites: (): Promise<ActionResult<FavoriteItem[]>> =>

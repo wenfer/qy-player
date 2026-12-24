@@ -181,4 +181,186 @@ describe('QYP4-007: Detail enhancements (sort/list toggle, actor filmography, Bo
     expect(screen.getByText('第二季第一集')).toBeTruthy();
     expect(screen.queryByText('第一季第一集')).toBeNull();
   });
+
+  it('falls back to full series episodes when Season list is empty', async () => {
+    getItemDetails.mockResolvedValue({
+      Id: 'series-flat',
+      Name: '平铺剧集',
+      Type: 'Series',
+      ProductionYear: 2025,
+    });
+    getItems.mockImplementation(async (parentId: string, options?: Record<string, unknown>) => {
+      if (parentId === 'series-flat' && options?.includeItemTypes === 'Season') {
+        return [];
+      }
+      if (parentId === 'series-flat' && options?.includeItemTypes === 'Episode') {
+        return [
+          { Id: 'ep-f1', Name: '第一集', IndexNumber: 1 },
+          { Id: 'ep-f2', Name: '第二集', IndexNumber: 2 },
+        ];
+      }
+      return [];
+    });
+    getSimilarItems.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter initialEntries={['/detail/emby/1/series-flat']}>
+        <Routes>
+          <Route path="/detail/:type/:serverId/:id" element={<Detail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('平铺剧集')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '播放第 1 集 第一集' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '播放第 2 集 第二集' })).toBeTruthy();
+  });
+
+  it('falls back to series-level episodes when per-season query returns empty', async () => {
+    getItemDetails.mockResolvedValue({
+      Id: 'series-fb',
+      Name: '回退分季剧',
+      Type: 'Series',
+      ProductionYear: 2025,
+    });
+    getItems.mockImplementation(async (parentId: string, options?: Record<string, unknown>) => {
+      if (parentId === 'series-fb' && options?.includeItemTypes === 'Season') {
+        return [
+          { Id: 'season-1', Name: '第 1 季', IndexNumber: 1, SeriesId: 'series-fb' },
+          { Id: 'season-2', Name: '第 2 季', IndexNumber: 2, SeriesId: 'series-fb' },
+        ];
+      }
+      if (parentId === 'season-1') {
+        return [];
+      }
+      if (parentId === 'series-fb' && options?.includeItemTypes === 'Episode') {
+        return [
+          { Id: 'ep-s1', Name: '第一季首集', IndexNumber: 1, ParentIndexNumber: 1 },
+          { Id: 'ep-s2', Name: '第二季首集', IndexNumber: 1, ParentIndexNumber: 2 },
+        ];
+      }
+      return [];
+    });
+    getSimilarItems.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter initialEntries={['/detail/jellyfin/1/series-fb']}>
+        <Routes>
+          <Route path="/detail/:type/:serverId/:id" element={<Detail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('回退分季剧')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '播放第 1 集 第一季首集' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '播放第 1 集 第二季首集' })).toBeNull();
+  });
+
+  it('refreshes episode progress & resume button immediately on progress:on-updated even if server returns stale UserData', async () => {
+    let progressListener: ((payload: {
+      mediaType: string;
+      mediaId: string;
+      position: number;
+      duration?: number;
+      isFinished: boolean;
+      serverId?: number;
+      final?: boolean;
+    }) => void) | null = null;
+
+    const resolveSeriesResumeOfType = vi.fn(async (eps: Array<{ itemId: string; progress?: { isFinished?: boolean } }>) => {
+      const ep1 = eps.find((e) => e.itemId === 'ep-1');
+      if (ep1?.progress?.isFinished) {
+        return {
+          ok: true,
+          data: {
+            itemId: 'ep-2',
+            seasonNumber: 1,
+            episodeNumber: 2,
+            position: 0,
+            reason: 'next-episode',
+          },
+        };
+      }
+      return {
+        ok: true,
+        data: {
+          itemId: 'ep-1',
+          seasonNumber: 1,
+          episodeNumber: 1,
+          position: 0,
+          reason: 'start',
+        },
+      };
+    });
+
+    vi.stubGlobal('electronAPI', {
+      getItemDetails,
+      getItems,
+      getSimilarItems,
+      getCatalogItem,
+      getSettings: vi.fn(async () => null),
+      getProgress: vi.fn(async () => null),
+      onProgressUpdated: vi.fn((cb: NonNullable<typeof progressListener>) => {
+        progressListener = cb;
+        return () => {
+          progressListener = null;
+        };
+      }),
+      isFavorite: vi.fn(async () => ({ ok: true, data: { isFavorite: false } })),
+      toggleFavorite: vi.fn(async () => ({ ok: true, data: { isFavorite: true } })),
+      onPlayerStateChange: vi.fn(() => () => undefined),
+      resolveSeriesResumeOfType,
+      probeItem: vi.fn(async () => ({ ok: true, data: { status: 'unsupported' } })),
+      setEpisodeNav: vi.fn(async () => undefined),
+      listSources: vi.fn(async () => []),
+      listFavorites: vi.fn(async () => ({ ok: true, data: [] })),
+      listVideoPlaylists: vi.fn(async () => ({ ok: true, data: [] })),
+    });
+
+    getItemDetails.mockResolvedValue({
+      Id: 'series-prog',
+      Name: '进度刷新测试剧',
+      Type: 'Series',
+      ProductionYear: 2026,
+    });
+    // Server keeps returning stale Played=false to test optimistic/merge guard
+    getItems.mockImplementation(async (parentId: string, options?: Record<string, unknown>) => {
+      if (parentId === 'series-prog' && options?.includeItemTypes === 'Season') {
+        return [{ Id: 'season-1', Name: '第 1 季', IndexNumber: 1, SeriesId: 'series-prog' }];
+      }
+      if (parentId === 'season-1' || (parentId === 'series-prog' && options?.includeItemTypes === 'Episode')) {
+        return [
+          { Id: 'ep-1', Name: '第1集', IndexNumber: 1, ParentIndexNumber: 1, RunTimeTicks: 24_000_000_000 },
+          { Id: 'ep-2', Name: '第2集', IndexNumber: 2, ParentIndexNumber: 1, RunTimeTicks: 24_000_000_000 },
+        ];
+      }
+      return [];
+    });
+    getSimilarItems.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter initialEntries={['/detail/jellyfin/1/series-prog']}>
+        <Routes>
+          <Route path="/detail/:type/:serverId/:id" element={<Detail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('button', { name: /播放第一集 S01E01/ })).toBeTruthy();
+    expect(screen.queryByText('已看完')).toBeNull();
+    expect(progressListener).toBeTruthy();
+
+    progressListener!({
+      mediaType: 'jellyfin',
+      mediaId: 'ep-1',
+      position: 2400,
+      duration: 2400,
+      isFinished: true,
+      serverId: 1,
+      final: true,
+    });
+
+    expect(await screen.findByText('已看完')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /播放下一集 S01E02/ })).toBeTruthy();
+  });
 });

@@ -173,7 +173,7 @@ export default function GlobalSearchModal() {
         role="dialog"
         aria-modal="true"
         aria-label="全局跨源搜索"
-        className="w-full max-w-3xl max-h-[80vh] flex flex-col bg-card border border-border rounded-xl shadow-2xl overflow-hidden text-foreground"
+        className="w-full max-w-3xl max-h-[80vh] flex flex-col bg-card border border-border rounded-xl shadow-lg overflow-hidden text-foreground"
       >
         <form
           onSubmit={(e) => {

@@ -348,7 +348,7 @@ export default function DownloadsPage() {
 
                 <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
                   <div
-                    className={`h-full transition-all ${
+                    className={`h-full transition-[width] duration-200 ${
                       item.status === 'failed'
                         ? 'bg-destructive'
                         : item.status === 'completed'

@@ -138,7 +138,7 @@ export default function ImmersiveMusicView({ onClose }: ImmersiveMusicViewProps)
               style={{
                 animation: shouldSpin ? 'spin 12s linear infinite' : 'none',
               }}
-              className="w-56 h-56 sm:w-64 sm:h-64 rounded-full bg-zinc-900 border-[14px] border-zinc-800 shadow-2xl flex items-center justify-center overflow-hidden relative"
+              className="w-56 h-56 sm:w-64 sm:h-64 rounded-full bg-zinc-900 border-[14px] border-zinc-800 shadow-lg flex items-center justify-center overflow-hidden relative"
             >
               <div className="w-28 h-28 rounded-full overflow-hidden border-2 border-zinc-700 bg-zinc-800 flex items-center justify-center">
                 {activeCover && !coverBroken ? (

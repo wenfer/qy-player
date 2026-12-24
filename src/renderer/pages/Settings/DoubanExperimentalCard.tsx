@@ -78,7 +78,7 @@ export default function DoubanExperimentalCard() {
         <div>
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium">豆瓣评分与短评联动</span>
-            <span className="px-1.5 py-0.5 text-[10px] rounded bg-amber-500/15 text-amber-500 border border-amber-500/30 font-medium">
+            <span className="px-1.5 py-0.5 text-[10px] rounded bg-secondary text-muted-foreground border border-border font-medium">
               实验性 · 默认关闭
             </span>
           </div>

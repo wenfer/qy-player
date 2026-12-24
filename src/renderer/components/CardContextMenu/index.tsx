@@ -67,7 +67,7 @@ export default function CardContextMenu({
       tabIndex={-1}
       aria-label={`${title} 操作菜单`}
       style={{ left, top }}
-      className="fixed z-[60] w-52 rounded-xl apple-glass-popover p-1.5 text-xs text-foreground shadow-xl focus:outline-none"
+      className="fixed z-[60] w-52 rounded-xl apple-glass-popover p-1.5 text-xs text-foreground focus:outline-none"
     >
       <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground truncate border-b border-border mb-1">
         {title}
@@ -80,7 +80,7 @@ export default function CardContextMenu({
           onPlayNow();
           onClose();
         }}
-        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-accent text-left focus-ring"
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-accent text-left focus-ring"
       >
         <Play size={13} />
         <span>立即播放</span>
@@ -93,7 +93,7 @@ export default function CardContextMenu({
           onPlayFromStart();
           onClose();
         }}
-        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-accent text-left focus-ring"
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-accent text-left focus-ring"
       >
         <RotateCcw size={13} />
         <span>从头播放</span>
@@ -106,7 +106,7 @@ export default function CardContextMenu({
           onTogglePlayed();
           onClose();
         }}
-        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-accent text-left focus-ring"
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-accent text-left focus-ring"
       >
         {isPlayed ? <Circle size={13} /> : <CheckCircle2 size={13} />}
         <span>{isPlayed ? '标记为未看' : '标记为已看'}</span>
@@ -119,7 +119,7 @@ export default function CardContextMenu({
           onToggleFavorite();
           onClose();
         }}
-        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-accent text-left focus-ring"
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-accent text-left focus-ring"
       >
         <Heart size={13} className={isFavorite ? 'fill-rose-500 text-rose-500' : ''} />
         <span>{isFavorite ? '取消收藏' : '加入收藏'}</span>
@@ -130,7 +130,7 @@ export default function CardContextMenu({
         role="menuitem"
         aria-expanded={showPlaylistSub}
         onClick={() => setShowPlaylistSub((v) => !v)}
-        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-accent text-left focus-ring"
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-accent text-left focus-ring"
       >
         <ListPlus size={13} />
         <span>加入影视片单</span>
@@ -189,7 +189,7 @@ export default function CardContextMenu({
           onClearProgress();
           onClose();
         }}
-        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-destructive/10 text-destructive text-left focus-ring"
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-destructive/10 text-destructive text-left focus-ring"
       >
         <Eraser size={13} />
         <span>清除播放进度</span>

@@ -64,12 +64,12 @@ export default function ShortcutCheatsheetModal() {
         role="dialog"
         aria-modal="true"
         aria-label="快捷键速查表"
-        className="w-full max-w-2xl max-h-[82vh] flex flex-col bg-card border border-border rounded-xl shadow-2xl overflow-hidden text-foreground"
+        className="w-full max-w-2xl max-h-[82vh] flex flex-col bg-card border border-border rounded-xl shadow-lg overflow-hidden text-foreground"
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
           <div className="flex items-center gap-2">
             <Keyboard size={16} className="text-primary" />
-            <h2 className="text-sm font-semibold">快捷键速查表（按 ? 开关）</h2>
+            <h2 className="text-base font-semibold">快捷键速查表（按 ? 开关）</h2>
           </div>
           <button
             type="button"
@@ -83,7 +83,7 @@ export default function ShortcutCheatsheetModal() {
         <div className="p-4 overflow-y-auto space-y-5 text-xs">
           {groups.map((grp) => (
             <div key={grp}>
-              <h3 className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+              <h3 className="text-xs font-semibold text-muted-foreground mb-2">
                 {grp}
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">

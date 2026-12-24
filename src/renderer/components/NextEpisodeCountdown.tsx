@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, Play, X } from 'lucide-react';
+import { Loader2, Play } from 'lucide-react';
 import { useAutoNextStore, type NextEpisodeChoice } from '../stores/auto-next-store';
 
 /**
@@ -136,15 +136,6 @@ export default function NextEpisodeCountdown({ onPlayNext }: { onPlayNext: (choi
         <span className="text-sm font-medium">
           {busy ? '正在切换下一集…' : `${secondsLeft} 秒后播放下一集`}
         </span>
-        <button
-          type="button"
-          onClick={cancel}
-          disabled={busy}
-          className="ml-auto p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground focus-ring disabled:opacity-50"
-          aria-label="取消自动播放"
-        >
-          <X size={15} />
-        </button>
       </div>
       <div className="h-1 w-full bg-muted rounded-full overflow-hidden" role="progressbar" aria-valuenow={secondsLeft} aria-valuemax={totalSeconds}>
         <div
@@ -160,7 +151,6 @@ export default function NextEpisodeCountdown({ onPlayNext }: { onPlayNext: (choi
       >
         取消自动播放
       </button>
-      <p className="text-[10px] text-muted-foreground mt-2">仅在完整播完一集后触发；可在设置中关闭。</p>
     </div>
   );
 }

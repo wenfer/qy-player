@@ -78,12 +78,16 @@ export default function CatalogDetailView({
   const [catEpisodeView, setCatEpisodeView] = useState<'grid' | 'list'>('grid');
   const [isFavorite, setIsFavorite] = useState(false);
   const editButtonRef = useRef<HTMLButtonElement>(null);
+  const hasLaunchedPlaybackRef = useRef(false);
+  const lastRefreshAtRef = useRef(0);
 
   const favTargetId = makeFavoriteTargetId('catalog', sourceId, itemId);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const result = (await window.electronAPI.getCatalogItem(sourceId, itemId)) as {
         ok: boolean;
@@ -91,15 +95,21 @@ export default function CatalogDetailView({
         error?: { code: string; message: string };
       };
       if (!result.ok || !result.data) {
-        setError(result.error?.message ?? '条目不存在');
-        setDetail(null);
+        if (!silent) {
+          setError(result.error?.message ?? '条目不存在');
+          setDetail(null);
+        }
       } else {
         setDetail(result.data);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '未知错误');
+      if (!silent) {
+        setError(err instanceof Error ? err.message : '未知错误');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [sourceId, itemId]);
 
@@ -150,6 +160,7 @@ export default function CatalogDetailView({
   );
 
   useEffect(() => {
+    hasLaunchedPlaybackRef.current = false;
     void load();
   }, [load]);
 
@@ -196,6 +207,32 @@ export default function CatalogDetailView({
     };
   }, [detail, sourceId, setAutoNextProvider]);
 
+  useEffect(() => {
+    const triggerRefresh = () => {
+      lastRefreshAtRef.current = Date.now();
+      void load(true);
+    };
+    const unsubProgress = window.electronAPI?.onProgressUpdated?.((payload) => {
+      if (
+        payload.mediaType === 'local' ||
+        payload.mediaType === 'webdav' ||
+        payload.mediaType === 'catalog'
+      ) {
+        triggerRefresh();
+      }
+    });
+    const onFocus = () => {
+      if (!hasLaunchedPlaybackRef.current) return;
+      if (Date.now() - lastRefreshAtRef.current < 400) return;
+      triggerRefresh();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      unsubProgress?.();
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [load]);
+
   const playItem = useCallback(
     async (targetId: number, startPosition?: number) => {
       setPlaying(true);
@@ -220,6 +257,7 @@ export default function CatalogDetailView({
           resolved.mediaContext,
           resolved.streamSessionId
         );
+        hasLaunchedPlaybackRef.current = true;
         if (resolved.mediaContext.seriesName || resolved.mediaContext.episodeNumber !== undefined) {
           void syncEpisodeNav({
             mediaType: resolved.mediaContext.mediaType,

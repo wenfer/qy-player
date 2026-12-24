@@ -4,11 +4,21 @@ import { useToastStore } from '../../stores/toast-store';
 import { resolveItemPrimaryImage } from '../../utils/server-images';
 import EpisodeGrid from './EpisodeGrid';
 
-interface Season {
+export interface SeasonItem {
   Id: string;
-  Name: string;
-  IndexNumber: number;
-  SeriesId: string;
+  Name?: string;
+  IndexNumber?: number;
+  SeriesId?: string;
+}
+
+function formatSeasonLabel(season: SeasonItem): string {
+  if (season.IndexNumber === 0) {
+    return season.Name?.trim() || '特别篇';
+  }
+  if (typeof season.IndexNumber === 'number' && Number.isFinite(season.IndexNumber)) {
+    return `第 ${season.IndexNumber} 季`;
+  }
+  return season.Name?.trim() || '分集';
 }
 
 export interface EpisodeItem {
@@ -16,6 +26,7 @@ export interface EpisodeItem {
   Name: string;
   IndexNumber?: number;
   ParentIndexNumber?: number;
+  SeasonId?: string;
   Overview?: string;
   ImageTags?: { Primary?: string; Thumb?: string };
   PrimaryImageItemId?: string;
@@ -40,14 +51,16 @@ export interface DetailSeasonsSectionProps {
   seriesId: string;
   seriesName: string;
   itemType: string;
-  seasons: Season[];
+  seasons: SeasonItem[];
   episodes: EpisodeItem[];
-  selectedSeason: number;
+  selectedSeasonId: string | null;
+  selectedSeasonNumber?: number;
+  episodesLoading?: boolean;
   episodeSortOrder: 'asc' | 'desc';
   onToggleSortOrder: () => void;
   episodeViewMode: 'grid' | 'list';
   onToggleViewMode: () => void;
-  onSeasonChange: (seasonNum: number, seasonId: string) => void;
+  onSeasonChange: (seasonId: string, seasonNumber?: number) => void;
   serverType: string;
   serverId: number;
   getImageUrl: (itemId: string, imageType: string, tag?: string) => string | undefined;
@@ -64,7 +77,9 @@ export default function DetailSeasonsSection({
   itemType,
   seasons,
   episodes,
-  selectedSeason,
+  selectedSeasonId,
+  selectedSeasonNumber,
+  episodesLoading = false,
   episodeSortOrder,
   onToggleSortOrder,
   episodeViewMode,
@@ -80,10 +95,13 @@ export default function DetailSeasonsSection({
   onNavigateItem,
 }: DetailSeasonsSectionProps) {
   const addToast = useToastStore((s) => s.addToast);
+  const showSeasonsBlock =
+    (itemType === 'Series' || seasons.length > 0 || episodes.length > 0) &&
+    (seasons.length > 0 || episodes.length > 0 || Boolean(episodesLoading));
 
   return (
     <>
-      {itemType === 'Series' && seasons.length > 0 && (
+      {showSeasonsBlock && (
         <div className="mt-8">
           <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
             <h2 className="text-base font-semibold text-foreground">季与集</h2>
@@ -120,7 +138,7 @@ export default function DetailSeasonsSection({
                         title: ep.Name,
                         seriesId,
                         seriesName,
-                        seasonNumber: ep.ParentIndexNumber ?? selectedSeason,
+                        seasonNumber: ep.ParentIndexNumber ?? selectedSeasonNumber,
                         episodeNumber: ep.IndexNumber,
                       }))
                     )) as { ok?: boolean; data?: { enqueued?: unknown[]; skipped?: number }; error?: { message: string } };
@@ -141,30 +159,38 @@ export default function DetailSeasonsSection({
               )}
             </div>
           </div>
-          <div className="flex flex-wrap gap-2 mb-4">
-            {seasons.map((season) => (
-              <button
-                key={season.Id}
-                onClick={() => onSeasonChange(season.IndexNumber, season.Id)}
-                className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors focus-ring shadow-xs ${
-                  selectedSeason === season.IndexNumber
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-card border border-border hover:border-primary/40 text-foreground/90 hover:text-foreground hover:bg-accent'
-                }`}
-              >
-                第 {season.IndexNumber} 季
-              </button>
-            ))}
-          </div>
+          {seasons.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-4">
+              {seasons.map((season) => (
+                <button
+                  key={season.Id}
+                  onClick={() => onSeasonChange(season.Id, season.IndexNumber)}
+                  className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors focus-ring shadow-xs ${
+                    selectedSeasonId === season.Id
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-card border border-border hover:border-primary/40 text-foreground/90 hover:text-foreground hover:bg-accent'
+                  }`}
+                >
+                  {formatSeasonLabel(season)}
+                </button>
+              ))}
+            </div>
+          )}
 
-          <EpisodeGrid
-            episodes={episodeSortOrder === 'desc' ? [...episodes].reverse() : episodes}
-            viewMode={episodeViewMode}
-            getImageUrl={getImageUrl}
-            startingId={startingTargetId}
-            onPlay={(ep) => onPlayEpisode(ep)}
-            onPlayFromStart={(ep) => onPlayEpisode(ep, 0)}
-          />
+          {episodesLoading && episodes.length === 0 ? (
+            <p className="text-xs text-muted-foreground py-4">加载分集中…</p>
+          ) : episodes.length === 0 ? (
+            <p className="text-xs text-muted-foreground py-4">本季暂无分集</p>
+          ) : (
+            <EpisodeGrid
+              episodes={episodeSortOrder === 'desc' ? [...episodes].reverse() : episodes}
+              viewMode={episodeViewMode}
+              getImageUrl={getImageUrl}
+              startingId={startingTargetId}
+              onPlay={(ep) => onPlayEpisode(ep)}
+              onPlayFromStart={(ep) => onPlayEpisode(ep, 0)}
+            />
+          )}
         </div>
       )}
 
@@ -191,7 +217,6 @@ export default function DetailSeasonsSection({
                     rating={child.CommunityRating}
                     imageUrl={imgUrl}
                     onClick={() => onNavigateItem(child.Id)}
-                    onPlay={() => onNavigateItem(child.Id)}
                   />
                 );
               })}
@@ -217,7 +242,6 @@ export default function DetailSeasonsSection({
                   rating={sim.CommunityRating}
                   imageUrl={imgUrl}
                   onClick={() => onNavigateItem(sim.Id)}
-                  onPlay={() => onNavigateItem(sim.Id)}
                 />
               );
             })}

@@ -348,6 +348,7 @@ export function registerIpcHandlers(
     episodeNavigator,
     skipController,
     notifyAudioOnlyState: playback.notifyAudioOnlyState,
+    getMainWindow,
   });
 
   registerMpvMenuHandlers({

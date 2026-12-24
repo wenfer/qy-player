@@ -98,7 +98,7 @@ export default function AddToPlaylistModal({ track, onClose }: AddToPlaylistModa
         role="dialog"
         aria-modal="true"
         aria-label="加入歌单"
-        className="bg-card border border-border rounded-2xl w-full max-w-xs p-4 shadow-2xl space-y-3"
+        className="bg-card border border-border rounded-xl w-full max-w-xs p-4 shadow-lg space-y-3"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-2">

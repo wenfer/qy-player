@@ -158,6 +158,7 @@ export const IPC_CHANNELS = {
   },
   PROGRESS: {
     GET: 'progress:get',
+    ON_UPDATED: 'progress:on-updated',
   },
   SETTINGS: {
     GET: 'settings:get',

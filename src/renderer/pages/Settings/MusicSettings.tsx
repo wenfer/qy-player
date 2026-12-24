@@ -622,7 +622,7 @@ export default function MusicSettings() {
                   <div className="flex items-center gap-1.5">
                     {onlineStore.sourceStatus?.inited ? (
                       <>
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
                         <span className="text-emerald-500 font-medium">正常运行</span>
                       </>
                     ) : onlineStore.sourceStatus?.error ? (

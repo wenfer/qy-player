@@ -40,6 +40,7 @@ export class PlaybackStateManager {
   private currentPlaySessionId: string | null = null;
   private currentServerId: number | null = null;
   private onProgressSaved?: (payload: ProgressSyncPayload) => void | Promise<void>;
+  private onProgressUpdated?: (payload: ProgressSyncPayload) => void;
   private onTraktScrobble?: (
     action: 'start' | 'pause' | 'stop',
     snapshot: {
@@ -137,6 +138,10 @@ export class PlaybackStateManager {
 
   setOnProgressSaved(callback: (payload: ProgressSyncPayload) => void | Promise<void>): void {
     this.onProgressSaved = callback;
+  }
+
+  setOnProgressUpdated(callback: (payload: ProgressSyncPayload) => void): void {
+    this.onProgressUpdated = callback;
   }
 
   setOnTraktScrobble(callback: typeof this.onTraktScrobble): void {
@@ -333,6 +338,21 @@ export class PlaybackStateManager {
       }
     }
 
+    const shouldNotifyRenderer = !music && (final || isFinished);
+    const notifyPayload: ProgressSyncPayload | null = shouldNotifyRenderer
+      ? {
+          mediaType: this.currentMediaType,
+          mediaId: this.currentMediaId,
+          position,
+          duration,
+          isFinished,
+          mediaSourceId: this.currentMediaSourceId ?? undefined,
+          playSessionId: this.currentPlaySessionId ?? undefined,
+          ...(this.currentServerId !== null ? { serverId: this.currentServerId } : {}),
+          final,
+        }
+      : null;
+
     // 服务器回传与本地写解耦（QYP3-053）：音乐（服务器曲目）也要回传；
     // 本地写已被上面的 !music 闸门挡住。webdav/openlist 没有 Jellyfin/Emby 服务器。
     if (duration > 0 && (this.currentMediaType === 'jellyfin' || this.currentMediaType === 'emby')) {
@@ -350,9 +370,19 @@ export class PlaybackStateManager {
           final,
         })
       ).catch(() => undefined);
+      const notifyDone = notifyPayload
+        ? syncPromise.finally(() => {
+            this.onProgressUpdated?.(notifyPayload);
+          })
+        : syncPromise;
       if (final) {
-        this.pendingFinalSync = syncPromise;
+        this.pendingFinalSync = notifyDone;
       }
+      return;
+    }
+
+    if (notifyPayload) {
+      this.onProgressUpdated?.(notifyPayload);
     }
   }
 }

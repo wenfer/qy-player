@@ -142,7 +142,7 @@ export default function LicenseModal() {
       aria-modal="true"
       aria-labelledby="license-modal-title"
     >
-      <div className="w-full max-w-lg max-h-[88vh] overflow-y-auto bg-card border border-border rounded-2xl shadow-2xl p-5 space-y-4 text-foreground">
+      <div className="w-full max-w-lg max-h-[88vh] overflow-y-auto bg-card border border-border rounded-xl shadow-lg p-5 space-y-4 text-foreground">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <BrandMark size={20} variant="icon" className="rounded-[5px]" />
@@ -161,16 +161,12 @@ export default function LicenseModal() {
         </div>
 
         {/* Brand Kit 规范：插画置于深色圆角面板中，只做情绪装饰、不叠文字 */}
-        <div className="relative h-28 rounded-xl overflow-hidden bg-[#0B0E14] border border-border/60">
+        <div className="relative h-28 rounded-lg overflow-hidden bg-[#0B0E14] border border-border/60">
           <img
             src={heroImage}
             alt=""
             draggable={false}
             className="w-full h-full object-cover select-none"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#0B0E14]/90 to-transparent"
           />
         </div>
 
@@ -183,7 +179,7 @@ export default function LicenseModal() {
         )}
 
         {pendingMeta && !status.isPro && (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs space-y-0.5">
+          <div className="rounded-lg border border-border bg-secondary/40 px-3.5 py-2.5 text-xs space-y-0.5">
             <div className="font-medium text-amber-600 dark:text-amber-400">
               「{pendingMeta.name}」为 Pro 专属功能
             </div>
@@ -194,13 +190,13 @@ export default function LicenseModal() {
         )}
 
         {status.warning && (
-          <div className="rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
+          <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
             {status.warning}
           </div>
         )}
 
         {/* 本机机器码 */}
-        <div className="rounded-xl border border-border bg-secondary/40 px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <div className="rounded-lg border border-border bg-secondary/40 px-3.5 py-2.5 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[11px] text-muted-foreground">本机机器码（离线激活 / 设备绑定用）</div>
             <div className="text-xs font-mono font-medium truncate mt-0.5">{status.machineCode}</div>
@@ -217,7 +213,7 @@ export default function LicenseModal() {
 
         {status.isPro ? (
           <div className="space-y-3">
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 space-y-2 text-xs">
+            <div className="rounded-lg border border-border bg-secondary/40 p-3.5 space-y-2 text-xs">
               <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-semibold">
                 <CheckCircle2 size={15} />
                 <span>Pro 全功能已解锁</span>
