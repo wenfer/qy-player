@@ -96,11 +96,18 @@ export async function waitForFileLoadedEvent(
   });
 }
 
+export interface EpisodeNavState {
+  isEpisode: boolean;
+  hasPrev?: boolean;
+  hasNext?: boolean;
+}
+
 export class PlayerCore extends EventEmitter {
   private processManager: MpvProcessManager;
   private ipc: MpvIpcClient | null = null;
   private mediaTimeReady = true;
   private awaitingFileLoaded = false;
+  private lastEpisodeNav: EpisodeNavState | null = null;
   private state: PlayerState = {
     isPlaying: false,
     currentTime: 0,
@@ -227,6 +234,9 @@ export class PlayerCore extends EventEmitter {
       if (msg.event === 'file-loaded') {
         this.awaitingFileLoaded = false;
         this.emit('file-loaded');
+        if (this.lastEpisodeNav) {
+          void this.updateEpisodeButtons(this.lastEpisodeNav);
+        }
       } else if (msg.event === 'end-file') {
         this.emit('end-file', {
           reason: msg.reason ?? 'unknown',
@@ -237,6 +247,10 @@ export class PlayerCore extends EventEmitter {
           this.emit('prev-episode');
         } else if (msg.args[0] === 'qy-next-episode') {
           this.emit('next-episode');
+        } else if (msg.args[0] === 'qy-uosc-ready') {
+          if (this.lastEpisodeNav) {
+            void this.updateEpisodeButtons(this.lastEpisodeNav);
+          }
         } else if (typeof msg.args[0] === 'string' && msg.args[0].startsWith('qy-')) {
           this.emit('client-message', msg.args);
         }
@@ -245,6 +259,7 @@ export class PlayerCore extends EventEmitter {
 
     this.ipc.on('disconnect', () => {
       this.ipc = null;
+      this.lastEpisodeNav = null;
       this.state.isPlaying = false;
       this.emit('disconnect');
     });
@@ -273,6 +288,7 @@ export class PlayerCore extends EventEmitter {
       this.ipc.disconnect();
       this.ipc = null;
     }
+    this.lastEpisodeNav = null;
     await this.processManager.quit();
   }
 
@@ -302,35 +318,80 @@ export class PlayerCore extends EventEmitter {
    * 联动更新 mpv 控制条中的上一集/下一集状态（支持隐藏、可用及灰色禁用态）。
    * 非剧集媒体（如电影/音乐/单文件）直接隐藏切集按钮；剧集媒体在第一集/最后一集时展示灰色不可用状态。
    */
-  async updateEpisodeButtons(nav: { isEpisode: boolean; hasPrev?: boolean; hasNext?: boolean }): Promise<void> {
+  async updateEpisodeButtons(nav: EpisodeNavState): Promise<void> {
+    this.lastEpisodeNav = {
+      isEpisode: nav.isEpisode,
+      ...(nav.hasPrev !== undefined ? { hasPrev: nav.hasPrev } : {}),
+      ...(nav.hasNext !== undefined ? { hasNext: nav.hasNext } : {}),
+    };
     if (!this.ipc) return;
     try {
       if (!nav.isEpisode) {
-        await this.ipc.command('script-message', 'set-button', 'prev-episode', JSON.stringify({
-          icon: 'skip_previous',
-          tooltip: '上一集',
-          hide: true,
-        })).catch(() => {});
-        await this.ipc.command('script-message', 'set-button', 'next-episode', JSON.stringify({
-          icon: 'skip_next',
-          tooltip: '下一集',
-          hide: true,
-        })).catch(() => {});
+        await this.ipc
+          .command(
+            'script-message-to',
+            'uosc',
+            'set-button',
+            'prev-episode',
+            JSON.stringify({
+              icon: 'skip_previous',
+              tooltip: '上一集',
+              hide: true,
+            })
+          )
+          .catch(() => {
+            // uosc 未就绪时忽略，待 qy-uosc-ready / file-loaded 重放
+          });
+        await this.ipc
+          .command(
+            'script-message-to',
+            'uosc',
+            'set-button',
+            'next-episode',
+            JSON.stringify({
+              icon: 'skip_next',
+              tooltip: '下一集',
+              hide: true,
+            })
+          )
+          .catch(() => {
+            // uosc 未就绪时忽略，待 qy-uosc-ready / file-loaded 重放
+          });
       } else {
         const hasPrev = Boolean(nav.hasPrev);
         const hasNext = Boolean(nav.hasNext);
-        await this.ipc.command('script-message', 'set-button', 'prev-episode', JSON.stringify({
-          icon: 'skip_previous',
-          tooltip: hasPrev ? '上一集' : '已经是第一集',
-          command: hasPrev ? 'script-message qy-prev-episode' : undefined,
-          hide: false,
-        })).catch(() => {});
-        await this.ipc.command('script-message', 'set-button', 'next-episode', JSON.stringify({
-          icon: 'skip_next',
-          tooltip: hasNext ? '下一集' : '已经是最后一集',
-          command: hasNext ? 'script-message qy-next-episode' : undefined,
-          hide: false,
-        })).catch(() => {});
+        await this.ipc
+          .command(
+            'script-message-to',
+            'uosc',
+            'set-button',
+            'prev-episode',
+            JSON.stringify({
+              icon: 'skip_previous',
+              tooltip: hasPrev ? '上一集' : '已经是第一集',
+              command: hasPrev ? 'script-message qy-prev-episode' : undefined,
+              hide: false,
+            })
+          )
+          .catch(() => {
+            // uosc 未就绪时忽略，待 qy-uosc-ready / file-loaded 重放
+          });
+        await this.ipc
+          .command(
+            'script-message-to',
+            'uosc',
+            'set-button',
+            'next-episode',
+            JSON.stringify({
+              icon: 'skip_next',
+              tooltip: hasNext ? '下一集' : '已经是最后一集',
+              command: hasNext ? 'script-message qy-next-episode' : undefined,
+              hide: false,
+            })
+          )
+          .catch(() => {
+            // uosc 未就绪时忽略，待 qy-uosc-ready / file-loaded 重放
+          });
       }
     } catch {
       // Best-effort
@@ -342,7 +403,7 @@ export class PlayerCore extends EventEmitter {
     startPosition?: number,
     httpHeaders?: string,
     title?: string,
-    episodeNav?: { isEpisode: boolean; hasPrev?: boolean; hasNext?: boolean }
+    episodeNav?: EpisodeNavState
   ): Promise<void> {
     if (!this.ipc) throw new Error('Player not started');
     // Streaming (transcode HLS / 115) endpoints need auth on EVERY request -

@@ -24,12 +24,14 @@ export interface NextEpisodeChoice {
   /** Playback routing (strict per-server, QYP2-015). */
   provider?: string;
   serverId?: number;
+  sourceId?: number;
 }
 
 /** 调用 provider 时告诉它"当前在播哪一集"（季/集号来自主进程的媒体快照）。 */
 export interface EpisodeQuery {
   mediaType: string;
   mediaId: string;
+  seriesName?: string | null;
   seasonNumber?: number | null;
   episodeNumber?: number | null;
 }

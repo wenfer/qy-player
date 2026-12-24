@@ -358,6 +358,7 @@ export interface ResolvedMediaContext {
   mediaType: string;
   mediaId: string;
   title?: string;
+  seriesId?: string;
   seriesName?: string;
   seasonNumber?: number;
   episodeNumber?: number;

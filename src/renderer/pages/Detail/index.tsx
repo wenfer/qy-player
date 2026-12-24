@@ -452,6 +452,7 @@ export default function Detail() {
       void syncEpisodeNav({
         mediaType: resolved.mediaContext.mediaType,
         mediaId: resolved.mediaContext.mediaId,
+        seriesName: resolved.mediaContext.seriesName ?? (details?.Type === 'Series' ? details.Name : null),
         seasonNumber: resolved.mediaContext.seasonNumber ?? null,
         episodeNumber: resolved.mediaContext.episodeNumber ?? null,
       });
@@ -550,18 +551,34 @@ export default function Detail() {
       }
     });
 
-    // 挂载后若播放器正在播放本剧集，立即探测并同步上一集/下一集可用状态（防止从最近播放进入时按钮置灰）
+    // 挂载后若播放器正在播放本剧集，立即探测并同步上一集/下一集可用状态（避免跨剧误覆写）
     void (async () => {
       try {
         const res = (await window.electronAPI.getMediaContext?.()) as
-          | { ok?: boolean; data?: { mediaId?: string; seasonNumber?: number | null; episodeNumber?: number | null } | null }
+          | {
+              ok?: boolean;
+              data?: {
+                mediaType?: string;
+                mediaId?: string;
+                seriesName?: string | null;
+                seasonNumber?: number | null;
+                episodeNumber?: number | null;
+              } | null;
+            }
           | undefined;
-        if (res?.data?.mediaId) {
+        const snap = res?.data;
+        if (
+          snap?.mediaId &&
+          details.Name &&
+          snap.seriesName === details.Name &&
+          (snap.mediaType === 'episode' || snap.episodeNumber != null || Boolean(snap.seriesName))
+        ) {
           void syncEpisodeNav({
-            mediaType: 'episode',
-            mediaId: res.data.mediaId,
-            seasonNumber: res.data.seasonNumber ?? null,
-            episodeNumber: res.data.episodeNumber ?? null,
+            mediaType: snap.mediaType ?? 'episode',
+            mediaId: snap.mediaId,
+            seriesName: snap.seriesName ?? null,
+            seasonNumber: snap.seasonNumber ?? null,
+            episodeNumber: snap.episodeNumber ?? null,
           });
         }
       } catch {
@@ -572,7 +589,6 @@ export default function Detail() {
     return () => {
       window.removeEventListener('focus', onFocusClearCache);
       setAutoNextProvider(null);
-      void window.electronAPI.setEpisodeNav?.({ isEpisode: false });
     };
   }, [details, serverId, serverType, setAutoNextProvider, fetchSeriesEpisodes]);
 

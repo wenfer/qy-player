@@ -1231,3 +1231,4 @@ end
 
 -- Initial commit
 Manager:disable('user', options.disable_elements)
+mp.commandv('script-message', 'qy-uosc-ready')

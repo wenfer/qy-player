@@ -31,6 +31,7 @@ import { injectAttachedSubtitles } from '../modules/player-core/playback-resolve
 import { PlaybackStateManager, extractTitleFromPath } from '../modules/playback-state';
 import { playbackSession } from '../modules/playback-state/playback-session';
 import type { AutoNextController } from '../modules/playback-state/auto-next';
+import type { EpisodeNavigator } from '../modules/playback-state/episode-navigator';
 import type { SkipController } from '../modules/playback-state/skip-segments';
 import {
   applySeriesTrackPreferences,
@@ -69,6 +70,7 @@ export interface RegisterPlayerPlaybackDeps {
   streamHeaders: StreamHeaderCache;
   streamRoutes: StreamRouteCache;
   autoNext: AutoNextController;
+  episodeNavigator: EpisodeNavigator;
   skipController: SkipController;
   trackPrefStore: ReturnType<typeof createTrackPreferenceStore>;
   qosMetrics: QosMetricsCollector;
@@ -100,6 +102,7 @@ export function registerPlayerPlaybackHandlers(
     streamHeaders,
     streamRoutes,
     autoNext,
+    episodeNavigator,
     skipController,
     trackPrefStore,
     qosMetrics,
@@ -137,9 +140,13 @@ export function registerPlayerPlaybackHandlers(
       notifyAudioOnlyState(false, null);
     }
   };
+  const onPlayerLost = (): void => {
+    episodeNavigator.clear();
+    resetAudioOnlyIfChanged();
+  };
   player.on('eof', resetAudioOnlyIfChanged);
-  player.on('disconnect', resetAudioOnlyIfChanged);
-  player.on('crashed', resetAudioOnlyIfChanged);
+  player.on('disconnect', onPlayerLost);
+  player.on('crashed', onPlayerLost);
 
   const setAudioOnlyVideoMode = async (enabled: boolean): Promise<boolean> => {
     const snap = playbackStateManager.getMediaSnapshot();
@@ -407,14 +414,17 @@ export function registerPlayerPlaybackHandlers(
               ? resumePosition
               : undefined;
 
-        const isEpisode =
-          mediaContext?.mediaType === 'episode' ||
-          Boolean(mediaContext?.seriesName && mediaContext?.episodeNumber !== undefined);
-        const episodeNav = {
-          isEpisode,
-          hasPrev: (mediaContext as { hasPrev?: boolean } | undefined)?.hasPrev,
-          hasNext: (mediaContext as { hasNext?: boolean } | undefined)?.hasNext,
-        };
+        const { episodeNav, pendingOnlineNav } = episodeNavigator.resolveInitialNav({
+          audioChain: Boolean(audioChain),
+          mediaContext,
+          catalogRepo,
+          catalogLookup: !isOfflineOnlineItem ? { mediaType: 'local', mediaId: effectivePath } : null,
+          onlineProvider: isOfflineOnlineItem
+            ? mediaContext?.mediaType === 'emby'
+              ? 'emby'
+              : 'jellyfin'
+            : null,
+        });
         const mediaTitle = formatMediaTitle(mediaContext, effectivePath);
         playbackSession.setVideoSession(null);
         if (!audioChain) {
@@ -422,6 +432,18 @@ export function registerPlayerPlaybackHandlers(
           qosMetrics.recordPlaybackProfile({ transcode: false, hwdec });
         }
         await player.loadFile(effectivePath, finalPosition, effectiveHeaders, mediaTitle, episodeNav);
+        if (pendingOnlineNav) {
+          void episodeNavigator.resolveOnlineForServerAndApply({
+            storage,
+            secretStore,
+            createClient,
+            ...pendingOnlineNav,
+            seasonNumber: mediaContext?.seasonNumber ?? null,
+            episodeNumber: mediaContext?.episodeNumber ?? null,
+            isCurrent: () => myLoadSeq === playbackSession.getLoadSeq(),
+            player,
+          });
+        }
         autoNext.markLoaded({
           mediaType: trackMediaType,
           mediaId: trackMediaId,
@@ -517,14 +539,13 @@ export function registerPlayerPlaybackHandlers(
             : resumePosition > 0
               ? resumePosition
               : undefined;
-        const isEpisode =
-          mediaContext?.mediaType === 'episode' ||
-          Boolean(mediaContext?.seriesName && mediaContext?.episodeNumber !== undefined);
-        const episodeNav = {
-          isEpisode,
-          hasPrev: (mediaContext as { hasPrev?: boolean } | undefined)?.hasPrev,
-          hasNext: (mediaContext as { hasNext?: boolean } | undefined)?.hasNext,
-        };
+        const { episodeNav, pendingOnlineNav } = episodeNavigator.resolveInitialNav({
+          audioChain: Boolean(audioChain),
+          mediaContext,
+          catalogRepo,
+          catalogLookup: mediaType === 'webdav' ? { mediaType: 'webdav', mediaId } : null,
+          onlineProvider: isServerLibraryProvider(mediaType) ? mediaType : null,
+        });
         const mediaTitle = formatMediaTitle(mediaContext, path);
         if (!audioChain && isServerLibraryProvider(mediaType)) {
           const inferredPreset = getQualityPreset(
@@ -554,6 +575,18 @@ export function registerPlayerPlaybackHandlers(
           });
         }
         await player.loadFile(effectivePath, finalPosition, effectiveHeaders, mediaTitle, episodeNav);
+        if (pendingOnlineNav) {
+          void episodeNavigator.resolveOnlineForServerAndApply({
+            storage,
+            secretStore,
+            createClient,
+            ...pendingOnlineNav,
+            seasonNumber: mediaContext?.seasonNumber ?? null,
+            episodeNumber: mediaContext?.episodeNumber ?? null,
+            isCurrent: () => myLoadSeq === playbackSession.getLoadSeq(),
+            player,
+          });
+        }
         autoNext.markLoaded({
           mediaType,
           mediaId,
@@ -603,6 +636,30 @@ export function registerPlayerPlaybackHandlers(
                     });
                     const itemDetails = await srvClient.getItemDetails(mediaId);
                     if (myLoadSeq !== playbackSession.getLoadSeq()) return;
+                    const epDetails = itemDetails as {
+                      Type?: string;
+                      SeriesId?: string;
+                      ParentIndexNumber?: number;
+                      IndexNumber?: number;
+                    };
+                    if (
+                      !pendingOnlineNav &&
+                      !mediaContext?.seriesId &&
+                      epDetails.Type === 'Episode' &&
+                      epDetails.SeriesId &&
+                      mediaContext?.serverId
+                    ) {
+                      await episodeNavigator.resolveOnlineWithClientAndApply({
+                        client: srvClient,
+                        provider: mediaType,
+                        serverId: mediaContext.serverId,
+                        seriesId: epDetails.SeriesId,
+                        seasonNumber: epDetails.ParentIndexNumber ?? mediaContext?.seasonNumber ?? null,
+                        episodeNumber: epDetails.IndexNumber ?? mediaContext?.episodeNumber ?? null,
+                        isCurrent: () => myLoadSeq === playbackSession.getLoadSeq(),
+                        player,
+                      });
+                    }
                     await injectServerChaptersIfMissing(player, itemDetails.Chapters);
                     const tp = extractBestTrickplayInfo(itemDetails, mediaContext?.mediaSourceId);
                     const chosenMs =

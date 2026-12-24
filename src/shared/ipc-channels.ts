@@ -9,6 +9,8 @@ export const IPC_CHANNELS = {
     ON_STATE_CHANGE: 'player:on-state-change',
     /** 当前播放的媒体快照（QYP3-068q）：手动上一集/下一集据此定位当前集。 */
     GET_MEDIA_CONTEXT: 'player:get-media-context',
+    /** 主进程权威查询当前剧集的上一集/下一集目标。 */
+    GET_ADJACENT_EPISODE: 'player:get-adjacent-episode',
     /** 更新切集导航状态（上一集/下一集是否可用/隐藏）。 */
     SET_EPISODE_NAV: 'player:set-episode-nav',
     /** 动态切换播放清晰度档位（6 档）。 */

@@ -15,6 +15,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = {
   getMediaContext: vi.fn(),
+  getAdjacentEpisode: vi.fn(),
+  setEpisodeNav: vi.fn(() => Promise.resolve({ ok: true })),
   resolvePlayback: vi.fn(),
   playerLoadFile: vi.fn((..._args: unknown[]) => Promise.resolve()),
   playerControl: vi.fn(() => Promise.resolve({ ok: true })),
@@ -30,7 +32,11 @@ import EpisodeSwitchButtons from '../../../src/renderer/pages/Detail/EpisodeSwit
 import EpisodeShortcutHost from '../../../src/renderer/components/EpisodeShortcutHost';
 import { useAutoNextStore } from '../../../src/renderer/stores/auto-next-store';
 import { useToastStore } from '../../../src/renderer/stores/toast-store';
-import { playAdjacentEpisode } from '../../../src/renderer/utils/play-episode';
+import {
+  playAdjacentEpisode,
+  playEpisodeChoice,
+  syncEpisodeNav,
+} from '../../../src/renderer/utils/play-episode';
 
 const SNAPSHOT = {
   mediaType: 'jellyfin',
@@ -51,6 +57,8 @@ beforeEach(() => {
   useAutoNextStore.getState().setProvider(null);
   useToastStore.setState({ toasts: [] });
   api.getMediaContext.mockResolvedValue({ ok: true, data: SNAPSHOT });
+  api.getAdjacentEpisode.mockResolvedValue({ ok: true, data: { isEpisode: false, target: null } });
+  api.setEpisodeNav.mockResolvedValue({ ok: true });
   api.resolvePlayback.mockResolvedValue({
     ok: true,
     data: { url: 'http://server/ep-3.mkv', mediaContext: { mediaType: 'jellyfin', mediaId: 'ep-3' } },
@@ -153,5 +161,93 @@ describe('全局快捷键宿主 (QYP3-068q)', () => {
     act(() => useAutoNextStore.getState().setProvider(provider));
     act(() => onCommand?.('prev'));
     await waitFor(() => expect(provider).toHaveBeenCalledWith(expect.anything(), 'prev'));
+  });
+
+  it('falls back to main-process getAdjacentEpisode when no provider is registered', async () => {
+    let onCommand: ((direction: 'next' | 'prev') => void) | null = null;
+    api.onAutoNextCommand.mockImplementation((cb: (direction: 'next' | 'prev') => void) => {
+      onCommand = cb;
+      return () => undefined;
+    });
+    api.getAdjacentEpisode.mockResolvedValue({
+      ok: true,
+      data: {
+        isEpisode: true,
+        target: { provider: 'jellyfin', serverId: 7, itemId: 'ep-4' },
+      },
+    });
+    render(<EpisodeShortcutHost />);
+
+    act(() => onCommand?.('next'));
+    await waitFor(() => expect(api.resolvePlayback).toHaveBeenCalledWith(
+      { provider: 'jellyfin', serverId: 7, itemId: 'ep-4' },
+      { mode: 'direct' }
+    ));
+    expect(api.playerLoadFile).toHaveBeenCalled();
+  });
+});
+
+describe('syncEpisodeNav & catalog playback', () => {
+  it.each(['jellyfin', 'emby', 'local'])(
+    'reports isEpisode=true for %s media with episodeNumber',
+    async (mediaType) => {
+      const provider = vi.fn(async (_media, direction: 'prev' | 'next') =>
+        direction === 'next' ? nextEpisodeChoice('ep-3') : null
+      );
+      useAutoNextStore.getState().setProvider(provider);
+
+      await syncEpisodeNav({
+        mediaType,
+        mediaId: 'ep-1',
+        seriesName: '某剧',
+        seasonNumber: 1,
+        episodeNumber: 1,
+      });
+
+      expect(api.setEpisodeNav).toHaveBeenCalledWith({
+        isEpisode: true,
+        hasPrev: false,
+        hasNext: true,
+      });
+    }
+  );
+
+  it('reports isEpisode=false for non-episode media', async () => {
+    useAutoNextStore.getState().setProvider(vi.fn(async () => null));
+    await syncEpisodeNav({ mediaType: 'jellyfin', mediaId: 'movie-1' });
+    expect(api.setEpisodeNav).toHaveBeenCalledWith({ isEpisode: false });
+  });
+
+  it('does not hide buttons when no provider is registered for an episode query', async () => {
+    await syncEpisodeNav({
+      mediaType: 'jellyfin',
+      mediaId: 'ep-2',
+      seriesName: '某剧',
+      seasonNumber: 1,
+      episodeNumber: 2,
+    });
+    expect(api.setEpisodeNav).not.toHaveBeenCalled();
+  });
+
+  it('shows boundary toast when main navigator reports episode without target', async () => {
+    api.getAdjacentEpisode.mockResolvedValue({ ok: true, data: { isEpisode: true, target: null } });
+    const switched = await playAdjacentEpisode('prev');
+    expect(switched).toBe(false);
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('已经是第一集');
+  });
+
+  it('playEpisodeChoice supports catalog provider with sourceId', async () => {
+    await playEpisodeChoice({ provider: 'catalog', sourceId: 3, itemId: '102' });
+    expect(api.resolvePlayback).toHaveBeenCalledWith(
+      { provider: 'catalog', sourceId: 3, itemId: '102' },
+      { mode: 'direct' }
+    );
+    expect(api.playerLoadFile).toHaveBeenCalledWith(
+      'http://server/ep-3.mkv',
+      0,
+      undefined,
+      { mediaType: 'jellyfin', mediaId: 'ep-3' },
+      undefined
+    );
   });
 });

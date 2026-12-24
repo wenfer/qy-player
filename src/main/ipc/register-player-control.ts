@@ -16,6 +16,7 @@ import {
   ResolverError,
 } from '../modules/player-core/playback-resolver';
 import type { PlaybackStateManager } from '../modules/playback-state';
+import type { EpisodeNavigator } from '../modules/playback-state/episode-navigator';
 import { playbackSession } from '../modules/playback-state/playback-session';
 import type { SkipController } from '../modules/playback-state/skip-segments';
 import { parseMediaSegments, type SkipSegment } from '../modules/playback-state/skip-segments';
@@ -37,6 +38,7 @@ export interface RegisterPlayerControlDeps {
   playbackStateManager: PlaybackStateManager;
   streamHeaders: StreamHeaderCache;
   streamRoutes: StreamRouteCache;
+  episodeNavigator: EpisodeNavigator;
   skipController: SkipController;
   notifyAudioOnlyState: (active: boolean, title: string | null) => void;
 }
@@ -58,6 +60,7 @@ export function registerPlayerControlHandlers(
     playbackStateManager,
     streamHeaders,
     streamRoutes,
+    episodeNavigator,
     skipController,
     notifyAudioOnlyState,
   } = deps;
@@ -376,6 +379,8 @@ export function registerPlayerControlHandlers(
         break;
       case 'stop': {
         const { resetAudioOnly } = playbackSession.stopMpv();
+        episodeNavigator.clear();
+        void player.updateEpisodeButtons({ isEpisode: false });
         await player.stop();
         if (resetAudioOnly) {
           notifyAudioOnlyState(false, null);
@@ -438,6 +443,10 @@ export function registerPlayerControlHandlers(
 
   ipcMain.handle(IPC_CHANNELS.PLAYER.GET_MEDIA_CONTEXT, () =>
     ok(playbackStateManager.getMediaSnapshot() ?? null)
+  );
+
+  ipcMain.handle(IPC_CHANNELS.PLAYER.GET_ADJACENT_EPISODE, (_event, direction: unknown) =>
+    ok(episodeNavigator.getAdjacent(direction === 'prev' ? 'prev' : 'next'))
   );
 
   ipcMain.handle(

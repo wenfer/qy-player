@@ -39,6 +39,7 @@ import { registerAudioSourceProvider } from '../modules/playback-engine/audio-ur
 import { isMpvMusicActive } from '../modules/playback-engine/music-active';
 import { registerCoversPartition, registerLyricsPartition } from '../modules/library-scanner/cover-service';
 import { AutoNextController, wireAutoNext } from '../modules/playback-state/auto-next';
+import { EpisodeNavigator } from '../modules/playback-state/episode-navigator';
 import { SkipController } from '../modules/playback-state/skip-segments';
 import { createBookmarkStore } from '../modules/playback-state/bookmarks';
 import { createTrackPreferenceStore } from '../modules/playback-state/track-preferences';
@@ -295,6 +296,7 @@ export function registerIpcHandlers(
 
   const bookmarkStore = createBookmarkStore(db);
   const trackPrefStore = createTrackPreferenceStore(db);
+  const episodeNavigator = new EpisodeNavigator();
   const resolveBookmarkKey = (snap: { mediaType: string; mediaId: string; serverId?: number | null }) => {
     if (isServerLibraryProvider(snap.mediaType)) {
       return { mediaType: snap.mediaType, mediaId: snap.mediaId, serverId: snap.serverId ?? 0 };
@@ -324,6 +326,7 @@ export function registerIpcHandlers(
     streamHeaders,
     streamRoutes,
     autoNext,
+    episodeNavigator,
     skipController,
     trackPrefStore,
     qosMetrics,
@@ -342,6 +345,7 @@ export function registerIpcHandlers(
     playbackStateManager,
     streamHeaders,
     streamRoutes,
+    episodeNavigator,
     skipController,
     notifyAudioOnlyState: playback.notifyAudioOnlyState,
   });

@@ -16,8 +16,11 @@ import {
 import type { CatalogItemDetail, CatalogItemSummary, PlaybackResolution } from '../../../shared/types/catalog';
 import { makeFavoriteTargetId } from '../../../shared/types';
 import { useToastStore } from '../../stores/toast-store';
+import { useAutoNextStore, type NextEpisodeChoice } from '../../stores/auto-next-store';
+import { syncEpisodeNav } from '../../utils/play-episode';
 import { formatDuration } from '../../utils/format';
 import ExternalCastActions from '../../components/ExternalCastActions';
+import EpisodeSwitchButtons from './EpisodeSwitchButtons';
 import SubtitleManager from './SubtitleManager';
 import BookmarkPanel from './BookmarkPanel';
 import MetadataEditor from './MetadataEditor';
@@ -150,6 +153,49 @@ export default function CatalogDetailView({
     void load();
   }, [load]);
 
+  const setAutoNextProvider = useAutoNextStore((s) => s.setProvider);
+
+  useEffect(() => {
+    if (!detail || detail.item.kind !== 'series') {
+      setAutoNextProvider(null);
+      return;
+    }
+    const eps = detail.children.filter((c) => c.kind === 'episode' && c.availability !== 'missing');
+    if (eps.length === 0) {
+      setAutoNextProvider(null);
+      return;
+    }
+    setAutoNextProvider(async ({ mediaId, seriesName, seasonNumber, episodeNumber }, direction) => {
+      const belongs =
+        seriesName === detail.item.title ||
+        eps.some((ep) => String(ep.ref.itemId) === String(mediaId));
+      if (!belongs) return null;
+      try {
+        const inputs = eps.map((ep) => ({
+          itemId: ep.ref.itemId,
+          seasonNumber: ep.seasonNumber ?? null,
+          episodeNumber: ep.episodeNumber ?? null,
+          title: ep.title,
+          mediaSourceId: null,
+        }));
+        const res = (await window.electronAPI.pickNextEpisode({
+          episodes: inputs,
+          seasonNumber: seasonNumber ?? null,
+          episodeNumber: episodeNumber ?? null,
+          direction,
+        })) as { ok: boolean; data?: NextEpisodeChoice | null };
+        const picked = res.ok ? res.data ?? null : null;
+        if (!picked) return null;
+        return { ...picked, provider: 'catalog', sourceId };
+      } catch {
+        return null;
+      }
+    });
+    return () => {
+      setAutoNextProvider(null);
+    };
+  }, [detail, sourceId, setAutoNextProvider]);
+
   const playItem = useCallback(
     async (targetId: number, startPosition?: number) => {
       setPlaying(true);
@@ -174,6 +220,15 @@ export default function CatalogDetailView({
           resolved.mediaContext,
           resolved.streamSessionId
         );
+        if (resolved.mediaContext.seriesName || resolved.mediaContext.episodeNumber !== undefined) {
+          void syncEpisodeNav({
+            mediaType: resolved.mediaContext.mediaType,
+            mediaId: resolved.mediaContext.mediaId,
+            seriesName: resolved.mediaContext.seriesName ?? (detail?.item.kind === 'series' ? detail.item.title : null),
+            seasonNumber: resolved.mediaContext.seasonNumber ?? null,
+            episodeNumber: resolved.mediaContext.episodeNumber ?? null,
+          });
+        }
         addToast('开始播放', 'success');
       } catch (err) {
         addToast(`播放失败: ${err instanceof Error ? err.message : '未知错误'}`, 'error');
@@ -181,7 +236,7 @@ export default function CatalogDetailView({
         setPlaying(false);
       }
     },
-    [sourceId, addToast]
+    [sourceId, detail, addToast]
   );
 
   const resolveFirstChild = useCallback(
@@ -303,6 +358,11 @@ export default function CatalogDetailView({
         {playing ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} fill="currentColor" />}
         {progress && !progress.isFinished && progress.position > 30 ? `续播 ${formatTime(progress.position)}` : '立即播放'}
       </button>
+      {item.kind === 'series' && episodes.length > 0 && (
+        <div className="max-w-[200px]">
+          <EpisodeSwitchButtons />
+        </div>
+      )}
       <button
         ref={editButtonRef}
         type="button"
