@@ -12,7 +12,7 @@ const h = vi.hoisted(() => {
 });
 
 // 在导入被测模块前 mock 掉 spawn 与 fs，避免真实拉起 mpv / 触碰磁盘。
-vi.mock('child_process', () => ({ spawn: h.spawnMock }));
+vi.mock('child_process', () => ({ spawn: h.spawnMock, execFileSync: vi.fn(() => '') }));
 // mpv-process 内部会调 getGeneratedConfPath → app.getPath('userData')，node 环境下无 app，mock 掉。
 vi.mock('../../../src/main/modules/ui-shell/mpv-bindings', () => ({
   getGeneratedConfPath: () => '/tmp/qy-mock/mpv-input.conf',
@@ -29,6 +29,12 @@ vi.mock('fs', async (importOriginal) => {
 });
 
 import { MpvProcessManager } from '../../../src/main/modules/player-core/mpv-process';
+import {
+  filterSupportedMpvArgs,
+  isMpvVersionAtLeast,
+  parseMpvOptions,
+  parseMpvVersion,
+} from '../../../src/main/modules/player-core/mpv-capabilities';
 
 describe('MpvProcessManager (QYP3-032)', () => {
   it('starts mpv without forcing the window (music must not show a black window)', async () => {
@@ -50,6 +56,8 @@ describe('MpvProcessManager (QYP3-032)', () => {
     // 色彩管理高版本专有参数（mpv 0.35+）不应注入，确保老系统 mpv 0.32 不闪退
     expect(spawnArgs).not.toContain('--gamut-mapping-mode=auto');
     expect(spawnArgs).not.toContain('--target-colorspace-hint=yes');
+    // 未探测到能力时绝不注入 mpv 0.36+ 才有的 --sub-fonts-dir
+    expect(spawnArgs?.some((a) => a.startsWith('--sub-fonts-dir='))).toBe(false);
   });
 
   it('respects configured hwdec mode (QYP3-070)', async () => {
@@ -76,5 +84,56 @@ describe('MpvProcessManager (QYP3-032)', () => {
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
     }
+  });
+});
+
+describe('mpv-capabilities (legacy mpv 0.29/0.32 compatibility)', () => {
+  it('parses option names including aliases from --list-options', () => {
+    const out = [
+      'Options:',
+      '',
+      ' --idle                           Choices: no yes once (default: no)',
+      ' --cache-pause-wait               Float (0 to any) (default: 1)',
+      ' --osd-shadow-color               alias for osd-back-color',
+      ' --sub-fonts-dir                  String (default: ) [file]',
+    ].join('\n');
+    const opts = parseMpvOptions(out);
+    expect(opts.has('idle')).toBe(true);
+    expect(opts.has('cache-pause-wait')).toBe(true);
+    expect(opts.has('osd-shadow-color')).toBe(true);
+    expect(opts.has('sub-fonts-dir')).toBe(true);
+  });
+
+  it('parses mpv --version and checks version thresholds', () => {
+    expect(parseMpvVersion('mpv 0.29.1 Copyright')).toEqual({ major: 0, minor: 29 });
+    expect(parseMpvVersion('mpv v0.40.0 Copyright')).toEqual({ major: 0, minor: 40 });
+    expect(parseMpvVersion('mpv 0.32.0-12-gabc')).toEqual({ major: 0, minor: 32 });
+    expect(parseMpvVersion('mpv git-2026-01-01')).toBeNull();
+
+    expect(isMpvVersionAtLeast({ major: 0, minor: 29 }, 0, 33)).toBe(false);
+    expect(isMpvVersionAtLeast({ major: 0, minor: 32 }, 0, 33)).toBe(false);
+    expect(isMpvVersionAtLeast({ major: 0, minor: 33 }, 0, 33)).toBe(true);
+    expect(isMpvVersionAtLeast({ major: 0, minor: 40 }, 0, 33)).toBe(true);
+    expect(isMpvVersionAtLeast(null, 0, 33)).toBe(true);
+  });
+
+  it('filters unsupported flags for legacy mpv 0.29 while keeping supported and --no-* flags', () => {
+    const legacySupported = new Set(['idle', 'hwdec', 'osc', 'config-dir', 'input-ipc-server']);
+    const rawArgs = [
+      '--input-ipc-server=/tmp/mpv.sock',
+      '--idle',
+      '--hwdec=no',
+      '--no-osc',
+      '--sub-fonts-dir=/tmp/fonts',
+      '--cache-pause-wait=1',
+      '--cache-pause-initial=no',
+      '--stream-buffer-size=512KiB',
+    ];
+    expect(filterSupportedMpvArgs(rawArgs, legacySupported)).toEqual([
+      '--input-ipc-server=/tmp/mpv.sock',
+      '--idle',
+      '--hwdec=no',
+      '--no-osc',
+    ]);
   });
 });

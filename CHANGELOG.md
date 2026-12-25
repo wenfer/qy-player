@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.52.04（修复 Deepin 20.9 / 老版本 mpv 启动参数兼容报错）
+
+### 修复
+- **修复 Deepin 20.9 播放报 `MPV exited early with code 1` 的问题**：启动 mpv 前自动探测并缓存当前二进制支持的 CLI 参数列表（`--list-options`）与版本号（`--version`），自动过滤老版本 mpv（0.29 / 0.32）不支持的高版本参数（如 mpv 0.36+ 的 `--sub-fonts-dir`、0.30+ 的 `--cache-pause-wait` / `--cache-pause-initial` / `--stream-buffer-size`），并对 mpv `< 0.33` 自动回退内置 OSC 控件栏。
+- **增强 mpv 早退诊断信息**：仅在进程启动就绪前捕获少量内存尾部输出拼入早退错误提示，保持运行期静默 drain，便于快速定位系统环境异常。
+
 ## 26.52.03（Deepin 20.9 / glibc 2.28 原生模块兼容修复与 macOS 构建收敛）
 
 ### 修复

@@ -8,6 +8,11 @@ import { resolveMpvBinary } from '../platform/binary-locator';
 import { resolveResourcePath } from '../platform/resource-path';
 import { createIpcEndpoint, type IpcEndpoint } from '../platform/ipc-endpoint';
 import { sanitizeMpvProxyEnv } from '../security/net-guard';
+import {
+  filterSupportedMpvArgs,
+  isMpvVersionAtLeast,
+  probeMpvCapabilities,
+} from './mpv-capabilities';
 
 export interface MpvOptions {
   extraArgs?: string[];
@@ -98,8 +103,10 @@ export class MpvProcessManager extends EventEmitter {
     const mpv = resolveMpvBinary();
     const mpvBinary = mpv.path;
     const mpvEnv = sanitizeMpvProxyEnv(mpv.env);
+    const caps = probeMpvCapabilities(mpvBinary, mpvEnv);
+    const useUosc = hasUosc && isMpvVersionAtLeast(caps?.version ?? null, 0, 33);
 
-    const args = [
+    const rawArgs = [
       '--input-ipc-server=' + this.endpoint.address,
       '--idle',
       // 不在启动时强制开窗：音频经 mpv 解码（服务器 / WebDAV / 冷门格式 /
@@ -148,9 +155,11 @@ export class MpvProcessManager extends EventEmitter {
       '--cache-pause-initial=no',
       '--user-agent=QYPlayer/1.6.0 (MPV; Linux/Darwin/Windows)',
       ...(existsSync(configDir) ? [`--config-dir=${configDir}`] : []),
-      ...(existsSync(fontsDir) ? [`--sub-fonts-dir=${fontsDir}`] : []),
-      hasUosc ? '--osc=no' : '--osc',
-      ...(hasUosc ? [`--script=${uoscPath}`] : [`--script-opts=${scriptOpts}`]),
+      ...(existsSync(fontsDir) && caps?.options.has('sub-fonts-dir') === true
+        ? [`--sub-fonts-dir=${fontsDir}`]
+        : []),
+      useUosc ? '--osc=no' : '--osc',
+      ...(useUosc ? [`--script=${uoscPath}`] : [`--script-opts=${scriptOpts}`]),
       ...(existsSync(thumbfastPath) ? [`--script=${thumbfastPath}`] : []),
       ...(existsSync(reloadPath) ? [`--script=${reloadPath}`] : []),
       '--osd-font-size=28',
@@ -175,6 +184,7 @@ export class MpvProcessManager extends EventEmitter {
       ...(existsSync(inputConfPath) ? [`--input-conf=${inputConfPath}`] : []),
       ...(options?.extraArgs || []),
     ];
+    const args = caps ? filterSupportedMpvArgs(rawArgs, caps.options) : rawArgs;
 
     return new Promise((resolve, reject) => {
       this.process = spawn(mpvBinary, args, {
@@ -182,13 +192,20 @@ export class MpvProcessManager extends EventEmitter {
         detached: false,
       });
 
-      // Drain stdout/stderr so the pipe buffer never fills and blocks mpv.
-      // Silence is intentional: only swallow the output, never log it.
-      this.process.stdout?.on('data', () => {});
-      this.process.stderr?.on('data', () => {});
-
       let started = false;
       let settled = false;
+      let startupOutput = '';
+
+      // Drain stdout/stderr so the pipe buffer never fills and blocks mpv.
+      // Silence is intentional: never log to console; only keep a tiny
+      // pre-ready tail in memory for early-exit diagnostics.
+      const captureStartupOutput = (chunk: Buffer | string): void => {
+        if (settled) return;
+        const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+        startupOutput = (startupOutput + text).slice(-512);
+      };
+      this.process.stdout?.on('data', captureStartupOutput);
+      this.process.stderr?.on('data', captureStartupOutput);
 
       // Wait for the endpoint to accept connections (unix: socket file
       // exists; win32: named pipe connects). QYP3-061
@@ -198,11 +215,13 @@ export class MpvProcessManager extends EventEmitter {
           if (settled) return;
           settled = true;
           started = true;
+          startupOutput = '';
           resolve(this.endpoint.address);
         })
         .catch(() => {
           if (settled) return;
           settled = true;
+          startupOutput = '';
           this.kill();
           reject(new Error('MPV failed to start within 5 seconds'));
         });
@@ -210,6 +229,7 @@ export class MpvProcessManager extends EventEmitter {
       this.process.on('error', (err) => {
         if (settled) return;
         settled = true;
+        startupOutput = '';
         reject(err);
       });
 
@@ -224,7 +244,15 @@ export class MpvProcessManager extends EventEmitter {
           return;
         }
         settled = true;
-        reject(new Error(`MPV exited early with code ${code}, signal ${signal}`));
+        const detail = startupOutput.replace(/\s+/g, ' ').trim().slice(-240);
+        startupOutput = '';
+        reject(
+          new Error(
+            detail
+              ? `MPV exited early with code ${code}, signal ${signal}: ${detail}`
+              : `MPV exited early with code ${code}, signal ${signal}`
+          )
+        );
       });
     });
   }
