@@ -29,7 +29,7 @@ extraResources:
 # - Linux 本地打包脚本用 -c.electronDist=node_modules/electron/dist 指向本地已装
 #   Electron，避免联网下载（国内环境经常卡死）
 # - win/mac 打包（CI）不指定，按 electronDownload.mirror 下载对应架构的发行包
-#   （mac 要出 x64+arm64 双架构，固定本地目录只有宿主架构）
+#   （CI 按目标平台与架构自动拉取对应 Electron 发行包）
 electronDownload:
   mirror: https://npmmirror.com/mirrors/electron/
 
@@ -151,7 +151,7 @@ nsis:
 portable:
   artifactName: ${name}-Portable-${version}.${ext}
 
-# macOS 专用配置（QYP3-064：dmg，x64 + arm64）
+# macOS 专用配置（QYP3-064：dmg，arm64）
 mac:
   category: public.app-category.video
   icon: build/icon.png
@@ -167,7 +167,6 @@ mac:
   target:
     - target: dmg
       arch:
-        - x64
         - arm64
 
 # ${name} 而非 ${productName} 的理由见上面 appImage 的注释

@@ -88,9 +88,7 @@ sudo pacman -U qy-player-*.pacman
 
 ### macOS
 
-- 下载对应芯片架构的 `.dmg` 安装包，打开后将 `QY Player` 拖入「应用程序（Applications）」：
-  - Apple Silicon 芯片（M1 / M2 / M3 / M4 系列）：下载 `qy-player-*-arm64.dmg`
-  - Intel 处理器：下载 `qy-player-*-x64.dmg`
+- 下载 Apple Silicon（M1 / M2 / M3 / M4 系列）`.dmg` 安装包（`qy-player-*-arm64.dmg`），打开后将 `QY Player` 拖入「应用程序（Applications）」。
 - 安装包内已内置 mpv 及其依赖库，无需额外配置。
 
 #### macOS 提示「程序已损坏」解决办法
@@ -177,7 +175,7 @@ src/
 git tag v1.0.x && git push origin v1.0.x
 ```
 
-产物：Linux（deb / AppImage / rpm / pacman / tar.gz / tar.xz，x86_64）、Windows（Setup 安装包 / Portable 便携版，x64）、macOS（dmg，x64 / arm64）。
+产物：Linux（deb / AppImage / rpm / pacman / tar.gz / tar.xz，x86_64）、Windows（Setup 安装包 / Portable 便携版，x64）、macOS（dmg，arm64）。
 
 ## 许可证
 

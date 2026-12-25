@@ -178,70 +178,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # mac 的 x64/arm64 必须分架构构建：better-sqlite3 原生模块按 runner
-  # 宿主架构编译，arm64 runner 上打出的 x64 包里会是 arm64 模块（Intel
-  # 机器上 better-sqlite3 直接加载失败）
-  #
-  # runner 标签（2026-09 起，见 actions/runner-images README）：`macos-13`
-  # 已退役——用它会永远排在队列里（1.5.0 首次发布实测：mac-x64 job
-  # queued 30+ 分钟没等到 runner）。macOS 15 之后**不带后缀的标签是
-  # arm64**（`macos-15`/`macos-26`/`macos-latest` 全是 arm64），Intel 的
-  # 标准标签是 `macos-15-intel`（`*-large` 属于付费大规格，别用）。
-  build-mac-x64:
-    needs:
-      - prepare-release
-      - verify
-    runs-on: macos-15-intel
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install mpv (Homebrew)
-        run: brew install mpv
-
-      - name: Build and package
-        run: |
-          npm run typecheck
-          npm run build:main
-          npm run build:preload
-          npm run build:renderer
-          bash scripts/collect-mpv-mac.sh
-          npx electron-builder --mac dmg --x64 --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify macOS ad-hoc signature
-        run: |
-          codesign --verify --deep --strict --verbose=2 "dist/mac/QY Player.app"
-          codesign -dv --verbose=2 "dist/mac/QY Player.app"
-
-      # electron-builder 给 **macOS** 写的更新元数据文件名不带架构后缀
-      # （getUpdateInfoFileName 只对 Linux 加 -<arch>），两个 mac job 各自先改名为
-      # latest-mac-<arch>.yml 上传草稿，最后 release job 合并为 latest-mac.yml。
-      - name: Tag update metadata by arch
-        run: mv dist/latest-mac.yml dist/latest-mac-x64.yml
-
-      - name: Upload release assets
-        uses: softprops/action-gh-release@v3
-        with:
-          draft: true
-          fail_on_unmatched_files: true
-          files: |
-            dist/*.dmg
-            dist/*.blockmap
-            dist/latest-mac-x64.yml
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
+  # macOS 仅构建 Apple Silicon（arm64）：Homebrew 已于 2026-09 停止支持 Intel x86_64
+  # bottle，且 GitHub Actions 即将下线 Intel macOS runner。
   build-mac-arm64:
     needs:
       - prepare-release
@@ -279,10 +217,6 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "dist/mac-arm64/QY Player.app"
           codesign -dv --verbose=2 "dist/mac-arm64/QY Player.app"
 
-      # 同上：改名为 latest-mac-arm64.yml，避免与 x64 那份同名覆盖
-      - name: Tag update metadata by arch
-        run: mv dist/latest-mac.yml dist/latest-mac-arm64.yml
-
       - name: Upload release assets
         uses: softprops/action-gh-release@v3
         with:
@@ -291,7 +225,7 @@ jobs:
           files: |
             dist/*.dmg
             dist/*.blockmap
-            dist/latest-mac-arm64.yml
+            dist/latest-mac.yml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -299,30 +233,18 @@ jobs:
     needs:
       - build-linux
       - build-windows
-      - build-mac-x64
       - build-mac-arm64
     runs-on: ubuntu-latest
     steps:
-      # 发布说明要从 CHANGELOG.md 抽、macOS 更新元数据要用 scripts/ 下的合并脚本，
-      # 而本 job 只需拿脚本源码与草稿里的两份小元数据 yml
+      # 只需检出源码以从 CHANGELOG.md 抽取发布说明
       - name: Checkout
         uses: actions/checkout@v7
 
       - name: Build release notes
         run: node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/release-notes.md"
 
-      - name: Download and merge macOS update metadata
+      - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download "$GITHUB_REF_NAME" --pattern 'latest-mac-x64.yml' --pattern 'latest-mac-arm64.yml' --dir "$RUNNER_TEMP"
-          node scripts/merge-mac-update-info.mjs "$RUNNER_TEMP/latest-mac-x64.yml" "$RUNNER_TEMP/latest-mac-arm64.yml" > "$RUNNER_TEMP/latest-mac.yml"
-
-      - name: Upload merged metadata, clean temp files and publish release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/latest-mac.yml" --clobber
-          gh release delete-asset "$GITHUB_REF_NAME" latest-mac-x64.yml --yes
-          gh release delete-asset "$GITHUB_REF_NAME" latest-mac-arm64.yml --yes
           gh release edit "$GITHUB_REF_NAME" --draft=false --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
