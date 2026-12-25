@@ -453,8 +453,6 @@ export function registerPlayerControlHandlers(
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PLAYER.GET_STATE, () => player.getState());
-
   ipcMain.handle(IPC_CHANNELS.PLAYER.GET_MEDIA_CONTEXT, () =>
     ok(playbackStateManager.getMediaSnapshot() ?? null)
   );
@@ -475,15 +473,6 @@ export function registerPlayerControlHandlers(
     const applied = await runQualitySwitch(presetId);
     if (!applied) return err('UNAVAILABLE', '当前会话不支持动态切换清晰度');
     return ok({ presetId: applied });
-  });
-
-  ipcMain.handle(IPC_CHANNELS.PLAYER.GET_TRACKS, async () => {
-    if (!player.isReady()) return [];
-    try {
-      return await player.getTracks();
-    } catch {
-      return [];
-    }
   });
 
   return { runQualitySwitch };

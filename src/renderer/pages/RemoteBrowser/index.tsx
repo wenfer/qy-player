@@ -14,6 +14,7 @@ import {
   Subtitles,
 } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
+import { formatBytes } from '../../utils/format';
 
 interface RemoteTreeEntry {
   name: string;
@@ -22,13 +23,6 @@ interface RemoteTreeEntry {
   kind: 'dir' | 'video' | 'audio' | 'subtitle' | 'nfo' | 'other';
   size: number;
   modified?: string;
-}
-
-function formatSize(bytes: number): string {
-  if (!bytes || bytes <= 0) return '';
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 export default function RemoteBrowser() {
@@ -321,7 +315,7 @@ export default function RemoteBrowser() {
                   )}
                 </button>
                 <div className="flex items-center gap-3 flex-shrink-0 text-xs text-muted-foreground">
-                  {entry.size > 0 && <span className="font-mono">{formatSize(entry.size)}</span>}
+                  {entry.size > 0 && <span className="font-mono">{formatBytes(entry.size, { emptyText: '' })}</span>}
                   {(entry.kind === 'video' || entry.kind === 'audio') && (
                     <button
                       type="button"

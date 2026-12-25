@@ -26,7 +26,6 @@ vi.stubGlobal('electronAPI', {
   getProgress: vi.fn().mockResolvedValue({ ok: true, data: null }),
   onPlayerStateChange: vi.fn().mockReturnValue(() => undefined),
   getPlayerState: vi.fn().mockResolvedValue({ ok: true, data: {} }),
-  playerGetState: vi.fn().mockResolvedValue({ ok: true, data: {} }),
 });
 
 const mockServers = [

@@ -5,6 +5,7 @@ import { useOnlineMusicStore } from '../../stores/online-music-store';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
 import { useToastStore } from '../../stores/toast-store';
 import type { LXMusicSourceType, LXQuality, OnlineMusicItem } from '../../../shared/types/lx-music';
+import { formatDuration } from '../../utils/format';
 
 const PLATFORMS: Array<{ id: LXMusicSourceType | 'all'; label: string }> = [
   { id: 'all', label: '全部' },
@@ -20,12 +21,8 @@ const QUALITIES: Array<{ id: LXQuality; label: string; desc: string }> = [
   { id: 'flac24bit', label: 'Hi-Res 24bit', desc: 'FLAC · 约 80-120 MB' },
 ];
 
-function fmtDuration(sec: number): string {
-  if (!sec || sec <= 0) return '0:00';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
+const fmtDuration = (sec: number): string =>
+  formatDuration(sec, { emptyText: '0:00', forceMinutes: true });
 
 export default function OnlineMusicView() {
   const navigate = useNavigate();

@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle, Disc3, FolderPlus, Heart, ListPlus } from 'lucide-react';
 import type { MusicAlbumRow, MusicTrackRow } from '../../../shared/types/music';
-import { formatDuration } from '../../utils/format';
+import { formatMusicDuration as fmtDuration } from '../../utils/format';
 
 export const coverUrl = (trackId: number | null): string | null =>
   trackId ? `qy-file://covers/${trackId}.png` : null;
 
-export const fmtDuration = (sec: number | null): string => formatDuration(sec, { forceMinutes: true });
+export { fmtDuration };
 
 export function TrackRow({
   track,

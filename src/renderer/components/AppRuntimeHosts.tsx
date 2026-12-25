@@ -6,7 +6,6 @@ import { MediaSessionHost } from '../player/media-session-bridge';
 import { useAppModeStore } from '../stores/app-mode-store';
 import { useSleepTimerStore } from '../stores/sleep-timer-store';
 import { useCompactModeStore } from '../stores/compact-mode-store';
-import { usePlayerStore } from '../stores/player-store';
 import { attachMusicMpvBridge, useMusicPlaybackStore } from '../stores/music-playback-store';
 import { useResourceStore } from '../stores/resource-store';
 import { useThemeStore } from '../stores/theme-store';
@@ -116,22 +115,6 @@ function ThemeHost() {
   return null;
 }
 
-function PlayerStateHost() {
-  useEffect(() => {
-    const unsubscribe = window.electronAPI?.onPlayerStateChange?.((state: unknown) => {
-      const s = state as Record<string, unknown>;
-      const store = usePlayerStore.getState();
-      if (typeof s.currentTime === 'number') store.setCurrentTime(s.currentTime);
-      if (typeof s.isPlaying === 'boolean') store.setPlaying(s.isPlaying);
-      if (typeof s.eof === 'boolean' && s.eof) store.setPlaying(false);
-    });
-    return () => {
-      unsubscribe?.();
-    };
-  }, []);
-  return null;
-}
-
 function MusicCommandHost() {
   useEffect(() => {
     const off = window.electronAPI.onMusicCommand?.((command: string) => {
@@ -189,7 +172,6 @@ export function AppRuntimeHosts() {
       <WindowProfileHost />
       <ResourceHost />
       <ThemeHost />
-      <PlayerStateHost />
       <NowPlayingHost />
       <SleepTimerHost />
       <MediaSessionHost />

@@ -3,8 +3,6 @@ export const IPC_CHANNELS = {
     LOAD_FILE: 'player:load-file',
     RESOLVE: 'player:resolve',
     CONTROL: 'player:control',
-    GET_STATE: 'player:get-state',
-    GET_TRACKS: 'player:get-tracks',
     PROBE_ITEM: 'player:probe-item',
     ON_STATE_CHANGE: 'player:on-state-change',
     /** 当前播放的媒体快照（QYP3-068q）：手动上一集/下一集据此定位当前集。 */
@@ -288,14 +286,12 @@ export const IPC_CHANNELS = {
     LIST_MOUNTS: 'remote:list-mounts',
     SAVE_OPENLIST: 'remote:save-openlist',
     REMOVE_MOUNT: 'remote:remove-mount',
-    SET_MOUNT_ENABLED: 'remote:set-mount-enabled',
     TEST_OPENLIST: 'remote:test-openlist',
     LIST_TREE: 'remote:list-tree',
     SEARCH_TREE: 'remote:search-tree',
     SAVE_115: 'remote:save-115',
     START_115_QR: 'remote:start-115-qr',
     POLL_115_QR: 'remote:poll-115-qr',
-    TEST_115: 'remote:test-115',
   },
   /** 实时弹幕控制（QYP4-017）。 */
   DANMAKU: {
@@ -303,7 +299,6 @@ export const IPC_CHANNELS = {
     SET_SETTINGS: 'danmaku:set-settings',
     IMPORT_FILE: 'danmaku:import-file',
     MATCH_CURRENT: 'danmaku:match-current',
-    CLEAR: 'danmaku:clear',
     GET_STATUS: 'danmaku:get-status',
   },
   /** 系统外部播放器拉起（QYP4-019）。 */

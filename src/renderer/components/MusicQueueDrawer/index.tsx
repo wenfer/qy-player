@@ -1,13 +1,11 @@
 import { useEffect } from 'react';
 import { Play, Trash2, X } from 'lucide-react';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
-import { formatDuration } from '../../utils/format';
+import { formatMusicDuration as fmtDuration } from '../../utils/format';
 
 export interface MusicQueueDrawerProps {
   onClose: () => void;
 }
-
-const fmtDuration = (sec: number | null): string => formatDuration(sec, { forceMinutes: true });
 
 /**
  * 播放队列抽屉（QYP4-021）：查看当前播放队列、点播切曲、移除条目；双引擎行为一致。

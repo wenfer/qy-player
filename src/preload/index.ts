@@ -41,8 +41,6 @@ const electronAPI = {
     ),
   playerControl: (action: string, ...args: unknown[]) =>
     ipcRenderer.invoke(IPC_CHANNELS.PLAYER.CONTROL, action, ...args),
-  playerGetState: () => ipcRenderer.invoke(IPC_CHANNELS.PLAYER.GET_STATE),
-  playerGetTracks: () => ipcRenderer.invoke(IPC_CHANNELS.PLAYER.GET_TRACKS),
   // 当前播放的媒体快照（QYP3-068q）：手动上一集/下一集定位当前集用
   getMediaContext: () => ipcRenderer.invoke(IPC_CHANNELS.PLAYER.GET_MEDIA_CONTEXT),
   // 主进程权威查询当前播放剧集的上一集/下一集目标
@@ -203,8 +201,6 @@ const electronAPI = {
     purpose?: 'video' | 'music';
   }) => ipcRenderer.invoke(IPC_CHANNELS.REMOTE.SAVE_OPENLIST, input),
   removeRemoteMount: (id: number) => ipcRenderer.invoke(IPC_CHANNELS.REMOTE.REMOVE_MOUNT, id),
-  setRemoteMountEnabled: (id: number, enabled: boolean) =>
-    ipcRenderer.invoke(IPC_CHANNELS.REMOTE.SET_MOUNT_ENABLED, id, enabled),
   testOpenListMount: (input: {
     baseUrl: string;
     rootPath?: string;
@@ -229,8 +225,6 @@ const electronAPI = {
   start115QrLogin: () => ipcRenderer.invoke(IPC_CHANNELS.REMOTE.START_115_QR),
   poll115QrLogin: (input: { uid: string; sign: string; time: number; mountName?: string; mountId?: number }) =>
     ipcRenderer.invoke(IPC_CHANNELS.REMOTE.POLL_115_QR, input),
-  test115Mount: (input: { mountId?: number; cookies?: string }) =>
-    ipcRenderer.invoke(IPC_CHANNELS.REMOTE.TEST_115, input),
   // 离线下载中心（QYP4-023）
   listDownloads: () => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.LIST),
   getDownloadStats: () => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOADS.STATS),
@@ -268,7 +262,6 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.SET_SETTINGS, patch),
   importDanmakuFile: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.IMPORT_FILE),
   matchCurrentDanmaku: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.MATCH_CURRENT),
-  clearDanmaku: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.CLEAR),
   getDanmakuStatus: () => ipcRenderer.invoke(IPC_CHANNELS.DANMAKU.GET_STATUS),
   // Metadata editor (QYP2-023)
   getMetadataFields: (itemId: number) => ipcRenderer.invoke(IPC_CHANNELS.METADATA.GET, itemId),

@@ -3,10 +3,8 @@ import { Check, Film, MoreHorizontal, Play, Star } from 'lucide-react';
 import PosterCard from '../../components/PosterCard';
 import type { MediaItem } from '../../components/HorizontalRow';
 import type { CatalogItemSummary } from '../../../shared/types/catalog';
-import { formatDuration } from '../../utils/format';
+import { formatClockTime as formatTime } from '../../utils/format';
 import type { LibraryGridDensity, LibraryViewMode } from '../../../shared/library-filter';
-
-const formatTime = (seconds: number): string => formatDuration(seconds, { emptyText: '0:00' });
 
 export function ProgressBadge({
   progress,

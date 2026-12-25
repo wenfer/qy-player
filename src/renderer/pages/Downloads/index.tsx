@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Download, FolderOpen, HardDrive, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
 import type { MediaRef } from '../../../shared/types/catalog';
+import { formatBytes } from '../../utils/format';
 
 export interface OfflineDownloadItem {
   id: number;
@@ -23,13 +24,6 @@ interface DownloadStats {
   downloadDir: string;
   usedBytes: number;
   quotaBytes: number;
-}
-
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 B';
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 function refForDownload(item: OfflineDownloadItem): MediaRef {

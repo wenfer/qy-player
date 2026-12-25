@@ -20,7 +20,6 @@ const api = {
   resolvePlayback: vi.fn(),
   playerLoadFile: vi.fn((..._args: unknown[]) => Promise.resolve()),
   playerControl: vi.fn(() => Promise.resolve({ ok: true })),
-  playerGetTracks: vi.fn(() => Promise.resolve([])),
   onPlayerStateChange: vi.fn(() => () => undefined),
   // 回调形参要写全，否则 mockImplementation 的类型对不上
   onAutoNextCommand: vi.fn((_cb: (direction: 'next' | 'prev') => void) => () => undefined),

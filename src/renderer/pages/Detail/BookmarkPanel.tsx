@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bookmark, Check, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
+import { formatDuration } from '../../utils/format';
 
 export interface BookmarkItem {
   id: number;
@@ -12,14 +13,8 @@ export interface BookmarkItem {
   createdAt: number;
 }
 
-function formatSec(seconds: number): string {
-  const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
-  const h = Math.floor(safe / 3600);
-  const m = Math.floor((safe % 3600) / 60);
-  const s = safe % 60;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
-}
+const formatSec = (seconds: number): string =>
+  formatDuration(seconds, { emptyText: '00:00', padMinutes: true });
 
 export interface BookmarkPanelProps {
   mediaType: string;

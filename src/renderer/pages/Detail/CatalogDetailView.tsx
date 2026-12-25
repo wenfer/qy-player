@@ -18,7 +18,7 @@ import { makeFavoriteTargetId } from '../../../shared/types';
 import { useToastStore } from '../../stores/toast-store';
 import { useAutoNextStore, type NextEpisodeChoice } from '../../stores/auto-next-store';
 import { syncEpisodeNav } from '../../utils/play-episode';
-import { formatDuration } from '../../utils/format';
+import { formatClockTime as formatTime } from '../../utils/format';
 import ExternalCastActions from '../../components/ExternalCastActions';
 import EpisodeSwitchButtons from './EpisodeSwitchButtons';
 import SubtitleManager from './SubtitleManager';
@@ -31,8 +31,6 @@ interface ResolvedPlayback {
   data?: PlaybackResolution;
   error?: { message: string };
 }
-
-const formatTime = (seconds: number): string => formatDuration(seconds, { emptyText: '0:00' });
 
 function KindBadge({ kind }: { kind: CatalogItemSummary['kind'] }): React.ReactNode {
   const map: Record<string, { icon: React.ReactNode; label: string }> = {
@@ -74,7 +72,7 @@ export default function CatalogDetailView({
   const [playing, setPlaying] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [selectedSeasonNum, setSelectedSeasonNum] = useState<number | null>(null);
-  const [catEpisodeOrder, setCatEpisodeOrder] = useState<'asc' | 'desc'>('asc');
+  const [catEpisodeOrder, setCatEpisodeOrder] = useState<'asc' | 'desc'>('desc');
   const [catEpisodeView, setCatEpisodeView] = useState<'grid' | 'list'>('grid');
   const [isFavorite, setIsFavorite] = useState(false);
   const editButtonRef = useRef<HTMLButtonElement>(null);

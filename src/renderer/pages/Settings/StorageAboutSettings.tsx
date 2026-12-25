@@ -5,6 +5,7 @@ import { readSetting } from '../../utils/read-setting';
 import { useToastStore } from '../../stores/toast-store';
 import { BrandLogo } from '../../components/BrandMark';
 import { formatAppDisplayVersion } from '../../../shared/app-version';
+import { formatBytes } from '../../utils/format';
 import AdvancedSection from './AdvancedSection';
 
 interface QosSnapshot {
@@ -19,13 +20,6 @@ interface QosSnapshot {
   swdecCount: number;
   apiP95Ms: number | null;
   apiSampleCount: number;
-}
-
-function formatBytes(bytes?: number): string {
-  if (!bytes || bytes <= 0) return '0 B';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export default function StorageAboutSettings() {

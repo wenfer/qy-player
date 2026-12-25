@@ -73,7 +73,6 @@ export default function TitleBar({ compact = false }: { compact?: boolean }) {
       >
         <BrandMark
           size={compact ? 16 : 18}
-          variant="icon"
           className="rounded-[4px]"
         />
         <span className={`font-semibold tracking-tight truncate ${compact ? 'text-[11px]' : 'text-xs'} text-foreground/80`}>

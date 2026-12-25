@@ -232,7 +232,7 @@ export default function Detail() {
   const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null);
   const [episodesLoading, setEpisodesLoading] = useState(false);
   const [progressRefreshTick, setProgressRefreshTick] = useState(0);
-  const [episodeSortOrder, setEpisodeSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [episodeSortOrder, setEpisodeSortOrder] = useState<'asc' | 'desc'>('desc');
   const [episodeViewMode, setEpisodeViewMode] = useState<'grid' | 'list'>('grid');
   const [selectedActor, setSelectedActor] = useState<ActorSummary | null>(null);
   const [boxSetItems, setBoxSetItems] = useState<RelatedCardItem[]>([]);

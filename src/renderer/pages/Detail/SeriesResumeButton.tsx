@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Play, RotateCcw } from 'lucide-react';
 import type { ResumeTarget } from '../../../shared/types/playback';
 import { episodeCode } from '../../utils/media-card';
-import { formatDuration } from '../../utils/format';
+import { formatClockTime as formatTime } from '../../utils/format';
 
 /**
  * Series primary resume button (QYP2-034, plan §12.2).
@@ -19,8 +19,6 @@ import { formatDuration } from '../../utils/format';
 export function formatEpisodeCode(target: ResumeTarget): string {
   return episodeCode(target.seasonNumber, target.episodeNumber);
 }
-
-const formatTime = (totalSeconds: number): string => formatDuration(totalSeconds, { emptyText: '0:00' });
 
 function buttonLabel(target: ResumeTarget): string {
   const code = formatEpisodeCode(target);

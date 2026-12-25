@@ -3,14 +3,7 @@ import { useOnlineMusicStore } from '../../stores/online-music-store';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
 import { useToastStore } from '../../stores/toast-store';
 import type { DownloadTask } from '../../../shared/types/lx-music';
-
-function fmtBytes(bytes: number): string {
-  if (bytes <= 0) return '0 B';
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+import { formatBytes } from '../../utils/format';
 
 export default function DownloadsView() {
   const addToast = useToastStore((s) => s.addToast);
@@ -227,8 +220,8 @@ export default function DownloadsView() {
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-muted-foreground font-mono">
                     <span>
-                      {task.downloadedBytes > 0 ? fmtBytes(task.downloadedBytes) : '0 B'}
-                      {task.totalBytes > 0 ? ` / ${fmtBytes(task.totalBytes)}` : ''}
+                      {task.downloadedBytes > 0 ? formatBytes(task.downloadedBytes) : '0 B'}
+                      {task.totalBytes > 0 ? ` / ${formatBytes(task.totalBytes)}` : ''}
                     </span>
                     <span>{task.progress}%</span>
                   </div>

@@ -57,11 +57,6 @@ export function registerRemoteMountsHandlers(deps: RegisterRemoteMountsDeps) {
     return ok(remoteMountStore.remove(id));
   });
 
-  ipcMain.handle(IPC_CHANNELS.REMOTE.SET_MOUNT_ENABLED, (_event, id: number, enabled: boolean) => {
-    if (!Number.isInteger(id) || id <= 0) return err('VALIDATION_FAILED', '无效挂载 ID');
-    return ok(remoteMountStore.setEnabled(id, Boolean(enabled)));
-  });
-
   ipcMain.handle(
     IPC_CHANNELS.REMOTE.TEST_OPENLIST,
     async (
@@ -153,28 +148,6 @@ export function registerRemoteMountsHandlers(deps: RegisterRemoteMountsDeps) {
         return ok({ status: result.status, errorMsg: result.errorMsg });
       } catch (e) {
         return err('NETWORK_ERROR', e instanceof Error ? e.message : '检查扫码状态失败');
-      }
-    }
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.REMOTE.TEST_115,
-    async (_event, input: { mountId?: number; cookies?: string }) => {
-      try {
-        let cookieStr = input?.cookies?.trim() ?? '';
-        if (!cookieStr && input?.mountId) {
-          const raw = secretStore.getSecret('pan115', String(input.mountId));
-          if (raw) {
-            const parsed = JSON.parse(raw) as { cookies?: string };
-            cookieStr = parsed.cookies ?? '';
-          }
-        }
-        const client = new Pan115Client(cookieStr);
-        const valid = await client.checkLoginStatus();
-        if (!valid) return err('AUTH_REQUIRED', '115 Cookie 无效或已过期');
-        return ok({ valid: true });
-      } catch (e) {
-        return err('NETWORK_ERROR', e instanceof Error ? e.message : '验证 115 状态失败');
       }
     }
   );

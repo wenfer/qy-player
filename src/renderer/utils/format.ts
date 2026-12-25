@@ -9,7 +9,7 @@ function pad2(n: number): string {
  */
 export function formatDuration(
   seconds: number | null | undefined,
-  options?: { emptyText?: string; forceMinutes?: boolean }
+  options?: { emptyText?: string; forceMinutes?: boolean; padMinutes?: boolean }
 ): string {
   const emptyText = options?.emptyText ?? '';
   if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) {
@@ -24,7 +24,29 @@ export function formatDuration(
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
-  return h > 0 ? `${h}:${pad2(m)}:${pad2(s)}` : `${m}:${pad2(s)}`;
+  if (h > 0) return `${h}:${pad2(m)}:${pad2(s)}`;
+  return `${options?.padMinutes ? pad2(m) : m}:${pad2(s)}`;
+}
+
+/** 音乐曲目时长（M:SS，无有效值返回空串）。 */
+export const formatMusicDuration = (sec: number | null | undefined): string =>
+  formatDuration(sec, { forceMinutes: true });
+
+/** 视频/书签时钟时长（H:MM:SS 或 M:SS，无有效值返回 0:00）。 */
+export const formatClockTime = (sec: number | null | undefined): string =>
+  formatDuration(sec, { emptyText: '0:00' });
+
+/** 统一字节大小格式化。 */
+export function formatBytes(
+  bytes: number | null | undefined,
+  options?: { emptyText?: string }
+): string {
+  const emptyText = options?.emptyText ?? '0 B';
+  if (bytes == null || !Number.isFinite(bytes) || bytes <= 0) return emptyText;
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 /** 将 Jellyfin/Emby 100ns ticks 转为 `H:MM:SS` / `M:SS`。 */

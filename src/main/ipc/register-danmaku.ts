@@ -130,13 +130,6 @@ export function registerDanmakuHandlers(deps: RegisterDanmakuDeps): DanmakuContr
     ok({ count: activeComments.length, label: activeLabel })
   );
 
-  ipcMain.handle(IPC_CHANNELS.DANMAKU.CLEAR, async () => {
-    activeComments = [];
-    activeLabel = null;
-    if (player.isReady()) await player.sendScriptMessage('qy-danmaku-clear');
-    return ok(true);
-  });
-
   ipcMain.handle(IPC_CHANNELS.DANMAKU.IMPORT_FILE, async () => {
     const { dialog } = await import('electron');
     const picked = await dialog.showOpenDialog({

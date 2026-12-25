@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Disc3, ListMusic, ListPlus, Music2, Search, User, AlertCircle } from 'lucide-react';
 import { useToastStore } from '../../stores/toast-store';
 import { useMusicPlaybackStore } from '../../stores/music-playback-store';
-import { formatDuration } from '../../utils/format';
+import { formatMusicDuration as fmtDuration } from '../../utils/format';
 
 export interface SubsonicServerSummary {
   id: number;
@@ -47,8 +47,6 @@ interface SubsonicSongItem {
 }
 
 type SubsonicTab = 'albums' | 'artists' | 'playlists' | 'search';
-
-const fmtDuration = (sec: number | null): string => formatDuration(sec, { forceMinutes: true });
 
 /**
  * Subsonic / OpenSubsonic (Navidrome) 浏览器（QYP4-020）：

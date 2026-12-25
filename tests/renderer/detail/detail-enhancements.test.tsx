@@ -101,17 +101,17 @@ describe('QYP4-007: Detail enhancements (sort/list toggle, actor filmography, Bo
     expect(decodeURIComponent(avatarImg.src)).toContain('/Items/actor-1/Images/Primary');
     expect(await screen.findByText('相似佳作')).toBeTruthy();
 
-    // 正倒序切换：默认正序 (1. 序幕 在 2. 结局 前)，切换后 2. 结局 在前
+    // 正倒序切换：默认倒序 (2. 结局 在 1. 序幕 前)，切换后 1. 序幕 在前
     const epBefore = screen.getAllByRole('button', { name: /播放第 \d+ 集/ });
-    expect(epBefore[0].getAttribute('aria-label')).toContain('第 1 集');
+    expect(epBefore[0].getAttribute('aria-label')).toContain('第 2 集');
 
-    fireEvent.click(screen.getByRole('button', { name: '切换为倒序' }));
+    fireEvent.click(screen.getByRole('button', { name: '切换为正序' }));
     const epAfter = screen.getAllByRole('button', { name: /播放第 \d+ 集/ });
-    expect(epAfter[0].getAttribute('aria-label')).toContain('第 2 集');
+    expect(epAfter[0].getAttribute('aria-label')).toContain('第 1 集');
 
     // 切换为紧凑列表
     fireEvent.click(screen.getByRole('button', { name: '切换为紧凑列表' }));
-    expect(screen.getByRole('button', { name: '立即播放第 2 集' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '立即播放第 1 集' })).toBeTruthy();
 
     // 点击演员打开作品集弹窗并支持跳转
     fireEvent.click(screen.getByRole('button', { name: '查看 张三 的参演作品' }));
