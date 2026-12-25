@@ -119,7 +119,6 @@ export interface RegisterMusicLibraryDeps {
   db: Database.Database;
   storage: Storage;
   secretStore: SecretStore;
-  licenseService?: unknown;
   catalogRepo: CatalogRepository;
   lyricsDir: string;
   sleepTimer: SleepTimer;

@@ -1,10 +1,8 @@
 import { ipcMain } from 'electron';
 import type Database from 'better-sqlite3';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
-import { FREE_MAX_SERVERS } from '../../shared/license';
 import { err, ok, type ServerConfig } from '../../shared/types';
 import type { Storage } from '../modules/storage/db';
-import type { LicenseService } from '../modules/license';
 import type { CatalogRepository } from '../modules/catalog/repository';
 import type { QosMetricsCollector } from '../modules/diagnostics/qos-metrics';
 import {
@@ -83,14 +81,13 @@ export interface RegisterOnlineDeps {
   db: Database.Database;
   storage: Storage;
   secretStore: SecretStore;
-  licenseService: LicenseService;
   catalogRepo: CatalogRepository;
   qosMetrics: QosMetricsCollector;
 }
 
 /** 注册 Jellyfin/Emby 服务器配置管理、测速与在线媒体查询/已看标记 IPC 处理器。 */
 export function registerOnlineHandlers(deps: RegisterOnlineDeps): void {
-  const { db, storage, secretStore, licenseService, catalogRepo, qosMetrics } = deps;
+  const { db, storage, secretStore, catalogRepo, qosMetrics } = deps;
 
   const serverViewsCache = new Map<number, JellyfinLibrary[]>();
   const serverItemsCache = new Map<string, unknown[]>();
@@ -111,12 +108,6 @@ export function registerOnlineHandlers(deps: RegisterOnlineDeps): void {
   ipcMain.handle(IPC_CHANNELS.SETTINGS.SECRETS_PERSISTENT, () => secretStore.isPersistent());
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS.SAVE_SERVER, async (_event, server: ServerConfig & { password?: string }) => {
-    if (!server.id && storage.getServers().length >= FREE_MAX_SERVERS) {
-      const gate = licenseService.requireFeature('unlimited-servers');
-      if (!gate.ok) {
-        throw new Error(`LICENSE_REQUIRED: 免费版最多添加 ${FREE_MAX_SERVERS} 个媒体服务器，请激活 Pro 解锁无限服务器`);
-      }
-    }
     let userId = server.userId;
     let freshToken: string | undefined;
     if (server.password) {

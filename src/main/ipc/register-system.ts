@@ -1,5 +1,4 @@
 import { app, ipcMain, nativeTheme, type BrowserWindow } from 'electron';
-import { readFile } from 'node:fs/promises';
 import { totalmem } from 'node:os';
 import type Database from 'better-sqlite3';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
@@ -7,7 +6,6 @@ import { isServerLibraryProvider } from '../../shared/source-capabilities';
 import { formatAppDisplayVersion } from '../../shared/app-version';
 import { err, ok } from '../../shared/types';
 import type { Storage } from '../modules/storage/db';
-import type { LicenseService } from '../modules/license';
 import type { PlayerCore } from '../modules/player-core';
 import type { CacheManager } from '../modules/cache/cache-manager';
 import type { QosMetricsCollector } from '../modules/diagnostics/qos-metrics';
@@ -33,69 +31,23 @@ export interface RegisterSystemDeps {
   db: Database.Database;
   storage: Storage;
   player: PlayerCore;
-  licenseService: LicenseService;
   cacheManager: CacheManager;
   qosMetrics: QosMetricsCollector;
   autoNext: AutoNextController;
   getMainWindow?: () => BrowserWindow | null;
 }
 
-/** 注册授权、窗口几何与控制、系统资源、诊断缓存、跳过片头片尾及自动连播 IPC 处理器。 */
+/** 注册窗口几何与控制、系统资源、诊断缓存、跳过片头片尾及自动连播 IPC 处理器。 */
 export function registerSystemHandlers(deps: RegisterSystemDeps): void {
   const {
     db,
     storage,
     player,
-    licenseService,
     cacheManager,
     qosMetrics,
     autoNext,
     getMainWindow,
   } = deps;
-
-  ipcMain.handle(IPC_CHANNELS.LICENSE.GET_STATUS, () => ok(licenseService.getStatus()));
-  ipcMain.handle(
-    IPC_CHANNELS.LICENSE.ACTIVATE_ONLINE,
-    async (_event, input: { licenseKey?: string }) =>
-      licenseService.activateOnline(input?.licenseKey ?? '')
-  );
-  ipcMain.handle(
-    IPC_CHANNELS.LICENSE.ACTIVATE_OFFLINE,
-    (_event, input: { token?: string }) => licenseService.activateOffline(input?.token ?? '')
-  );
-  ipcMain.handle(IPC_CHANNELS.LICENSE.IMPORT_FILE, async () => {
-    const { dialog } = await import('electron');
-    const picked = await dialog.showOpenDialog({
-      title: '选择离线授权文件',
-      properties: ['openFile'],
-      filters: [{ name: '授权文件 (*.lic, *.txt)', extensions: ['lic', 'txt'] }],
-    });
-    if (picked.canceled || !picked.filePaths[0]) {
-      return err('CANCELLED', '已取消选择授权文件');
-    }
-    try {
-      const content = await readFile(picked.filePaths[0], 'utf8');
-      if (Buffer.byteLength(content, 'utf8') > 64 * 1024) {
-        return err('VALIDATION_FAILED', '授权文件体积异常，请检查是否选错文件');
-      }
-      return licenseService.activateOffline(content);
-    } catch (e) {
-      return err('INTERNAL', e instanceof Error ? e.message : '读取授权文件失败');
-    }
-  });
-  ipcMain.handle(
-    IPC_CHANNELS.LICENSE.DEACTIVATE,
-    async (_event, opts?: { forceLocal?: boolean }) =>
-      licenseService.deactivate({ forceLocal: opts?.forceLocal === true })
-  );
-  ipcMain.handle(IPC_CHANNELS.LICENSE.CHECK_STATUS, async () =>
-    licenseService.checkOnlineStatus({ force: true })
-  );
-
-  const softCheckTimer = setTimeout(() => {
-    void licenseService.checkOnlineStatus({ force: false });
-  }, 15_000);
-  softCheckTimer.unref?.();
 
   ipcMain.handle(IPC_CHANNELS.APP.GET_VERSION, () =>
     ok({ version: formatAppDisplayVersion(app.getVersion()) })
@@ -236,9 +188,7 @@ export function registerSystemHandlers(deps: RegisterSystemDeps): void {
         subsystems: [
           { id: 'sqlite', ok: Boolean(db), detail: '已打开' },
           { id: 'player', ok: player.isReady(), detail: player.isReady() ? 'mpv 就绪' : '未启动' },
-          { id: 'license', ok: true, detail: licenseService.isPro() ? 'Pro 已激活' : '免费基础版' },
         ],
-        license: licenseService.getDiagnostics(),
       })
     );
   });

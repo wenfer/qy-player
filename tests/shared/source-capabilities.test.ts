@@ -49,10 +49,6 @@ describe('L1 source capability contract (ADR-0011)', () => {
     expect(providerSupports('local', 'canTranscode')).toBe(false);
     expect(providerSupports('115', 'canSearch')).toBe(false);
     expect(providerSupports('openlist', 'canSidecarProbe')).toBe(true);
-
-    expect(getProviderCapabilities('subsonic').requiresPro).toBe('subsonic');
-    expect(getProviderCapabilities('jellyfin').requiresPro).toBeNull();
-    expect(getProviderCapabilities('115').requiresPro).toBe('remote-mounts');
   });
 
   it('returns false safely for unknown or non-string provider kinds', () => {

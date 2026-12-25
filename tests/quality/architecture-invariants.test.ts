@@ -1,8 +1,6 @@
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PRO_FEATURES } from '../../src/shared/license';
-import { PROVIDER_CAPABILITIES } from '../../src/shared/source-capabilities';
 
 const ROOT = resolve(__dirname, '..', '..');
 
@@ -67,22 +65,6 @@ describe('architecture invariants (PRODUCT-PRINCIPLES & AGENTS)', () => {
     expect(nav).not.toContain("const rail = mode === 'music'");
   });
 
-  it('preserves Free vs Pro boundary (6 basic features free, subsonic split cleanly)', () => {
-    const proIds = Object.keys(PRO_FEATURES);
-    expect(proIds).toContain('subsonic');
-    expect(proIds).not.toContain('subsonic-and-custom-music');
-    for (const freeFeature of [
-      'custom-shortcuts',
-      'compact-mode',
-      'desk-lyrics',
-      'audio-only',
-      'safe-delete',
-      'metadata-editor',
-    ]) {
-      expect(proIds).not.toContain(freeFeature);
-    }
-  });
-
   it('keeps lx-music as default-OFF opt-in extension', () => {
     const lxMgr = readFileSync(
       join(ROOT, 'src', 'main', 'modules', 'lx-music', 'lx-source-manager.ts'),
@@ -111,14 +93,6 @@ describe('architecture invariants (PRODUCT-PRINCIPLES & AGENTS)', () => {
     expect(mpvProc).toContain("`--hwdec=${options?.hwdec || 'no'}`");
     expect(mpvProc).toContain("this.process.stdout?.on('data'");
     expect(mpvProc).toContain("this.process.stderr?.on('data'");
-  });
-
-  it('keeps L1 provider capabilities aligned with PRO_FEATURES', () => {
-    for (const cap of Object.values(PROVIDER_CAPABILITIES)) {
-      if (cap.requiresPro !== null) {
-        expect(PRO_FEATURES).toHaveProperty(cap.requiresPro);
-      }
-    }
   });
 
   it('keeps src/renderer/App.tsx as a slim shell (<= 200 lines)', () => {

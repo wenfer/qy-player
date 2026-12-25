@@ -148,24 +148,4 @@ describe('诊断脱敏（验收：无秘密/完整私有 URL）', () => {
     expect(JSON.stringify(summary)).not.toContain('abcd');
     expect(JSON.stringify(summary)).not.toContain('192.168.1.10');
   });
-
-  it('includes sanitized license summary without full key or token', () => {
-    const summary = buildDiagnosticsSummary({
-      appVersion: '1.6.0',
-      servers: [],
-      cacheManager: new CacheManager(),
-      license: {
-        plan: 'pro',
-        source: 'online',
-        keyHint: 'QYP-****-8F2A',
-        expiresAt: null,
-      },
-    });
-    expect(summary.license).toEqual({
-      plan: 'pro',
-      source: 'online',
-      keyHint: 'QYP-****-8F2A',
-      expiresAt: null,
-    });
-  });
 });

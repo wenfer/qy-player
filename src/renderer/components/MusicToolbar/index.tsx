@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AudioLines, Clapperboard, Crown, Library, ListMusic, Music2, Settings } from 'lucide-react';
+import { AudioLines, Clapperboard, Library, ListMusic, Music2, Settings } from 'lucide-react';
 import { useAppModeStore } from '../../stores/app-mode-store';
-import { useLicenseStore } from '../../stores/license-store';
 import { pageTitleFor } from '../Navigation';
 import AudioFxPanel from '../AudioFxPanel';
 
@@ -27,8 +26,6 @@ export default function MusicToolbar() {
   const location = useLocation();
   const navigate = useNavigate();
   const setMode = useAppModeStore((s) => s.setMode);
-  const isPro = useLicenseStore((s) => s.status.isPro);
-  const openLicenseModal = useLicenseStore((s) => s.openModal);
   // 音效面板（QYP3-068v）：音乐模式唯一的音效入口
   const [showFx, setShowFx] = useState(false);
 
@@ -79,15 +76,6 @@ export default function MusicToolbar() {
           className={ICON_BTN}
         >
           <Library size={15} />
-        </button>
-        <button
-          type="button"
-          onClick={() => openLicenseModal()}
-          aria-label={isPro ? 'Pro 授权管理' : '激活 Pro'}
-          title={isPro ? 'Pro 授权管理' : '激活 Pro'}
-          className={ICON_BTN}
-        >
-          <Crown size={15} className={isPro ? 'text-amber-500' : undefined} />
         </button>
         <button
           type="button"

@@ -12,7 +12,6 @@ import type { PlaybackStateManager } from '../modules/playback-state';
 import { formatBookmarkTime, type createBookmarkStore } from '../modules/playback-state/bookmarks';
 import { bindServerById, resolvePlayback } from '../modules/player-core/playback-resolver';
 import { isMpvMusicActive } from '../modules/playback-engine/music-active';
-import type { LicenseService } from '../modules/license';
 import type { SecretStore, StreamHeaderCache } from '../modules/security/secret-store';
 import type { StreamRouteCache } from '../modules/security/stream-route-cache';
 import { createClient } from '../modules/online-connector';
@@ -42,7 +41,6 @@ export interface RegisterExtrasDeps {
   db: Database.Database;
   storage: Storage;
   secretStore: SecretStore;
-  licenseService: LicenseService;
   player: PlayerCore;
   playbackStateManager: PlaybackStateManager;
   streamHeaders: StreamHeaderCache;
@@ -61,7 +59,6 @@ export function registerExtrasHandlers(
     db,
     storage,
     secretStore,
-    licenseService,
     player,
     playbackStateManager,
     streamHeaders,
@@ -242,8 +239,6 @@ export function registerExtrasHandlers(
   );
 
   ipcMain.handle(IPC_CHANNELS.DLNA.DISCOVER, async (_event, timeoutMs?: number) => {
-    const gate = licenseService.requireFeature('dlna-cast');
-    if (!gate.ok) return gate;
     try {
       const devices = await discoverDlnaDevices({
         timeoutMs: typeof timeoutMs === 'number' ? timeoutMs : 2400,
@@ -260,8 +255,6 @@ export function registerExtrasHandlers(
       _event,
       input: { controlUrl?: string; url?: string; title?: string; streamSessionId?: string }
     ) => {
-      const gate = licenseService.requireFeature('dlna-cast');
-      if (!gate.ok) return gate;
       if (!input?.controlUrl || typeof input.url !== 'string' || !input.url.trim()) {
         return err('VALIDATION_FAILED', '缺少 DLNA 设备或媒体地址');
       }
@@ -312,10 +305,6 @@ export function registerExtrasHandlers(
   );
 
   ipcMain.handle(IPC_CHANNELS.DLNA.STOP, async (_event, controlUrl?: string) => {
-    if (!activeDlnaControlUrl) {
-      const gate = licenseService.requireFeature('dlna-cast');
-      if (!gate.ok) return gate;
-    }
     const targetControlUrl = controlUrl ?? activeDlnaControlUrl;
     try {
       if (targetControlUrl) {
@@ -378,8 +367,6 @@ export function registerExtrasHandlers(
   ipcMain.handle(IPC_CHANNELS.DOWNLOADS.STATS, () => ok(downloadManager.getStats()));
 
   ipcMain.handle(IPC_CHANNELS.DOWNLOADS.ENQUEUE, (_event, items: unknown[]) => {
-    const gate = licenseService.requireFeature('offline-downloads');
-    if (!gate.ok) return gate;
     if (!Array.isArray(items) || items.length === 0) {
       return err('VALIDATION_FAILED', '下载队列为空');
     }
@@ -513,8 +500,6 @@ export function registerExtrasHandlers(
 
   ipcMain.handle(IPC_CHANNELS.TRAKT.GET_STATUS, () => ok(traktSync.getStatus()));
   ipcMain.handle(IPC_CHANNELS.TRAKT.START_DEVICE_AUTH, async (_event, clientId: string) => {
-    const gate = licenseService.requireFeature('trakt-sync');
-    if (!gate.ok) return gate;
     try {
       return ok(await traktSync.startDeviceAuth(clientId));
     } catch (e) {
@@ -524,8 +509,6 @@ export function registerExtrasHandlers(
   ipcMain.handle(
     IPC_CHANNELS.TRAKT.POLL_DEVICE_TOKEN,
     async (_event, input: { clientId: string; clientSecret: string; deviceCode: string }) => {
-      const gate = licenseService.requireFeature('trakt-sync');
-      if (!gate.ok) return gate;
       try {
         return ok(await traktSync.pollDeviceToken(input));
       } catch (e) {
@@ -536,17 +519,11 @@ export function registerExtrasHandlers(
   ipcMain.handle(
     IPC_CHANNELS.TRAKT.SAVE_CREDENTIALS,
     async (_event, input: { clientId: string; accessToken: string; clientSecret?: string }) => {
-      const gate = licenseService.requireFeature('trakt-sync');
-      if (!gate.ok) return gate;
       const res = await traktSync.verifyAndSaveToken(input);
       return res.ok ? ok({ username: res.username }) : err('AUTH_REQUIRED', res.message);
     }
   );
   ipcMain.handle(IPC_CHANNELS.TRAKT.SET_ENABLED, (_event, enabled: boolean) => {
-    if (enabled) {
-      const gate = licenseService.requireFeature('trakt-sync');
-      if (!gate.ok) return gate;
-    }
     return ok(traktSync.setEnabled(Boolean(enabled)));
   });
   ipcMain.handle(IPC_CHANNELS.TRAKT.DISCONNECT, () => ok(traktSync.disconnect()));

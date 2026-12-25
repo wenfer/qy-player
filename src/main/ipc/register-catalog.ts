@@ -22,7 +22,6 @@ import {
 } from '../../shared/types';
 import type { ResumeEpisodeInput } from '../../shared/types/playback';
 import { registerShutdownHook } from '../modules/platform/lifecycle';
-import type { LicenseService } from '../modules/license';
 import { isServerLibraryProvider } from '../../shared/source-capabilities';
 import { createStorage } from '../modules/storage/db';
 import { decodeConfigValue } from '../modules/storage/config-value';
@@ -112,8 +111,7 @@ function broadcastScanEvent(event: ScanProgressEvent): void {
 export function registerCatalogHandlers(
   db: Database.Database,
   secretStore: SecretStore,
-  catalogRepo: CatalogRepository,
-  licenseService: LicenseService
+  catalogRepo: CatalogRepository
 ): void {
   registerShutdownHook('catalog-scan', interruptActiveScanJobs);
   const storage = createStorage(db);
@@ -234,8 +232,6 @@ export function registerCatalogHandlers(
   ipcMain.handle(IPC_CHANNELS.CATALOG.SOURCE_SAVE, (_event, input: unknown): ActionResult<{ sourceId: number; root: string; name: string }> => {
     try {
       if (isCreateWebDavSourceInput(input)) {
-        const gate = licenseService.requireFeature('remote-mounts');
-        if (!gate.ok) return gate;
         return ok(createWebDavSource(db, secretStore, input));
       }
       if (isCreateLocalSourceInput(input)) {

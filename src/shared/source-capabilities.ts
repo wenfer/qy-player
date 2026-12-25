@@ -1,5 +1,3 @@
-import type { FeatureId } from './license';
-
 export type MediaProviderKind =
   | 'jellyfin'
   | 'emby'
@@ -36,7 +34,6 @@ export interface ProviderCapabilities {
   canRemoteSubtitles: boolean;
   canServerLyrics: boolean;
   canSidecarProbe: boolean;
-  requiresPro: FeatureId | null;
 }
 
 export const PROVIDER_CAPABILITIES: Readonly<Record<MediaProviderKind, ProviderCapabilities>> = {
@@ -51,7 +48,6 @@ export const PROVIDER_CAPABILITIES: Readonly<Record<MediaProviderKind, ProviderC
     canRemoteSubtitles: true,
     canServerLyrics: true,
     canSidecarProbe: false,
-    requiresPro: null,
   },
   emby: {
     kind: 'emby',
@@ -64,7 +60,6 @@ export const PROVIDER_CAPABILITIES: Readonly<Record<MediaProviderKind, ProviderC
     canRemoteSubtitles: true,
     canServerLyrics: false,
     canSidecarProbe: false,
-    requiresPro: null,
   },
   subsonic: {
     kind: 'subsonic',
@@ -77,7 +72,6 @@ export const PROVIDER_CAPABILITIES: Readonly<Record<MediaProviderKind, ProviderC
     canRemoteSubtitles: false,
     canServerLyrics: true,
     canSidecarProbe: false,
-    requiresPro: 'subsonic',
   },
   local: {
     kind: 'local',
@@ -90,7 +84,6 @@ export const PROVIDER_CAPABILITIES: Readonly<Record<MediaProviderKind, ProviderC
     canRemoteSubtitles: false,
     canServerLyrics: false,
     canSidecarProbe: true,
-    requiresPro: null,
   },
   webdav: {
     kind: 'webdav',
@@ -103,7 +96,6 @@ export const PROVIDER_CAPABILITIES: Readonly<Record<MediaProviderKind, ProviderC
     canRemoteSubtitles: false,
     canServerLyrics: false,
     canSidecarProbe: true,
-    requiresPro: 'remote-mounts',
   },
   openlist: {
     kind: 'openlist',
@@ -116,7 +108,6 @@ export const PROVIDER_CAPABILITIES: Readonly<Record<MediaProviderKind, ProviderC
     canRemoteSubtitles: false,
     canServerLyrics: false,
     canSidecarProbe: true,
-    requiresPro: 'remote-mounts',
   },
   '115': {
     kind: '115',
@@ -129,7 +120,6 @@ export const PROVIDER_CAPABILITIES: Readonly<Record<MediaProviderKind, ProviderC
     canRemoteSubtitles: false,
     canServerLyrics: false,
     canSidecarProbe: true,
-    requiresPro: 'remote-mounts',
   },
 };
 

@@ -23,7 +23,6 @@ import StartingPlaybackHUD from './components/StartingPlaybackHUD';
 import GlobalSearchModal from './components/GlobalSearchModal';
 import AudioOnlyBanner from './components/AudioOnlyBanner';
 import ShortcutCheatsheetModal from './components/ShortcutCheatsheetModal';
-import LicenseModal from './components/LicenseModal';
 import ErrorBoundary from './components/ErrorBoundary';
 import { AppRuntimeHosts, AutoNextHost } from './components/AppRuntimeHosts';
 import { useAppModeStore } from './stores/app-mode-store';
@@ -101,7 +100,6 @@ function Shell() {
       </div>
       <MusicMiniBar />
       <GlobalSearchModal />
-      <LicenseModal />
       <ShortcutCheatsheetModal />
       <ToastContainer />
       <StartingPlaybackHUD />

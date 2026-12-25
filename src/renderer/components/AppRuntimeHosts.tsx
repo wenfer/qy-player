@@ -10,7 +10,6 @@ import { usePlayerStore } from '../stores/player-store';
 import { attachMusicMpvBridge, useMusicPlaybackStore } from '../stores/music-playback-store';
 import { useResourceStore } from '../stores/resource-store';
 import { useThemeStore } from '../stores/theme-store';
-import { useLicenseStore } from '../stores/license-store';
 import { useToastStore } from '../stores/toast-store';
 import { playEpisodeChoice } from '../utils/play-episode';
 import type { NextEpisodeChoice } from '../stores/auto-next-store';
@@ -117,22 +116,6 @@ function ThemeHost() {
   return null;
 }
 
-function LicenseHost() {
-  useEffect(() => {
-    let cleanup: (() => void) | undefined;
-    let active = true;
-    void useLicenseStore.getState().init().then((off) => {
-      if (active) cleanup = off;
-      else off();
-    });
-    return () => {
-      active = false;
-      cleanup?.();
-    };
-  }, []);
-  return null;
-}
-
 function PlayerStateHost() {
   useEffect(() => {
     const unsubscribe = window.electronAPI?.onPlayerStateChange?.((state: unknown) => {
@@ -198,7 +181,7 @@ function MusicCommandHost() {
   return null;
 }
 
-/** 渲染层全局运行时宿主收敛入口：统一窗口形态、主题/授权与播放会话订阅。 */
+/** 渲染层全局运行时宿主收敛入口：统一窗口形态、主题与播放会话订阅。 */
 export function AppRuntimeHosts() {
   return (
     <>
@@ -206,7 +189,6 @@ export function AppRuntimeHosts() {
       <WindowProfileHost />
       <ResourceHost />
       <ThemeHost />
-      <LicenseHost />
       <PlayerStateHost />
       <NowPlayingHost />
       <SleepTimerHost />

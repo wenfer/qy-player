@@ -19,7 +19,6 @@ import type { Storage } from '../modules/storage/db';
 import type { PlayerCore } from '../modules/player-core';
 import type { PlaybackStateManager } from '../modules/playback-state';
 import { playbackSession } from '../modules/playback-state/playback-session';
-import type { LicenseService } from '../modules/license';
 
 export interface DanmakuController {
   getSettings: () => DanmakuSettings;
@@ -48,12 +47,11 @@ export interface RegisterDanmakuDeps {
   storage: Storage;
   player: PlayerCore;
   playbackStateManager: PlaybackStateManager | null;
-  licenseService: LicenseService;
 }
 
 /** 注册实时弹幕 IPC 处理器并返回弹幕控制器（供播放加载与 uosc 菜单联动）。 */
 export function registerDanmakuHandlers(deps: RegisterDanmakuDeps): DanmakuController {
-  const { db, storage, player, playbackStateManager, licenseService } = deps;
+  const { db, storage, player, playbackStateManager } = deps;
 
   const danmakuDir = join(app.getPath('userData'), 'danmaku');
   const danmakuTsvPath = join(danmakuDir, 'active.tsv');
@@ -123,10 +121,6 @@ export function registerDanmakuHandlers(deps: RegisterDanmakuDeps): DanmakuContr
   ipcMain.handle(IPC_CHANNELS.DANMAKU.GET_SETTINGS, () => ok(getSettings()));
 
   ipcMain.handle(IPC_CHANNELS.DANMAKU.SET_SETTINGS, async (_event, patch: Partial<DanmakuSettings>) => {
-    if (patch?.enabled === true) {
-      const gate = licenseService.requireFeature('danmaku');
-      if (!gate.ok) return gate;
-    }
     const next = saveSettings(patch ?? {});
     await applyToMpv();
     return ok(next);
@@ -144,8 +138,6 @@ export function registerDanmakuHandlers(deps: RegisterDanmakuDeps): DanmakuContr
   });
 
   ipcMain.handle(IPC_CHANNELS.DANMAKU.IMPORT_FILE, async () => {
-    const gate = licenseService.requireFeature('danmaku');
-    if (!gate.ok) return gate;
     const { dialog } = await import('electron');
     const picked = await dialog.showOpenDialog({
       properties: ['openFile'],
@@ -171,8 +163,6 @@ export function registerDanmakuHandlers(deps: RegisterDanmakuDeps): DanmakuContr
   });
 
   ipcMain.handle(IPC_CHANNELS.DANMAKU.MATCH_CURRENT, async () => {
-    const gate = licenseService.requireFeature('danmaku');
-    if (!gate.ok) return gate;
     const snap = playbackStateManager?.getMediaSnapshot();
     if (!snap || playbackSession.isMpvMusicActive()) {
       return err('UNAVAILABLE', '当前没有正在播放的视频');

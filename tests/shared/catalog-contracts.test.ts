@@ -99,10 +99,9 @@ describe('ActionResult contract', () => {
   });
 
   it('declares the full error code vocabulary', () => {
-    expect([...ERROR_CODES]).toHaveLength(13);
+    expect([...ERROR_CODES]).toHaveLength(12);
     for (const code of [
       'AUTH_REQUIRED',
-      'LICENSE_REQUIRED',
       'RATE_LIMITED',
       'NOT_FOUND',
       'UPSTREAM_CHANGED',

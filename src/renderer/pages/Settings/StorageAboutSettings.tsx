@@ -5,7 +5,6 @@ import { readSetting } from '../../utils/read-setting';
 import { useToastStore } from '../../stores/toast-store';
 import { BrandLogo } from '../../components/BrandMark';
 import { formatAppDisplayVersion } from '../../../shared/app-version';
-import LicenseSection from './LicenseSection';
 import AdvancedSection from './AdvancedSection';
 
 interface QosSnapshot {
@@ -145,10 +144,7 @@ export default function StorageAboutSettings() {
         )}
       </div>
 
-      {/* 2. 授权与激活 */}
-      <LicenseSection />
-
-      {/* 3. 缓存分区管理 */}
+      {/* 2. 缓存分区管理 */}
       <div className="bg-card border border-border rounded-xl p-4 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
@@ -215,7 +211,7 @@ export default function StorageAboutSettings() {
         </div>
       </div>
 
-      {/* 4. 隐私模式 */}
+      {/* 3. 隐私模式 */}
       <label className="bg-card border border-border rounded-xl p-4 flex items-center justify-between gap-4 cursor-pointer">
         <div className="flex items-start gap-2.5">
           <Shield size={15} className="text-muted-foreground mt-0.5 flex-shrink-0" />
@@ -234,7 +230,7 @@ export default function StorageAboutSettings() {
         />
       </label>
 
-      {/* 5. 按需展开：诊断与运行指标 */}
+      {/* 4. 按需展开：诊断与运行指标 */}
       <AdvancedSection
         title="诊断与运行指标"
         summary="起播耗时、缓冲统计与脱敏诊断摘要"

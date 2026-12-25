@@ -1,7 +1,6 @@
 import { app } from 'electron';
 import { join } from 'path';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
-import { LicenseService } from '../modules/license';
 import { PlayerCore } from '../modules/player-core';
 import { getDatabase, createStorage } from '../modules/storage/db';
 import { decodeConfigValue } from '../modules/storage/config-value';
@@ -91,17 +90,6 @@ export function registerIpcHandlers(
 ): void {
   const db = getDatabase();
   const storage = createStorage(db);
-
-  const licenseService = new LicenseService({
-    storage,
-    appVersion: app.getVersion(),
-    onChange: (status) => {
-      const win = getMainWindow?.();
-      if (win && !win.isDestroyed()) {
-        win.webContents.send(IPC_CHANNELS.LICENSE.ON_CHANGE, status);
-      }
-    },
-  });
 
   const secretStore = deps.secretStore ?? createSecretStore(db);
   try {
@@ -267,7 +255,6 @@ export function registerIpcHandlers(
     db,
     storage,
     player,
-    licenseService,
     cacheManager,
     qosMetrics,
     autoNext,
@@ -278,7 +265,6 @@ export function registerIpcHandlers(
     db,
     storage,
     secretStore,
-    licenseService,
     catalogRepo,
     lyricsDir,
     sleepTimer,
@@ -288,7 +274,6 @@ export function registerIpcHandlers(
   const remoteMountStore = registerRemoteMountsHandlers({
     db,
     secretStore,
-    licenseService,
     catalogRepo,
   });
 
@@ -313,14 +298,12 @@ export function registerIpcHandlers(
     storage,
     player,
     playbackStateManager,
-    licenseService,
   });
 
   const playback = registerPlayerPlaybackHandlers({
     storage,
     secretStore,
     catalogRepo,
-    licenseService,
     player,
     playbackStateManager,
     streamHeaders,
@@ -340,7 +323,6 @@ export function registerIpcHandlers(
     db,
     storage,
     secretStore,
-    licenseService,
     player,
     playbackStateManager,
     streamHeaders,
@@ -371,18 +353,16 @@ export function registerIpcHandlers(
     storage,
     secretStore,
     catalogRepo,
-    licenseService,
     player,
     applyVideoTuningToMpv: playback.applyVideoTuningToMpv,
   });
 
-  registerOnlineHandlers({ db, storage, secretStore, licenseService, catalogRepo, qosMetrics });
-  registerSubsonicHandlers({ db, secretStore, licenseService, assetRoutes });
+  registerOnlineHandlers({ db, storage, secretStore, catalogRepo, qosMetrics });
+  registerSubsonicHandlers({ db, secretStore, assetRoutes });
   registerExtrasHandlers({
     db,
     storage,
     secretStore,
-    licenseService,
     player,
     playbackStateManager,
     streamHeaders,
@@ -392,5 +372,5 @@ export function registerIpcHandlers(
     headerLinesToRecord,
     getMainWindow,
   });
-  registerCatalogHandlers(db, secretStore, catalogRepo, licenseService);
+  registerCatalogHandlers(db, secretStore, catalogRepo);
 }

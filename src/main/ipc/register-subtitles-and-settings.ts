@@ -1,14 +1,12 @@
 import { app, ipcMain, nativeTheme } from 'electron';
 import { join } from 'path';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
-import { isProtectedLicenseConfigKey } from '../../shared/license';
 import { err, ok } from '../../shared/types';
 import { normalizeSubtitleStyle, toMpvSubtitleProperties } from '../../shared/subtitle-style';
 import { normalizeVideoAudioFx, videoAudioFilterFromMode } from '../../shared/video-playback-prefs';
 import { decodeConfigValue, encodeConfigValue } from '../modules/storage/config-value';
 import type { Storage } from '../modules/storage/db';
 import type { CatalogRepository } from '../modules/catalog/repository';
-import type { LicenseService } from '../modules/license';
 import type { PlayerCore } from '../modules/player-core';
 import { playbackSession } from '../modules/playback-state/playback-session';
 import { resolveEffectiveSubLang } from '../modules/playback-state/track-preferences';
@@ -29,20 +27,17 @@ export interface RegisterSubtitlesAndSettingsDeps {
   storage: Storage;
   secretStore: SecretStore;
   catalogRepo: CatalogRepository;
-  licenseService: LicenseService;
   player: PlayerCore;
   applyVideoTuningToMpv: () => Promise<void>;
 }
 
 /** 注册字幕远程/外挂操作、本地文件弹窗、观看历史、进度查询与设置读写 IPC 处理器。 */
 export function registerSubtitlesAndSettingsHandlers(deps: RegisterSubtitlesAndSettingsDeps): void {
-  const { storage, secretStore, catalogRepo, licenseService, player, applyVideoTuningToMpv } = deps;
+  const { storage, secretStore, catalogRepo, player, applyVideoTuningToMpv } = deps;
 
   ipcMain.handle(
     IPC_CHANNELS.SUBTITLES.SEARCH_REMOTE,
     async (_event, serverId: number, itemId: string, language = 'zho') => {
-      const gate = licenseService.requireFeature('online-subtitles');
-      if (!gate.ok) return gate;
       if (!Number.isInteger(serverId) || serverId <= 0 || !itemId) {
         return err('VALIDATION_FAILED', '参数不合法');
       }
@@ -65,8 +60,6 @@ export function registerSubtitlesAndSettingsHandlers(deps: RegisterSubtitlesAndS
   ipcMain.handle(
     IPC_CHANNELS.SUBTITLES.DOWNLOAD_REMOTE,
     async (_event, serverId: number, itemId: string, subtitleId: string) => {
-      const gate = licenseService.requireFeature('online-subtitles');
-      if (!gate.ok) return gate;
       if (!Number.isInteger(serverId) || serverId <= 0 || !itemId || !subtitleId) {
         return err('VALIDATION_FAILED', '参数不合法');
       }
@@ -232,13 +225,11 @@ export function registerSubtitlesAndSettingsHandlers(deps: RegisterSubtitlesAndS
   // Settings handlers (secret config keys never cross the IPC boundary)
   ipcMain.handle(IPC_CHANNELS.SETTINGS.GET, (_event, key: string) => {
     assertNotSecretConfigKey(key);
-    if (isProtectedLicenseConfigKey(key)) throw new Error('授权配置受保护，请使用授权接口操作');
     return decodeConfigValue(storage.getConfig(key));
   });
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS.SET, (_event, key: string, value: unknown) => {
     assertNotSecretConfigKey(key);
-    if (isProtectedLicenseConfigKey(key)) throw new Error('授权配置受保护，请使用授权接口操作');
     if (
       key.startsWith('online.subtitles.') ||
       key === 'downloads.dir' ||

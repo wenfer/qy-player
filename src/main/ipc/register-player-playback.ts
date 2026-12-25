@@ -25,7 +25,6 @@ import {
 import { decodeConfigValue, encodeConfigValue } from '../modules/storage/config-value';
 import type { Storage } from '../modules/storage/db';
 import type { CatalogRepository } from '../modules/catalog/repository';
-import type { LicenseService } from '../modules/license';
 import { PlayerCore, formatMediaTitle } from '../modules/player-core';
 import { injectAttachedSubtitles } from '../modules/player-core/playback-resolver';
 import { PlaybackStateManager, extractTitleFromPath } from '../modules/playback-state';
@@ -64,7 +63,6 @@ export interface RegisterPlayerPlaybackDeps {
   storage: Storage;
   secretStore: SecretStore;
   catalogRepo: CatalogRepository;
-  licenseService: LicenseService;
   player: PlayerCore;
   playbackStateManager: PlaybackStateManager;
   streamHeaders: StreamHeaderCache;
@@ -96,7 +94,6 @@ export function registerPlayerPlaybackHandlers(
     storage,
     secretStore,
     catalogRepo,
-    licenseService,
     player,
     playbackStateManager,
     streamHeaders,
@@ -247,10 +244,6 @@ export function registerPlayerPlaybackHandlers(
   ipcMain.handle(IPC_CHANNELS.MUSIC.APPLY_AUDIO_CHAIN, (_event, raw: unknown) => {
     if (!playbackSession.isMpvMusicActive()) return ok({ applied: false, reason: 'not-music-session' });
     const chain = mpvAudioChainFromFx(sanitizeAudioFx(raw)) ?? '';
-    if (chain.length > 0) {
-      const gate = licenseService.requireFeature('audio-fx');
-      if (!gate.ok) return gate;
-    }
     return afHot.request(chain) === 'unchanged'
       ? ok({ applied: false, reason: 'unchanged' })
       : ok({ applied: true, debounced: true });

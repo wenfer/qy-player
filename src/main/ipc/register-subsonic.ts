@@ -3,7 +3,6 @@ import { randomUUID } from 'crypto';
 import type Database from 'better-sqlite3';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
 import { err, ok } from '../../shared/types';
-import type { LicenseService } from '../modules/license';
 import { createSubsonicStore, SubsonicClient } from '../modules/music-source/subsonic-client';
 import { buildAssetStreamUrl } from '../modules/playback-engine/stream-protocol';
 import type { SecretStore } from '../modules/security/secret-store';
@@ -12,13 +11,12 @@ import type { StreamRouteCache } from '../modules/security/stream-route-cache';
 export interface RegisterSubsonicDeps {
   db: Database.Database;
   secretStore: SecretStore;
-  licenseService: LicenseService;
   assetRoutes: StreamRouteCache;
 }
 
 /** 注册 Subsonic / OpenSubsonic (Navidrome) IPC 处理器。 */
 export function registerSubsonicHandlers(deps: RegisterSubsonicDeps): void {
-  const { db, secretStore, licenseService, assetRoutes } = deps;
+  const { db, secretStore, assetRoutes } = deps;
 
   const subsonicStore = createSubsonicStore(db, secretStore);
   const subsonicCoverRouteIds = new Map<string, string>();
@@ -61,8 +59,6 @@ export function registerSubsonicHandlers(deps: RegisterSubsonicDeps): void {
       }
     ) => {
       try {
-        const gate = licenseService.requireFeature('subsonic');
-        if (!gate.ok) return gate;
         return ok(subsonicStore.save(input));
       } catch (e) {
         return err('VALIDATION_FAILED', e instanceof Error ? e.message : '保存 Subsonic 服务器失败');

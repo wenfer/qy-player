@@ -1,5 +1,3 @@
-import type { LicenseDiagnosticsInfo } from '../license';
-
 /**
  * Diagnostics summary contract (QYP2-037).
  *
@@ -42,7 +40,5 @@ export interface DiagnosticsSummary {
   };
   /** 已知子系统就绪状态（无敏感值，只有 ok/失败计数）。 */
   subsystems: Array<{ id: string; ok: boolean; detail: string }>;
-  /** 脱敏授权状态（仅方案/来源/尾号/到期时间，绝无激活码原文与 Token）。 */
-  license?: LicenseDiagnosticsInfo;
 }
 

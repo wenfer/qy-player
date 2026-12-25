@@ -2,7 +2,6 @@ import { ipcMain } from 'electron';
 import type Database from 'better-sqlite3';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
 import { err, ok } from '../../shared/types';
-import type { LicenseService } from '../modules/license';
 import type { CatalogRepository } from '../modules/catalog/repository';
 import type { SecretStore } from '../modules/security/secret-store';
 import { OpenListClient } from '../modules/remote-mounts/openlist-client';
@@ -19,13 +18,12 @@ import {
 export interface RegisterRemoteMountsDeps {
   db: Database.Database;
   secretStore: SecretStore;
-  licenseService: LicenseService;
   catalogRepo: CatalogRepository;
 }
 
 /** 注册 OpenList / 115 远程挂载及树形目录浏览 IPC 处理器。 */
 export function registerRemoteMountsHandlers(deps: RegisterRemoteMountsDeps) {
-  const { db, secretStore, licenseService, catalogRepo } = deps;
+  const { db, secretStore, catalogRepo } = deps;
   const remoteMountStore = createRemoteMountStore(db, secretStore);
 
   ipcMain.handle(IPC_CHANNELS.REMOTE.LIST_MOUNTS, (_event, kind?: 'openlist' | '115') => {
@@ -50,8 +48,6 @@ export function registerRemoteMountsHandlers(deps: RegisterRemoteMountsDeps) {
       if (!input?.name?.trim() || !input?.baseUrl?.trim()) {
         return err('VALIDATION_FAILED', '名称与 OpenList 服务地址不能为空');
       }
-      const gate = licenseService.requireFeature('remote-mounts');
-      if (!gate.ok) return gate;
       return ok(remoteMountStore.saveOpenList(input));
     }
   );
@@ -103,8 +99,6 @@ export function registerRemoteMountsHandlers(deps: RegisterRemoteMountsDeps) {
       if (!input.id && !input.cookies?.trim()) {
         return err('VALIDATION_FAILED', 'Cookie 不能为空');
       }
-      const gate = licenseService.requireFeature('remote-mounts');
-      if (!gate.ok) return gate;
       return ok(
         remoteMountStore.savePan115({
           id: input.id,
@@ -118,8 +112,6 @@ export function registerRemoteMountsHandlers(deps: RegisterRemoteMountsDeps) {
   );
 
   ipcMain.handle(IPC_CHANNELS.REMOTE.START_115_QR, async () => {
-    const gate = licenseService.requireFeature('remote-mounts');
-    if (!gate.ok) return gate;
     try {
       const client = new Pan115Client();
       const token = await client.getQrCodeToken();
@@ -135,8 +127,6 @@ export function registerRemoteMountsHandlers(deps: RegisterRemoteMountsDeps) {
       _event,
       input: { uid: string; sign: string; time: number; mountName?: string; mountId?: number }
     ) => {
-      const gate = licenseService.requireFeature('remote-mounts');
-      if (!gate.ok) return gate;
       if (!input?.uid || !input?.sign) {
         return err('VALIDATION_FAILED', '二维码参数缺失');
       }

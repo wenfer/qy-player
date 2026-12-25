@@ -8,7 +8,6 @@ import { getQualityPreset } from '../../shared/quality-presets';
 import { providerSupports } from '../../shared/source-capabilities';
 import { decodeConfigValue } from '../modules/storage/config-value';
 import type { Storage } from '../modules/storage/db';
-import type { LicenseService } from '../modules/license';
 import { PlayerCore, formatMediaTitle } from '../modules/player-core';
 import {
   bindServerById,
@@ -33,7 +32,6 @@ export interface RegisterPlayerControlDeps {
   db: Database.Database;
   storage: Storage;
   secretStore: SecretStore;
-  licenseService: LicenseService;
   player: PlayerCore;
   playbackStateManager: PlaybackStateManager;
   streamHeaders: StreamHeaderCache;
@@ -56,7 +54,6 @@ export function registerPlayerControlHandlers(
     db,
     storage,
     secretStore,
-    licenseService,
     player,
     playbackStateManager,
     streamHeaders,
@@ -475,10 +472,6 @@ export function registerPlayerControlHandlers(
   );
 
   ipcMain.handle(IPC_CHANNELS.PLAYER.SET_QUALITY, async (_event, presetId: string) => {
-    if (presetId !== 'original' && presetId !== 'direct') {
-      const gate = licenseService.requireFeature('quality-switch');
-      if (!gate.ok) return gate;
-    }
     const applied = await runQualitySwitch(presetId);
     if (!applied) return err('UNAVAILABLE', '当前会话不支持动态切换清晰度');
     return ok({ presetId: applied });
