@@ -112,9 +112,31 @@ jobs:
           npm run build:main
           npm run build:preload
           npm run build:renderer
-          ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ npx electron-builder --linux -c.electronDist=node_modules/electron/dist --publish never
+          # 清除 npm ci postinstall 下载的预编译产物及 .forge-meta 缓存，
+          # 强制在 Debian 10 Buster (glibc 2.28) 容器内从源码编译 better-sqlite3。
+          rm -rf node_modules/better-sqlite3/build
+          ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ npx electron-builder --linux -c.electronDist=node_modules/electron/dist -c.buildDependenciesFromSource=true --publish never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify Linux binaries GLIBC <= 2.28
+        run: |
+          for BIN in \
+            "dist/linux-unpacked/resources/app.asar.unpacked/node_modules/better-sqlite3/build/Release/better_sqlite3.node" \
+            "dist/linux-unpacked/qy-player"; do
+            test -f "$BIN"
+            VERSIONS=$(objdump -T "$BIN" | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -uV)
+            MAX_VER=$(printf '%s\n' "$VERSIONS" | sed 's/GLIBC_//' | tail -n 1)
+            echo "$BIN -> max GLIBC_${MAX_VER}"
+            test -n "$MAX_VER"
+            node -e '
+              const [maj, min] = process.argv[1].split(".").map(Number);
+              if (Number.isNaN(maj) || Number.isNaN(min) || maj > 2 || (maj === 2 && min > 28)) {
+                console.error(`FATAL: ${process.argv[2]} requires GLIBC_${process.argv[1]} (> 2.28)`);
+                process.exit(1);
+              }
+            ' "$MAX_VER" "$BIN"
+          done
 
       - name: Upload release assets
         uses: softprops/action-gh-release@v3

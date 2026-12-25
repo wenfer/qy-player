@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.52.03（Deepin 20.9 / glibc 2.28 原生模块兼容修复与 macOS 构建收敛）
+
+### 修复
+- **修复 Deepin 20.9 / Debian 10 启动报 `GLIBC_2.29 not found` 的问题**：Linux CI 构建前清除 `better-sqlite3` 预编译二进制与 `.forge-meta` 缓存，并强制启用 `buildDependenciesFromSource=true` 在 `node:18-buster`（glibc 2.28）容器内从源码编译；同时在打包流程加入 `GLIBC ≤ 2.28` 自动校验门禁，防止老系统兼容回归。
+- **macOS 发布收敛至 Apple Silicon (`arm64`)**：因 Homebrew 已停止支持 Intel x86_64 预编译包，移除失效的 `mac-x64` 构建与双架构元数据合并链路。
+
 ## 26.52.02（MIT 开源免费全解锁、剧集默认倒序与全仓冗余清理）
 
 ### 变更与优化
