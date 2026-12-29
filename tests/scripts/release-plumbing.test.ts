@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -201,5 +201,15 @@ describe('macOS ad-hoc 签名钩子', () => {
         process.env.QY_SKIP_MAC_ADHOC_SIGN = prev;
       }
     }
+  });
+});
+
+describe('Release 工作流编排', () => {
+  it('将 macOS arm64 构建设为可选项，失败时不阻断 Linux/Windows 正常发版', () => {
+    const workflow = readFileSync(join(process.cwd(), '.github/workflows/release.yml'), 'utf8');
+    expect(workflow).toMatch(/build-mac-arm64:[\s\S]*?continue-on-error:\s*true/);
+    expect(workflow).toContain(
+      "if: ${{ always() && !cancelled() && needs.build-linux.result == 'success' && needs.build-windows.result == 'success' }}"
+    );
   });
 });

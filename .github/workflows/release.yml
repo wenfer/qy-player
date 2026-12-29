@@ -202,10 +202,12 @@ jobs:
 
   # macOS 仅构建 Apple Silicon（arm64）：Homebrew 已于 2026-09 停止支持 Intel x86_64
   # bottle，且 GitHub Actions 即将下线 Intel macOS runner。
+  # macOS runner 容量受限易出现排队超时/未分配，设为可选构建（失败不阻断 Linux/Windows 正常发版）。
   build-mac-arm64:
     needs:
       - prepare-release
       - verify
+    continue-on-error: true
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -256,6 +258,7 @@ jobs:
       - build-linux
       - build-windows
       - build-mac-arm64
+    if: ${{ always() && !cancelled() && needs.build-linux.result == 'success' && needs.build-windows.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       # 只需检出源码以从 CHANGELOG.md 抽取发布说明
@@ -269,4 +272,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ "${{ needs.build-mac-arm64.result }}" != "success" ]; then
+            echo "Note: build-mac-arm64 ended with '${{ needs.build-mac-arm64.result }}'; publishing release with Linux/Windows assets."
+          fi
           gh release edit "$GITHUB_REF_NAME" --draft=false --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
