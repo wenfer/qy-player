@@ -4,6 +4,7 @@ import { posix, win32 } from 'node:path';
 import { selectAudioEngine } from '../playback-engine/engine-selector';
 import { getAdapterForSource } from '../catalog/source-service';
 import { getQualityPreset } from '../../../shared/quality-presets';
+import { resolveEffectiveHwdec } from '../../../shared/video-playback-prefs';
 import type {
   PlaybackResolution,
   ResolveMode,
@@ -866,7 +867,7 @@ export async function resolvePlayback(
     getCfg ? decodeConfigValue(getCfg('playback.versionPreference')) : undefined
   );
   const rawHwdec = getCfg ? decodeConfigValue(getCfg('playback.hwdec')) : undefined;
-  const hwdec = typeof rawHwdec === 'string' ? rawHwdec : 'no';
+  const hwdec = resolveEffectiveHwdec(rawHwdec, process.platform);
   const versionOptions: VersionSelectOptions = { preference: versionPreference, hwdec };
 
   let target: PlayableOnlineTarget;

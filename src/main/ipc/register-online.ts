@@ -61,7 +61,9 @@ export function describeNetworkError(e: unknown): string {
   if (code === 'ECONNREFUSED') return '连接被拒绝，请确认服务器地址和端口';
   if (code === 'ETIMEDOUT' || msg.includes('timeout')) return '连接超时，请检查网络';
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return '无法解析地址，请检查服务器地址';
-  if (code === 'ECONNRESET') return '连接被重置';
+  if (code === 'ECONNRESET' || msg.toLowerCase().includes('aborted') || msg.includes('socket hang up')) {
+    return '连接被中断或重置，请重试';
+  }
   if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return '网络不可达，请检查 IP 地址';
   if (
     code === 'CERT_HAS_EXPIRED' ||
@@ -75,6 +77,21 @@ export function describeNetworkError(e: unknown): string {
     return '代理协议不兼容，请检查系统 HTTP/SOCKS 代理配置';
   }
   return msg ? `连接失败: ${msg}` : '无法连接到服务器';
+}
+
+/** 将认证请求的异常转换为可读的中文错误提示。 */
+export function describeAuthError(authErr: unknown): string {
+  const status = (authErr as { response?: { status?: number; data?: unknown } })?.response?.status;
+  if (status === 401) {
+    return '用户名或密码错误';
+  }
+  if (status === 400) {
+    return `认证请求被拒绝 (HTTP 400)，服务器返回: ${(authErr as { response?: { data?: string } })?.response?.data || '无详情'}`;
+  }
+  if (typeof status === 'number') {
+    return `认证失败 (HTTP ${status})，请检查服务器地址或类型`;
+  }
+  return describeNetworkError(authErr);
 }
 
 export interface RegisterOnlineDeps {
@@ -108,23 +125,29 @@ export function registerOnlineHandlers(deps: RegisterOnlineDeps): void {
   ipcMain.handle(IPC_CHANNELS.SETTINGS.SECRETS_PERSISTENT, () => secretStore.isPersistent());
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS.SAVE_SERVER, async (_event, server: ServerConfig & { password?: string }) => {
+    const baseUrl = typeof server.baseUrl === 'string' ? server.baseUrl.trim() : server.baseUrl;
     let userId = server.userId;
     let freshToken: string | undefined;
     if (server.password) {
       if (!server.username) throw new Error('保存需要用户名');
       const client = createClient({
         type: server.type,
-        baseUrl: server.baseUrl,
+        baseUrl,
       });
-      const auth = await client.authenticate(server.username, server.password);
-      userId = auth.userId;
-      freshToken = auth.accessToken;
+      try {
+        const auth = await client.authenticate(server.username, server.password);
+        userId = auth.userId;
+        freshToken = auth.accessToken;
+      } catch (authErr) {
+        console.error('[SERVER-SAVE] 认证失败:', authErr);
+        throw new Error(describeAuthError(authErr));
+      }
     }
     const id = storage.saveServer({
       id: server.id,
       type: server.type,
       name: server.name ?? '',
-      baseUrl: server.baseUrl,
+      baseUrl,
       username: server.username,
       userId,
       isActive: server.isActive,
@@ -164,14 +187,7 @@ export function registerOnlineHandlers(deps: RegisterOnlineDeps): void {
           return { ok: true };
         } catch (authErr) {
           console.error('[SERVER-TEST] 认证失败:', authErr);
-          const status = (authErr as { response?: { status?: number } })?.response?.status;
-          if (status === 401) {
-            return { ok: false, error: '用户名或密码错误' };
-          }
-          if (status === 400) {
-            return { ok: false, error: `认证请求被拒绝 (HTTP 400)，服务器返回: ${(authErr as { response?: { data?: string } })?.response?.data || '无详情'}` };
-          }
-          return { ok: false, error: `认证失败 (HTTP ${status ?? '无响应'})，请查看日志` };
+          return { ok: false, error: describeAuthError(authErr) };
         }
       }
       return { ok: true };

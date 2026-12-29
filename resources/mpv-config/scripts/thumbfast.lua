@@ -180,7 +180,8 @@ local last_has_vid = 0
 local has_vid = 0
 
 local file_timer
-local file_check_period = 1/60
+local file_check_period = 1/20
+local thumbfast_suppressed = false
 
 local allow_fast_seek = true
 
@@ -279,9 +280,14 @@ options.scale_factor = math.floor(options.scale_factor)
 local mpv_path = options.mpv_path
 local frontend_path
 
-if mpv_path == "mpv" and os_name == "windows" then
-    frontend_path = mp.get_property_native("user-data/frontend/process-path")
-    mpv_path = frontend_path or mpv_path
+if mpv_path == "mpv" then
+    local env_mpv = os.getenv("QY_MPV_BINARY")
+    if env_mpv and env_mpv ~= "" then
+        mpv_path = env_mpv
+    elseif os_name == "windows" then
+        frontend_path = mp.get_property_native("user-data/frontend/process-path")
+        mpv_path = frontend_path or mpv_path
+    end
 end
 
 if mpv_path == "mpv" and os_name == "darwin" and unique then
@@ -403,6 +409,7 @@ local function info(w, h)
 
     disabled = (w or 0) == 0 or (h or 0) == 0 or
         has_vid == 0 or
+        thumbfast_suppressed or
         (properties["demuxer-via-network"] and not options.network) or
         (albumart and not options.audio) or
         (image and not albumart) or
@@ -478,6 +485,20 @@ local function spawn(time)
 
     if support_media_control then
         table.insert(args, "--media-controls=no")
+    end
+
+    local ua = mp.get_property("user-agent")
+    if ua and ua ~= "" then
+        table.insert(args, "--user-agent=" .. ua)
+    end
+
+    local hdrs = mp.get_property_native("http-header-fields")
+    if type(hdrs) == "table" then
+        for _, h in ipairs(hdrs) do
+            if type(h) == "string" and h ~= "" then
+                table.insert(args, "--http-header-fields-append=" .. h)
+            end
+        end
     end
 
     if os_name == "darwin" and properties["macos-app-activation-policy"] then
@@ -656,13 +677,15 @@ local seek_period_counter = 0
 local seek_timer
 seek_timer = mp.add_periodic_timer(seek_period, function()
     if seek_period_counter == 0 then
-        seek(allow_fast_seek)
+        seek(allow_fast_seek or properties["demuxer-via-network"])
         seek_period_counter = 1
     else
         if seek_period_counter == 2 then
-            if allow_fast_seek then
+            if allow_fast_seek and not properties["demuxer-via-network"] then
                 seek_timer:kill()
                 seek()
+            elseif properties["demuxer-via-network"] then
+                seek_timer:kill()
             end
         else seek_period_counter = seek_period_counter + 1 end
     end
@@ -670,11 +693,13 @@ end)
 seek_timer:kill()
 
 local function request_seek()
+    local is_net = properties["demuxer-via-network"]
+    seek_timer.timeout = is_net and 0.15 or seek_period
     if seek_timer:is_enabled() then
         seek_period_counter = 0
     else
         seek_timer:resume()
-        seek(allow_fast_seek)
+        seek(allow_fast_seek or is_net)
         seek_period_counter = 1
     end
 end
@@ -944,8 +969,6 @@ mp.observe_property("vid", "native", sync_changes)
 mp.observe_property("edition", "native", sync_changes)
 mp.observe_property("duration", "native", on_duration)
 
-local thumbfast_suppressed = false
-
 mp.register_script_message("thumb", function(pos, x, y)
     if thumbfast_suppressed then
         clear()
@@ -955,8 +978,14 @@ mp.register_script_message("thumb", function(pos, x, y)
 end)
 mp.register_script_message("clear", clear)
 mp.register_script_message("qy-thumbfast-suppress", function(flag)
-    thumbfast_suppressed = (flag == "1" or flag == "true")
-    if thumbfast_suppressed then clear() end
+    local next_suppressed = (flag == "1" or flag == "true")
+    if next_suppressed == thumbfast_suppressed then return end
+    thumbfast_suppressed = next_suppressed
+    if thumbfast_suppressed then
+        clear()
+        quit()
+    end
+    info(effective_w, effective_h)
 end)
 
 mp.register_event("file-loaded", file_load)

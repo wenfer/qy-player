@@ -1,4 +1,18 @@
 export type BufferPresetId = 'low' | 'balanced' | '4k' | 'huge';
+
+/**
+ * 按操作系统返回默认的 MPV 硬件解码策略：
+ * - Windows (D3D11VA) / macOS (VideoToolbox)：默认 'auto-safe'，由 mpv 自动探测设备支持并安全回退软解
+ * - Linux / 未知平台：默认 'no'，避免老旧 VA-API/VDPAU 驱动播放在线流 ~30s 冻结
+ */
+export function defaultHwdecForPlatform(platform?: string): 'auto-safe' | 'no' {
+  return platform === 'win32' || platform === 'darwin' ? 'auto-safe' : 'no';
+}
+
+/** 解析生效的 hwdec 值：用户显式保存的配置优先，否则按平台默认值兜底。 */
+export function resolveEffectiveHwdec(raw: unknown, platform?: string): string {
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : defaultHwdecForPlatform(platform);
+}
 export type ToneMappingMode = 'auto' | 'bt.2446a' | 'hable' | 'reinhard' | 'mobius' | 'clip';
 export type VideoAudioChannelsMode = 'auto-safe' | 'stereo' | '5.1' | '7.1';
 export type AudioSpdifMode = '' | 'ac3,eac3,dts,dts-hd,truehd';

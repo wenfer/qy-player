@@ -1,15 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { getMock, postMock, createMock } = vi.hoisted(() => {
+const { getMock, postMock, requestMock, responseInterceptorUseMock, createMock } = vi.hoisted(() => {
   const getMock = vi.fn();
   const postMock = vi.fn();
-  const createMock = vi.fn(() => ({
-    get: getMock,
-    post: postMock,
-    defaults: { headers: { common: {} } },
-    interceptors: { response: { use: vi.fn() } },
-  }));
-  return { getMock, postMock, createMock };
+  const requestMock = vi.fn();
+  const responseInterceptorUseMock = vi.fn();
+  const createMock = vi.fn(() =>
+    Object.assign(requestMock, {
+      get: getMock,
+      post: postMock,
+      defaults: { headers: { common: {} } },
+      interceptors: { response: { use: responseInterceptorUseMock } },
+    })
+  );
+  return { getMock, postMock, requestMock, responseInterceptorUseMock, createMock };
 });
 
 vi.mock('axios', () => ({
@@ -239,5 +243,41 @@ describe('JellyfinClient / EmbyClient getItemDetails validation & fallback', () 
         params: expect.objectContaining({ UserId: 'u-1', SeasonId: 'season-9' }),
       })
     );
+  });
+
+  it('marks authenticate() POST as retryable on transient errors and retries aborted socket errors', async () => {
+    const client = new JellyfinClient('https://jf.example.com');
+    postMock.mockResolvedValueOnce({
+      data: { AccessToken: 'tok-1', User: { Id: 'u-1' } },
+    });
+    await client.authenticate('alice', 'pw');
+    expect(postMock).toHaveBeenCalledWith(
+      '/Users/AuthenticateByName',
+      { Username: 'alice', Pw: 'pw' },
+      { __retryOnTransient: true }
+    );
+
+    const onRejected = responseInterceptorUseMock.mock.calls[0]?.[1] as (err: unknown) => Promise<unknown>;
+    expect(typeof onRejected).toBe('function');
+
+    requestMock.mockResolvedValueOnce({ data: { ok: true } });
+    const abortedErr = Object.assign(new Error('aborted'), {
+      config: { method: 'post', __retryOnTransient: true },
+    });
+    await expect(onRejected(abortedErr)).resolves.toEqual({ data: { ok: true } });
+    expect(requestMock).toHaveBeenCalledTimes(1);
+
+    const nonRetryPostErr = Object.assign(new Error('aborted'), {
+      config: { method: 'post' },
+    });
+    await expect(onRejected(nonRetryPostErr)).rejects.toThrow('aborted');
+    expect(requestMock).toHaveBeenCalledTimes(1);
+
+    const auth401Err = Object.assign(new Error('Unauthorized'), {
+      response: { status: 401 },
+      config: { method: 'post', __retryOnTransient: true },
+    });
+    await expect(onRejected(auth401Err)).rejects.toThrow('Unauthorized');
+    expect(requestMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -38,6 +38,12 @@ interface AuthResult {
 
 type AddToast = (message: string, type?: 'success' | 'error' | 'info') => void;
 
+function formatIpcError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : '';
+  const cleaned = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '').trim();
+  return cleaned || '未知错误';
+}
+
 export function useServers(addToast: AddToast) {
   const [servers, setServers] = useState<SavedServer[]>([]);
   const [showForm, setShowForm] = useState(false);
@@ -105,47 +111,39 @@ export function useServers(addToast: AddToast) {
         setFormError(result?.error || '连接失败');
       }
     } catch (err) {
-      setFormError(`连接错误: ${err instanceof Error ? err.message : '未知错误'}`);
+      setFormError(`连接错误: ${formatIpcError(err)}`);
     } finally {
       setTesting(false);
     }
   }, [addToast, form]);
 
   const save = useCallback(async () => {
-    if (!form.name || !form.baseUrl) {
+    const name = form.name.trim();
+    const baseUrl = form.baseUrl.trim();
+    const username = form.username.trim();
+    if (!name || !baseUrl) {
       setFormError('请填写名称和服务器地址');
+      return;
+    }
+    if (form.password && !username) {
+      setFormError('保存需要用户名');
+      return;
+    }
+    if (!form.password && !(editing?.user_id && editing?.hasCredential)) {
+      // Either new server without credentials, or editing a server that
+      // has no stored credentials - a password is required to log in
+      setFormError('该服务器尚未登录，请填写用户名和密码以完成登录');
       return;
     }
     setSaving(true);
     setFormError(null);
     try {
-      if (form.username && form.password) {
-        // Verify first so a typo surfaces here instead of a stored dud.
-        const auth = (await window.electronAPI.testServer({
-          type: form.type,
-          baseUrl: form.baseUrl,
-          username: form.username || undefined,
-          password: form.password || undefined,
-        })) as AuthResult;
-        if (!auth?.ok) {
-          setFormError(auth?.error || '认证失败，请检查用户名和密码');
-          setSaving(false);
-          return;
-        }
-      } else if (!(editing?.user_id && editing?.hasCredential)) {
-        // Either new server without credentials, or editing a server that
-        // has no stored credentials - a password is required to log in
-        setFormError('该服务器尚未登录，请填写用户名和密码以完成登录');
-        setSaving(false);
-        return;
-      }
-
       await window.electronAPI.saveServer({
         id: editing?.id,
         type: form.type,
-        name: form.name,
-        baseUrl: form.baseUrl,
-        username: form.username || undefined,
+        name,
+        baseUrl,
+        username: username || undefined,
         password: form.password || undefined,
         userId: editing?.user_id,
         isActive: true,
@@ -155,7 +153,7 @@ export function useServers(addToast: AddToast) {
       reset();
       void load();
     } catch (err) {
-      setFormError(`保存失败: ${err instanceof Error ? err.message : '未知错误'}`);
+      setFormError(`保存失败: ${formatIpcError(err)}`);
     } finally {
       setSaving(false);
     }
@@ -225,7 +223,7 @@ export function useServers(addToast: AddToast) {
         setFormError(res?.error?.message || '自动识别失败');
       }
     } catch (err) {
-      setFormError(`自动识别失败: ${err instanceof Error ? err.message : '未知错误'}`);
+      setFormError(`自动识别失败: ${formatIpcError(err)}`);
     } finally {
       setDetecting(false);
     }

@@ -42,7 +42,8 @@ const FIXED_CONF_LINES = [
   '# Mouse bindings (not re-recordable in-app)',
   'WHEEL_UP add volume 3',
   'WHEEL_DOWN add volume -3',
-  'MBTN_LEFT_DBL cycle fullscreen',
+  'MBTN_LEFT cycle pause',
+  'MBTN_LEFT_DBL cycle fullscreen; cycle pause',
 ];
 
 /** id -> keys; missing entries fall back to defaultKeys. */

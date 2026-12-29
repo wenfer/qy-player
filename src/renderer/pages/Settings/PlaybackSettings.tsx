@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useToastStore } from '../../stores/toast-store';
 import { readSetting } from '../../utils/read-setting';
 import { normalizeVersionPreference, type VersionPreference } from '../../../shared/media-version';
+import { defaultHwdecForPlatform, resolveEffectiveHwdec } from '../../../shared/video-playback-prefs';
 import SubtitleStyleSettings from './SubtitleStyleSettings';
 import VideoTuningSettings from './VideoTuningSettings';
 import VideoPowerSleepSettings from './VideoPowerSleepSettings';
@@ -14,10 +15,12 @@ import AdvancedSection from './AdvancedSection';
  */
 export default function PlaybackSettings() {
   const addToast = useToastStore((s) => s.addToast);
+  const platform = typeof window !== 'undefined' ? window.electronAPI?.platform : undefined;
+  const defaultHwdec = defaultHwdecForPlatform(platform);
   const [autoNext, setAutoNext] = useState<boolean | null>(null);
   const [skipIntro, setSkipIntro] = useState<boolean | null>(null);
   const [skipOutro, setSkipOutro] = useState<boolean | null>(null);
-  const [hwdec, setHwdec] = useState<string>('no');
+  const [hwdec, setHwdec] = useState<string>(defaultHwdec);
   const [versionPref, setVersionPref] = useState<VersionPreference>('auto');
   const [preferredAudioLang, setPreferredAudioLang] = useState<string>('');
   const [preferredSubLang, setPreferredSubLang] = useState<string>('');
@@ -45,9 +48,9 @@ export default function PlaybackSettings() {
       }
       try {
         const savedHwdec = await readSetting<string>('playback.hwdec');
-        setHwdec(typeof savedHwdec === 'string' ? savedHwdec : 'no');
+        setHwdec(resolveEffectiveHwdec(savedHwdec, platform));
       } catch {
-        setHwdec('no');
+        setHwdec(defaultHwdec);
       }
       try {
         const savedVersionPref = await readSetting<VersionPreference>('playback.versionPreference');
@@ -276,7 +279,9 @@ export default function PlaybackSettings() {
           <div>
             <span className="text-sm font-medium">硬件加速解码 (GPU)</span>
             <p className="text-xs text-muted-foreground mt-0.5">
-              播放 4K 或高码率视频卡顿时可尝试开启；老设备建议保持关闭。
+              {defaultHwdec === 'auto-safe'
+                ? '默认按设备支持自动开启硬件加速，不支持的编码将自动回退软件解码；如遇画面异常可手动关闭。'
+                : '播放 4K 或高码率视频卡顿时可尝试开启；老旧 Linux 显卡驱动建议保持关闭。'}
             </p>
           </div>
           <select
@@ -285,9 +290,14 @@ export default function PlaybackSettings() {
             disabled={saving}
             className="bg-secondary text-foreground text-xs rounded-lg px-2.5 py-1.5 border border-border focus-ring cursor-pointer"
           >
-            <option value="no">关闭（软件解码，兼容性最好）</option>
-            <option value="auto-safe">开启（自动选择显卡）</option>
-            <option value="vaapi">VA-API（Linux Intel/AMD）</option>
+            <option value="auto-safe">自动开启（按设备支持自动选择，不支持自动回退软解）</option>
+            <option value="no">关闭（纯软件解码，兼容性最好）</option>
+            {(!platform || platform === 'linux' || hwdec === 'vaapi') && (
+              <option value="vaapi">VA-API（Linux Intel/AMD）</option>
+            )}
+            {(platform === 'win32' || hwdec === 'd3d11va') && (
+              <option value="d3d11va">D3D11VA（Windows 强制硬解）</option>
+            )}
           </select>
         </div>
 

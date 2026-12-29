@@ -103,6 +103,7 @@ export const MPV_BINDINGS: MpvBindingDef[] = [
 
 /** MPV bindings that cannot be re-recorded (mouse / preset entries), display only. */
 export const MPV_FIXED_SHORTCUTS: Array<{ keys: string; label: string }> = [
+  { keys: '单击画面', label: '播放 / 暂停' },
   { keys: '双击画面', label: '全屏切换' },
   { keys: 'Esc', label: '退出全屏' },
   { keys: '滚轮', label: '音量 ±3' },

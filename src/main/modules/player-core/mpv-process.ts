@@ -1,7 +1,7 @@
 import { spawn, ChildProcess } from 'child_process';
 import { EventEmitter } from 'events';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { delimiter, dirname, join } from 'path';
 import { mkdirSync, existsSync, chmodSync } from 'fs';
 import { getGeneratedConfPath } from '../ui-shell/mpv-bindings';
 import { resolveMpvBinary } from '../platform/binary-locator';
@@ -80,9 +80,6 @@ export class MpvProcessManager extends EventEmitter {
         : '';
     const configDir = resolveResourcePath('mpv-config');
     const fontsDir = join(configDir, 'fonts');
-    const scriptsDir = join(configDir, 'scripts');
-    const thumbfastPath = join(scriptsDir, 'thumbfast.lua');
-    const reloadPath = join(scriptsDir, 'reload.lua');
     const hasUosc = Boolean(uoscPath);
     const scriptOpts = [
       'osc-layout=bottombar',
@@ -103,6 +100,13 @@ export class MpvProcessManager extends EventEmitter {
     const mpv = resolveMpvBinary();
     const mpvBinary = mpv.path;
     const mpvEnv = sanitizeMpvProxyEnv(mpv.env);
+    mpvEnv.QY_MPV_BINARY = mpvBinary;
+    if (mpvBinary.includes('/') || mpvBinary.includes('\\')) {
+      const pathKey = Object.keys(mpvEnv).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
+      const mpvDir = dirname(mpvBinary);
+      const curPath = mpvEnv[pathKey];
+      mpvEnv[pathKey] = curPath ? `${mpvDir}${delimiter}${curPath}` : mpvDir;
+    }
     const caps = probeMpvCapabilities(mpvBinary, mpvEnv);
     const useUosc = hasUosc && isMpvVersionAtLeast(caps?.version ?? null, 0, 33);
 
@@ -160,8 +164,6 @@ export class MpvProcessManager extends EventEmitter {
         : []),
       useUosc ? '--osc=no' : '--osc',
       ...(useUosc ? [`--script=${uoscPath}`] : [`--script-opts=${scriptOpts}`]),
-      ...(existsSync(thumbfastPath) ? [`--script=${thumbfastPath}`] : []),
-      ...(existsSync(reloadPath) ? [`--script=${reloadPath}`] : []),
       '--osd-font-size=28',
       '--osd-duration=1800',
       '--osd-color=#E6FFFFFF',

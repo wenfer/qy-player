@@ -8,6 +8,7 @@ import {
   type VersionPreference,
 } from '../../../shared/media-version';
 import { type QualityPresetId } from '../../../shared/quality-presets';
+import { defaultHwdecForPlatform, resolveEffectiveHwdec } from '../../../shared/video-playback-prefs';
 import { readSetting } from '../../utils/read-setting';
 import ActorFilmographyDialog, { type ActorSummary } from './ActorFilmographyDialog';
 import OnlineSubtitlePanel from './OnlineSubtitlePanel';
@@ -247,7 +248,9 @@ export default function Detail() {
   const [isFavorite, setIsFavorite] = useState(false);
   const [favLoading, setFavLoading] = useState(false);
   const [versionPref, setVersionPref] = useState<VersionPreference>('auto');
-  const [hwdec, setHwdec] = useState<string>('no');
+  const [hwdec, setHwdec] = useState<string>(() =>
+    defaultHwdecForPlatform(typeof window !== 'undefined' ? window.electronAPI?.platform : undefined)
+  );
   const [selectedMediaSourceId, setSelectedMediaSourceId] = useState<string | undefined>(undefined);
   const [qualityPreset, setQualityPreset] = useState<QualityPresetId>('direct');
   // Latest request for staleness checks: an old probe resolving after the
@@ -276,7 +279,7 @@ export default function Detail() {
         ]);
         if (cancelled) return;
         setVersionPref(normalizeVersionPreference(pref));
-        setHwdec(typeof hw === 'string' ? hw : 'no');
+        setHwdec(resolveEffectiveHwdec(hw, window.electronAPI?.platform));
       } catch {
         // 保持默认策略
       }

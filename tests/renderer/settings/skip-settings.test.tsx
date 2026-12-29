@@ -93,4 +93,22 @@ describe('PlaybackSettings 跳过片头/片尾开关', () => {
     fireEvent.click(advBtn);
     expect(await screen.findByRole('radiogroup', { name: 'HDR 色调映射' })).toBeTruthy();
   });
+
+  it('defaults to auto-safe on Windows and shows D3D11VA instead of VA-API', async () => {
+    const api = window.electronAPI as unknown as Record<string, unknown>;
+    const prevPlatform = api.platform;
+    api.platform = 'win32';
+    getSettings.mockResolvedValue(undefined);
+    try {
+      render(<PlaybackSettings />);
+      await waitFor(() => expect(screen.getByText('硬件加速解码 (GPU)')).toBeTruthy());
+      const select = screen.getByRole('combobox') as HTMLSelectElement;
+      expect(select.value).toBe('auto-safe');
+      expect(screen.getByRole('option', { name: /D3D11VA/ })).toBeTruthy();
+      expect(screen.queryByRole('option', { name: /VA-API/ })).toBeNull();
+    } finally {
+      if (prevPlatform === undefined) delete api.platform;
+      else api.platform = prevPlatform;
+    }
+  });
 });

@@ -142,7 +142,8 @@ end
 ---@param fast? boolean
 function Timeline:set_from_cursor(fast)
 	if state.time and state.duration then
-		mp.commandv('seek', self:get_time_at_x(cursor.x), fast and 'absolute+keyframes' or 'absolute+exact')
+		local use_keyframes = fast or mp.get_property_bool('demuxer-via-network', false)
+		mp.commandv('seek', self:get_time_at_x(cursor.x), use_keyframes and 'absolute+keyframes' or 'absolute+exact')
 	end
 end
 
@@ -154,7 +155,13 @@ function Timeline:clear_thumbnail()
 end
 
 function Timeline:handle_cursor_down()
-	self.pressed = {pause = state.pause, distance = 0, last = {x = cursor.x, y = cursor.y}}
+	self.pressed = {
+		pause = state.pause,
+		distance = 0,
+		last = {x = cursor.x, y = cursor.y},
+		last_seek_at = mp.get_time(),
+		pending_seek = false,
+	}
 	mp.set_property_native('pause', true)
 	self:set_from_cursor()
 end
@@ -173,6 +180,9 @@ function Timeline:on_options()
 end
 function Timeline:handle_cursor_up()
 	if self.pressed then
+		if self.pressed.pending_seek then
+			self:set_from_cursor()
+		end
 		mp.set_property_native('pause', self.pressed.pause)
 		self.pressed = false
 	end
@@ -185,6 +195,13 @@ function Timeline:on_global_mouse_move()
 	if self.pressed then
 		self.pressed.distance = self.pressed.distance + get_point_to_point_proximity(self.pressed.last, cursor)
 		self.pressed.last.x, self.pressed.last.y = cursor.x, cursor.y
+		local now = mp.get_time()
+		if (now - (self.pressed.last_seek_at or 0)) < 0.08 then
+			self.pressed.pending_seek = true
+			return
+		end
+		self.pressed.last_seek_at = now
+		self.pressed.pending_seek = false
 		if state.is_video and math.abs(cursor:get_velocity().x) / self.width * state.duration > 30 then
 			self:set_from_cursor(true)
 		else

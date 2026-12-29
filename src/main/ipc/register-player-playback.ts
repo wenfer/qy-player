@@ -12,6 +12,7 @@ import {
   normalizeToneMapping,
   normalizeVideoAudioChannels,
   normalizeVideoAudioFx,
+  resolveEffectiveHwdec,
   videoAudioFilterFromMode,
   type VideoPlaybackTuning,
 } from '../../shared/video-playback-prefs';
@@ -290,7 +291,7 @@ export function registerPlayerPlaybackHandlers(
       }
 
       const rawHwdec = decodeConfigValue(storage.getConfig('playback.hwdec'));
-      const hwdec = typeof rawHwdec === 'string' ? rawHwdec : 'no';
+      const hwdec = resolveEffectiveHwdec(rawHwdec, process.platform);
       const rawAlang = decodeConfigValue(storage.getConfig('playback.preferredAudioLang'));
       const rawSlang = decodeConfigValue(storage.getConfig('playback.preferredSubLang'));
       const alang = typeof rawAlang === 'string' && rawAlang.trim() ? rawAlang.trim() : '';

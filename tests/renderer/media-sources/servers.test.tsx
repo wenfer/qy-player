@@ -98,6 +98,7 @@ describe('MediaSources page: 媒体服务器 section', () => {
         })
       )
     );
+    expect(testServer).not.toHaveBeenCalled();
     // The password travels to saveServer (main-side auth) but the list
     // refresh must re-read servers, never carry the password forward.
     await waitFor(() => expect(getServers).toHaveBeenCalled());
@@ -146,8 +147,10 @@ describe('MediaSources page: 媒体服务器 section', () => {
     expect(password.value).toBe('');
   });
 
-  it('shows a form error when auth fails on save', async () => {
-    testServer.mockResolvedValue({ ok: false });
+  it('shows a clean form error without IPC prefix when saveServer fails', async () => {
+    saveServer.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'settings:save-server': Error: 用户名或密码错误")
+    );
     renderPage();
     const section = await screen.findByRole('region', { name: '媒体服务器' });
     fireEvent.click(section.querySelector('button.bg-primary') as HTMLButtonElement);
@@ -156,7 +159,8 @@ describe('MediaSources page: 媒体服务器 section', () => {
     fireEvent.change(screen.getByLabelText(/^用户名$/), { target: { value: 'a' } });
     fireEvent.change(screen.getByLabelText(/^密码$/), { target: { value: 'b' } });
     fireEvent.click(screen.getByRole('button', { name: /保存$/ }));
-    await waitFor(() => expect(screen.getByText(/认证失败/)).toBeTruthy());
-    expect(saveServer).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText('保存失败: 用户名或密码错误')).toBeTruthy());
+    expect(screen.queryByText(/Error invoking remote method/)).toBeNull();
+    expect(testServer).not.toHaveBeenCalled();
   });
 });

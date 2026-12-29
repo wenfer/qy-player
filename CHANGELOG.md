@@ -1,5 +1,16 @@
 # Changelog
 
+## 26.53.01（Windows 媒体源保存稳定性、进度条加载与悬浮预览修复、按平台硬解策略与单击暂停）
+
+### 修复
+- **修复 Windows 保存媒体服务器偶发 `Error: aborted` 报错**：移除保存时多余的重复认证请求，为 `JellyfinClient.authenticate()` 补充瞬时断连（`aborted` / `ECONNRESET`）退避重试，统一主进程认证/网络错误提示并剥离 Electron IPC 包装前缀。
+- **修复播放界面选择进度条无加载动画与悬浮无缩略图问题**：为 `uosc` `BufferingIndicator` 补齐 `pause` 属性与 `seek` 事件监听，取消暂停态对 `seeking` 的屏蔽；移除 `mpv-process` 重复加载的 `thumbfast.lua` / `reload.lua`，注入 `QY_MPV_BINARY` 与 `PATH` 使 Windows 正确拉起内置 `mpv.exe`，并透传 `user-agent` 与 `http-header-fields`。
+
+### 优化
+- **大幅降低播放期操作卡顿**：开启 `thumbfast` Windows 非阻塞 `direct_io=yes` 命名管道，降低磁盘轮询至 20Hz、空闲 15 秒自动关闭后台抽帧进程；网络流悬浮预览与进度条跳转改用 `absolute+keyframes` 并对拖动 seek 进行 80ms 节流；抑制缩略图时主动退出后台子进程并隐藏空框。
+- **按平台自动决定硬件加速解码默认策略**：Windows / macOS 未显式配置时默认启用 `auto-safe`（按设备支持自动硬解，不支持自动无感回退软解），Linux 保持默认关闭（`no`）以兼容老旧显卡驱动，并在设置页按平台展示选项与提示文案。
+- **播放界面单击画面暂停 / 播放**：为 MPV 窗口新增 `MBTN_LEFT cycle pause`，双击全屏（`MBTN_LEFT_DBL cycle fullscreen; cycle pause`）自动补偿首次点击状态，同步更新快捷键设置页与 `?` 速查表。
+
 ## 26.52.04（修复 Deepin 20.9 / 老版本 mpv 启动参数兼容报错）
 
 ### 修复

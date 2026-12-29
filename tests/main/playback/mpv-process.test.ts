@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { existsSync } from 'fs';
 
 // vi.mock 工厂会被提升，无法引用外部 const；用 vi.hoisted 定义可引用的 mock。
 const h = vi.hoisted(() => {
@@ -83,6 +84,29 @@ describe('MpvProcessManager (QYP3-032)', () => {
       expect(spawnArgs).not.toContain('--macos-fs-animation-duration=0');
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+    }
+  });
+
+  it('loads mpv-config via --config-dir without duplicating thumbfast/reload scripts and injects QY_MPV_BINARY', async () => {
+    const existsMock = vi.mocked(existsSync);
+    const prevImpl = existsMock.getMockImplementation();
+    existsMock.mockImplementation((p: Parameters<typeof existsSync>[0]) => {
+      const s = String(p);
+      return s.endsWith('.sock') || s.endsWith('mpv-config') || s.endsWith('thumbfast.lua') || s.endsWith('reload.lua');
+    });
+    try {
+      const mgr = new MpvProcessManager();
+      await mgr.start();
+      const lastCall = h.spawnMock.mock.calls[h.spawnMock.mock.calls.length - 1];
+      const spawnArgs = lastCall?.[1] as string[] | undefined;
+      const spawnOpts = lastCall?.[2] as { env?: NodeJS.ProcessEnv } | undefined;
+      expect(spawnArgs?.some((a) => a.startsWith('--config-dir='))).toBe(true);
+      expect(spawnArgs?.some((a) => a.includes('thumbfast.lua'))).toBe(false);
+      expect(spawnArgs?.some((a) => a.includes('reload.lua'))).toBe(false);
+      expect(spawnOpts?.env?.QY_MPV_BINARY).toBeTruthy();
+    } finally {
+      if (prevImpl) existsMock.mockImplementation(prevImpl);
+      else existsMock.mockImplementation((p: Parameters<typeof existsSync>[0]) => String(p).endsWith('.sock'));
     }
   });
 });

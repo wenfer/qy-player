@@ -8,6 +8,7 @@ function BufferingIndicator:init()
 	Element.init(self, 'buffering_indicator', {ignores_curtain = true, render_order = 100})
 	self.enabled = false
 	self.is_loading = false
+	self.is_seeking_event = false
 	self.paused_for_cache = false
 	self.cache_buffering = 100
 	self.cache_speed = 0
@@ -43,6 +44,7 @@ function BufferingIndicator:init()
 	-- 1. File loading events
 	mp.register_event('start-file', function()
 		self.is_loading = true
+		self.is_seeking_event = false
 		reset_metrics()
 		self:decide_enabled()
 	end)
@@ -50,6 +52,7 @@ function BufferingIndicator:init()
 	mp.register_event('playback-restart', function()
 		local idle = mp.get_property_bool('core-idle', false)
 		local time_pos = mp.get_property_number('time-pos')
+		self.is_seeking_event = false
 		if not idle and time_pos ~= nil then
 			self.is_loading = false
 		end
@@ -58,7 +61,13 @@ function BufferingIndicator:init()
 
 	mp.register_event('end-file', function()
 		self.is_loading = false
+		self.is_seeking_event = false
 		reset_metrics()
+		self:decide_enabled()
+	end)
+
+	mp.register_event('seek', function()
+		self.is_seeking_event = true
 		self:decide_enabled()
 	end)
 
@@ -84,7 +93,14 @@ function BufferingIndicator:init()
 		self:decide_enabled()
 	end)
 
-	mp.observe_property('seeking', 'bool', function()
+	mp.observe_property('seeking', 'bool', function(_, val)
+		if val == false then
+			self.is_seeking_event = false
+		end
+		self:decide_enabled()
+	end)
+
+	mp.observe_property('pause', 'bool', function()
 		self:decide_enabled()
 	end)
 
@@ -128,16 +144,16 @@ end
 
 function BufferingIndicator:decide_enabled()
 	local is_stalled = self.paused_for_cache
-	local is_seeking = mp.get_property_bool('seeking', false)
+	local is_seeking = mp.get_property_bool('seeking', false) or self.is_seeking_event
 	local is_idle = mp.get_property_bool('core-idle', false)
 	local is_paused = mp.get_property_bool('pause', false)
 	local eof = mp.get_property_bool('eof-reached', false)
 
 	local should_enable = false
 	if not eof then
-		if self.is_loading or is_stalled then
+		if self.is_loading or is_stalled or is_seeking then
 			should_enable = true
-		elseif (is_seeking or is_idle) and not is_paused then
+		elseif is_idle and not is_paused then
 			should_enable = true
 		end
 	end
@@ -145,7 +161,7 @@ function BufferingIndicator:decide_enabled()
 	if should_enable then
 		if not self.enabled and not self._pending_enable then
 			self._pending_enable = true
-			local delay = self.is_loading and 0.15 or 0.2
+			local delay = (self.is_loading or is_seeking) and 0.08 or 0.15
 			self._show_timer = mp.add_timeout(delay, function()
 				self._show_timer = nil
 				self._pending_enable = false

@@ -1,6 +1,11 @@
-import axios, { AxiosInstance } from 'axios';
+import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios';
 import http from 'node:http';
 import { createHttpsAgentPair, pickHttpsAgent, resolveAxiosProxy } from '../security/net-guard';
+
+interface RetryableRequestConfig extends AxiosRequestConfig {
+  __retryCount?: number;
+  __retryOnTransient?: boolean;
+}
 
 const defaultHttpAgent = new http.Agent({
   keepAlive: true,
@@ -146,12 +151,13 @@ export class JellyfinClient {
     this.client.interceptors?.response?.use(
       (response) => response,
       async (error) => {
-        const config = error.config as (typeof error.config & { __retryCount?: number }) | undefined;
+        const config = error.config as RetryableRequestConfig | undefined;
         if (!config) return Promise.reject(error);
 
         config.__retryCount = config.__retryCount || 0;
         const maxRetries = 2;
 
+        const messageLower = String(error.message ?? '').toLowerCase();
         const isTransientNetworkError =
           !error.response &&
           (error.code === 'ECONNRESET' ||
@@ -159,16 +165,20 @@ export class JellyfinClient {
             error.code === 'ECONNABORTED' ||
             error.code === 'EAI_AGAIN' ||
             error.code === 'EPIPE' ||
-            String(error.message).includes('socket disconnected') ||
-            String(error.message).includes('socket hang up') ||
-            String(error.message).includes('TLS'));
+            messageLower.includes('aborted') ||
+            messageLower.includes('socket disconnected') ||
+            messageLower.includes('socket hang up') ||
+            messageLower.includes('tls'));
 
         const method = String((config as { method?: unknown }).method ?? 'get').toUpperCase();
         const isIdempotent = method === 'GET' || method === 'HEAD';
+        const canRetry = isIdempotent || config.__retryOnTransient === true;
 
-        if (isIdempotent && isTransientNetworkError && config.__retryCount < maxRetries) {
-          config.__retryCount += 1;
-          await new Promise((resolve) => setTimeout(resolve, 250 * config.__retryCount));
+        const retryCount = config.__retryCount ?? 0;
+        if (canRetry && isTransientNetworkError && retryCount < maxRetries) {
+          const nextRetry = retryCount + 1;
+          config.__retryCount = nextRetry;
+          await new Promise((resolve) => setTimeout(resolve, 250 * nextRetry));
           return this.client(config);
         }
 
@@ -209,10 +219,15 @@ export class JellyfinClient {
   }
 
   async authenticate(username: string, password: string): Promise<{ accessToken: string; userId: string }> {
-    const response = await this.client.post(`${this.apiPrefix}/Users/AuthenticateByName`, {
-      Username: username,
-      Pw: password,
-    });
+    const reqConfig: RetryableRequestConfig = { __retryOnTransient: true };
+    const response = await this.client.post(
+      `${this.apiPrefix}/Users/AuthenticateByName`,
+      {
+        Username: username,
+        Pw: password,
+      },
+      reqConfig
+    );
     this.accessToken = response.data.AccessToken;
     this.userId = response.data.User.Id;
     this.updateClientHeaders();
